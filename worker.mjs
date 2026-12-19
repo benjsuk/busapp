@@ -11,9 +11,13 @@ async function desktop(req,url,env){
  const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
  const sessionValid=s=>typeof s==='string'&&s.length>0&&s.length<=512&&/^[A-Za-z0-9_.~+=/-]+$/.test(s);
  const googleRequest=async(target,options={})=>{
-  const r=await fetch(target,{...options,signal:AbortSignal.timeout(10000),redirect:'error'});
+  const r=await fetch(String(target),{...options,signal:AbortSignal.timeout(10000),redirect:'manual'});
   const headers={'Cache-Control':'no-store','Content-Type':r.headers.get('Content-Type')||'application/json'};
-  if(!r.ok)return reply({error:'Maps service unavailable',status:r.status},r.status===429?429:502);
+  if(!r.ok){
+   let reason;
+   try{const problem=await r.json();reason=String(problem.error?.message||problem.error?.status||'').replaceAll(key,'[redacted]').slice(0,160)}catch{}
+   return reply({error:'Maps service unavailable',status:r.status,...(reason?{reason}:{})},r.status===429?429:502);
+  }
   return new Response(r.body,{status:200,headers});
  };
  try{
@@ -23,7 +27,7 @@ async function desktop(req,url,env){
    if(path==='/api/desktop/session'){
     if(!['roadmap','satellite','terrain'].includes(data.style))return fail();
     const target=new URL('https://tile.googleapis.com/v1/createSession');target.searchParams.set('key',key);
-    return await googleRequest(target,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mapType:data.style,language:'en-GB',region:'GB',imageFormat:'png',...(data.style!=='roadmap'?{layerTypes:['layerRoadmap']}:{} )})});
+    return await googleRequest(target,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mapType:data.style,language:'en-GB',region:'GB',imageFormat:'png',...(data.style==='roadmap'?{styles:[{featureType:'poi',elementType:'labels',stylers:[{visibility:'off'}]},{featureType:'transit',elementType:'labels',stylers:[{visibility:'off'}]}]}:{}),...(data.style!=='roadmap'?{layerTypes:['layerRoadmap']}:{} )})});
    }
    if(path==='/api/desktop/places'){
     const {input,lat,lng,sessionToken}=data;
@@ -49,9 +53,11 @@ async function desktop(req,url,env){
   if(!match)return fail();
   const [z,x,y]=match.slice(1).map(Number),max=2**z;
   if(z<9||z>19||x<0||x>=max||y<0||y>=max)return fail();
+  const latitude=row=>Math.atan(Math.sinh(Math.PI*(1-2*row/max)))*180/Math.PI;
+  if((x+1)*360/max-180 < -10 || x*360/max-180 > 3 || latitude(y+1)>62 || latitude(y)<48)return fail();
   const target=new URL('https://tile.googleapis.com/v1/2dtiles/'+z+'/'+x+'/'+y);target.search=new URLSearchParams({session,key});
   return await googleRequest(target);
- }catch{return reply({error:'Maps service unavailable'},502)}
+ }catch(e){return reply({error:'Maps service unavailable',reason:String(e?.message||e?.name||'Connection failed').replaceAll(key,'[redacted]').slice(0,160)},502)}
 }
 export default {
  async fetch(req,env,ctx){

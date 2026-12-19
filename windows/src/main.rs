@@ -4,8 +4,7 @@ mod map;
 mod network;
 
 use eframe::egui::{
-    self, Color32, ColorImage, FontId, Pos2, Rect, RichText, Sense, Stroke, TextureHandle,
-    TextureOptions,
+    self, Color32, ColorImage, FontId, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions,
 };
 use map::{MapView, Tile};
 use network::{Network, Place, now};
@@ -96,7 +95,7 @@ enum Message {
     Places(u64, Result<Value, String>),
     Place(u64, Result<Place, String>),
     Plan(u64, Value),
-    Location(Option<Place>),
+    Location(bool, Option<Place>),
 }
 struct Busmap {
     network: Network,
@@ -233,7 +232,7 @@ impl Busmap {
         if !app.smoke {
             app.change_provider();
             if app.prefs.auto_location {
-                app.locate();
+                app.locate(false);
             }
         }
         app
@@ -271,9 +270,9 @@ impl Busmap {
             ctx.request_repaint();
         });
     }
-    fn locate(&mut self) {
+    fn locate(&mut self, explicit: bool) {
         self.status = "Finding your location…".into();
-        self.work(|_| Message::Location(network::location()));
+        self.work(move |_| Message::Location(explicit, network::location()));
     }
     fn change_provider(&mut self) {
         self.map_generation += 1;
@@ -644,9 +643,11 @@ impl Busmap {
                     self.planning = false;
                     self.plan = result;
                 }
-                Message::Location(place) => {
+                Message::Location(explicit, place) => {
                     if let Some(p) = place {
-                        if self.location.is_none() && self.view.lat == MapView::default().lat {
+                        if explicit
+                            || (self.location.is_none() && self.view.lat == MapView::default().lat)
+                        {
                             self.focus(&p)
                         }
                         self.location = Some(p);
@@ -696,6 +697,8 @@ impl Busmap {
                 {
                     self.tab = tab;
                     self.picker = None;
+                    self.query_generation += 1;
+                    self.search_pending = false;
                     self.map_pick = false;
                 }
             }
@@ -704,7 +707,7 @@ impl Busmap {
                     self.poll(true)
                 }
                 if ui.button("My location").clicked() {
-                    self.locate()
+                    self.locate(true)
                 }
                 ui.label(
                     RichText::new(format!(
@@ -800,7 +803,7 @@ impl Busmap {
                     }
                 }
                 if board["departures"].as_array().is_none_or(|d| d.is_empty()) {
-                    ui.label("No upcoming departures.")
+                    ui.label("No upcoming departures.");
                 }
                 return;
             }
@@ -1075,6 +1078,8 @@ impl Busmap {
         ui.horizontal(|ui| {
             if ui.button("Back").clicked() {
                 self.picker = None;
+                self.query_generation += 1;
+                self.search_pending = false;
                 self.map_pick = false;
             }
             ui.heading(match pick {
@@ -1131,6 +1136,18 @@ impl Busmap {
             .take(15)
             .cloned()
             .collect();
+        let mut local = local;
+        if !self.query.trim().is_empty() {
+            let query = self.query.to_lowercase();
+            local.extend(
+                self.pins
+                    .values()
+                    .filter(|p| p.data["trip"].is_null())
+                    .filter_map(|pin| Place::from_value(&pin.data))
+                    .filter(|p| p.title.to_lowercase().contains(&query))
+                    .take(12),
+            );
+        }
         for p in local {
             if ui
                 .add_sized([ui.available_width(), 34.], egui::Button::new(&p.title))
@@ -1319,8 +1336,7 @@ impl Busmap {
         let tiles = self.view.tiles(rect);
         let visible: Vec<_> = tiles.iter().map(|(tile, _)| *tile).collect();
         let settled = self.center_change.elapsed() > Duration::from_millis(180);
-        let attributed =
-            self.osm || (!self.attribution.is_empty() && self.attributed_tiles == visible);
+        let attributed = self.osm || !self.attribution.is_empty();
         if !self.smoke && settled {
             if let Some(session) = self
                 .session
@@ -1336,7 +1352,7 @@ impl Busmap {
                     Message::Attribution(generation, keys, n.attribution(&session, z, bounds))
                 });
             }
-            if self.osm || self.session.is_some() {
+            if self.osm || (self.session.is_some() && self.attributed_tiles == visible) {
                 for (tile, _) in &tiles {
                     if self.pending_tiles.len() >= 6 {
                         break;
@@ -1408,14 +1424,14 @@ impl Busmap {
                 .filter_map(|p| Some(self.view.screen(rect, p[0].as_f64()?, p[1].as_f64()?)))
                 .collect();
             if path.len() > 1 {
-                painter.add(egui::Shape::line(path, Stroke::new(4., self.accent())));
+                painter.add(egui::Shape::line(path, Stroke::new(4_f32, self.accent())));
             }
             for row in self.route["rows"].as_array().into_iter().flatten() {
                 if let (Some(lat), Some(lng)) = (row["point"][0].as_f64(), row["point"][1].as_f64())
                 {
                     let p = self.view.screen(rect, lat, lng);
                     if rect.contains(p) {
-                        painter.circle(p, 4., Color32::WHITE, Stroke::new(2., self.accent()));
+                        painter.circle(p, 4., Color32::WHITE, Stroke::new(2_f32, self.accent()));
                     }
                 }
             }
@@ -1424,10 +1440,13 @@ impl Busmap {
         let mut picked = None;
         let mut best = f32::INFINITY;
         let filter = self.filter.to_lowercase();
+        let [north, south, east, west] = self.view.bounds(rect.expand(36.));
+        let current_time = now();
         for (id, pin) in &self.pins {
             let p = &pin.data;
             let bus = !p["trip"].is_null();
-            let stale = pin.stale || bus && now() - stamp(&p["trip"]).unwrap_or(pin.seen) > 90000;
+            let stale =
+                pin.stale || bus && current_time - stamp(&p["trip"]).unwrap_or(pin.seen) > 90000;
             if (bus && !self.show_buses)
                 || (!bus && !self.show_stops)
                 || (bus && stale && !self.prefs.show_stale && self.selected.as_ref() != Some(id))
@@ -1437,12 +1456,18 @@ impl Busmap {
             let (Some(lat), Some(lng)) = (p["lat"].as_f64(), p["lng"].as_f64()) else {
                 continue;
             };
-            let text = format!(
-                "{} {}",
-                p["line"].as_str().unwrap_or(""),
-                p["title"].as_str().unwrap_or("")
-            );
-            if !filter.is_empty() && !text.to_lowercase().contains(&filter) {
+            if lat > north || lat < south || lng > east || lng < west {
+                continue;
+            }
+            if !filter.is_empty()
+                && !format!(
+                    "{} {}",
+                    p["line"].as_str().unwrap_or(""),
+                    p["title"].as_str().unwrap_or("")
+                )
+                .to_lowercase()
+                .contains(&filter)
+            {
                 continue;
             }
             let center = self.view.screen(rect, lat, lng);
@@ -1464,7 +1489,7 @@ impl Busmap {
                     marker,
                     9.,
                     Stroke::new(
-                        if chosen { 3. } else { 1.5 },
+                        if chosen { 3_f32 } else { 1.5_f32 },
                         if chosen {
                             Color32::from_rgb(255, 128, 62)
                         } else {
@@ -1490,7 +1515,7 @@ impl Busmap {
                     painter.add(egui::Shape::convex_polygon(
                         vec![tip, base + right * 5., base - right * 5.],
                         color,
-                        Stroke::new(1., Color32::WHITE),
+                        Stroke::new(1_f32, Color32::WHITE),
                     ));
                 }
             } else {
@@ -1498,7 +1523,7 @@ impl Busmap {
                     center,
                     if chosen { 9. } else { 6. },
                     Color32::WHITE,
-                    Stroke::new(if chosen { 3. } else { 2. }, GREEN),
+                    Stroke::new(if chosen { 3_f32 } else { 2_f32 }, GREEN),
                 );
             }
             if let Some(pos) = pointer {
@@ -1515,7 +1540,7 @@ impl Busmap {
                 point,
                 7.,
                 Color32::from_rgb(42, 135, 245),
-                Stroke::new(2., Color32::WHITE),
+                Stroke::new(2_f32, Color32::WHITE),
             );
         }
         if response.clicked() && !response.double_clicked() {

@@ -21,12 +21,27 @@ jobs:
           rustup update stable
           rustup default stable
           rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            windows/target
+          key: cargo-gpu-windows-${{ hashFiles('windows/Cargo.toml', 'windows/Cargo.lock', 'Cargo.toml', 'Cargo.lock') }}
+          restore-keys: cargo-gpu-windows-
+      - name: Resolve dependency lock
+        shell: pwsh
+        run: |
+          if (!(Test-Path windows/Cargo.lock)) { cargo generate-lockfile --manifest-path windows/Cargo.toml }
+          Write-Host "BUSMAP_WINDOWS_LOCK_START"
+          Get-Content windows/Cargo.lock
+          Write-Host "BUSMAP_WINDOWS_LOCK_END"
       - name: Build Rust GPU app
         shell: pwsh
-        run: cargo build --release --manifest-path windows/Cargo.toml
+        run: cargo build --locked --release --manifest-path windows/Cargo.toml
       - name: Check Windows source
         shell: pwsh
-        run: cargo test --release --manifest-path windows/Cargo.toml
+        run: cargo test --locked --release --manifest-path windows/Cargo.toml
       - name: Package portable Rust executable
         shell: pwsh
         run: |

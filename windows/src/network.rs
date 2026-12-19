@@ -338,7 +338,14 @@ pub fn location() -> Option<Place> {
     let result = (|| {
         let pos = Geolocator::new()
             .ok()?
-            .GetGeopositionAsync()
+            .GetGeopositionAsyncWithAgeAndTimeout(
+                windows::Foundation::TimeSpan {
+                    Duration: 60 * 10_000_000,
+                },
+                windows::Foundation::TimeSpan {
+                    Duration: 10 * 10_000_000,
+                },
+            )
             .ok()?
             .get()
             .ok()?
