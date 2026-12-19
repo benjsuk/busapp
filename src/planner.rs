@@ -100,6 +100,7 @@ struct Call {
     walk: i64,
     line: String,
     dest: String,
+    operator: String,
 }
 fn calls(d: &Value) -> Vec<Call> {
     let stops: HashMap<_, _> = d["Stops"]["Stop"]
@@ -116,7 +117,7 @@ fn calls(d: &Value) -> Vec<Call> {
  let pickup=a["StopActivity"]=="pickUpOnly"||b["StopActivity"]=="pickUpOnly";
  let drop=a["StopActivity"]=="setDownOnly"||b["StopActivity"]=="setDownOnly";
  let walk=stop["WalkLeg"]["LegPath"]["TotalDistance"].as_f64()?;
- Some(Call{key,stop:json!({"id":stop["StopLabel"],"title":stop["Name"],"lat":stop["Geocode"]["Latitude"].as_f64()?,"lng":stop["Geocode"]["Longitude"].as_f64()?}),depart:if drop{None}else{ms(b)},arrive:if pickup{None}else{ms(a).or_else(||ms(b))},walk:(walk/75.).ceil() as i64,line:s["ServiceNumber"].as_str()?.into(),dest:t["DestinationBoard"].as_str().unwrap_or("").into()})
+ Some(Call{key,stop:json!({"id":stop["StopLabel"],"title":stop["Name"],"lat":stop["Geocode"]["Latitude"].as_f64()?,"lng":stop["Geocode"]["Longitude"].as_f64()?}),depart:if drop{None}else{ms(&e["EstimatedDepartureTime"]).or_else(||ms(b))},arrive:if pickup{None}else{ms(&e["EstimatedArrivalTime"]).or_else(||ms(a)).or_else(||ms(b))},walk:(walk/75.).ceil() as i64,line:s["ServiceNumber"].as_str()?.into(),dest:t["DestinationBoard"].as_str().unwrap_or("").into(),operator:t["Operator"].as_str().unwrap_or("Stagecoach").into()})
  }).collect()
 }
 #[derive(Clone, Copy)]
@@ -128,7 +129,7 @@ struct Leg<'a> {
 }
 impl Leg<'_> {
     fn data(&self) -> Value {
-        json!({"line":self.a.line,"destination":self.a.dest,"from":self.a.stop,"to":self.b.stop,"start":self.start,"end":self.end,"depart":clock(self.start),"arrive":clock(self.end)})
+        json!({"line":self.a.line,"operator":self.a.operator,"destination":self.a.dest,"from":self.a.stop,"to":self.b.stop,"start":self.start,"end":self.end,"depart":clock(self.start),"arrive":clock(self.end)})
     }
 }
 fn legs<'a>(a: &'a [Call], b: &'a [Call]) -> Vec<Leg<'a>> {
@@ -141,7 +142,7 @@ fn legs<'a>(a: &'a [Call], b: &'a [Call]) -> Vec<Leg<'a>> {
         let Some(start) = from.depart else { continue };
         for &to in index.get(from.key.as_str()).into_iter().flatten() {
             let Some(end) = to.arrive else { continue };
-            if to.stop["id"] != from.stop["id"] && end > start && end - start <= 4 * 3600000 {
+            if to.stop["id"] != from.stop["id"] && end > start && end - start <= 8 * 3600000 {
                 out.push(Leg {
                     a: from,
                     b: to,
@@ -153,11 +154,46 @@ fn legs<'a>(a: &'a [Call], b: &'a [Call]) -> Vec<Leg<'a>> {
     }
     out
 }
+pub fn interchanges(from: &Value, to: &Value) -> Value {
+    let direct = distance(from, to);
+    let mut candidates = [
+        ("Inverness", 57.48084, -4.22526),
+        ("Nairn", 57.5848, -3.8709),
+        ("Dingwall", 57.5953, -4.4268),
+        ("Elgin", 57.6497, -3.3164),
+        ("Aviemore", 57.194, -3.829),
+        ("Aberdeen", 57.144, -2.097),
+        ("Perth", 56.395, -3.438),
+        ("Dundee", 56.462, -2.966),
+        ("Fort William", 56.820, -5.106),
+        ("Edinburgh", 55.956, -3.192),
+        ("Glasgow", 55.865, -4.251),
+    ]
+    .into_iter()
+    .map(|(title, lat, lng)| json!({"title":title,"lat":lat,"lng":lng}))
+    .filter_map(|hub| {
+        let a = distance(from, &hub);
+        let b = distance(to, &hub);
+        let detour = a + b - direct;
+        (a > 300. && b > 300. && detour < (direct * 0.7 + 12000.).min(80000.))
+            .then_some((detour, hub))
+    })
+    .collect::<Vec<_>>();
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+    json!(candidates
+        .into_iter()
+        .take(3)
+        .map(|(_, hub)| hub)
+        .collect::<Vec<_>>())
+}
 pub fn search(d: &Value) -> Value {
     let at = d["at"].as_i64().unwrap_or_default();
     let from = calls(&d["from"]);
     let to = calls(&d["to"]);
-    let hub = calls(&d["hub"]);
+    let mut hub = calls(&d["hub"]);
+    for feed in d["hubs"].as_array().into_iter().flatten() {
+        hub.extend(calls(feed));
+    }
     type OptionRow<'a> = (i64, i64, String, i64, i64, Leg<'a>, Option<Leg<'a>>);
     let mut options = vec![];
     fn add<'a>(options: &mut Vec<OptionRow<'a>>, first: Leg<'a>, second: Option<Leg<'a>>, at: i64) {
@@ -170,7 +206,7 @@ pub fn search(d: &Value) -> Value {
         let mut change = 0;
         if let Some(next) = second {
             change = (next.start - first.end) / 60000;
-            if next.a.key == first.a.key || !(4..=45).contains(&change) {
+            if next.a.key == first.a.key || !(4..=90).contains(&change) {
                 return;
             }
             // Walking via the interchange centre gives a conservative transfer allowance.
@@ -197,7 +233,7 @@ pub fn search(d: &Value) -> Value {
     for first in legs(&from, &hub) {
         // Only visit onward vehicles within the permitted transfer window.
         let start = onward.partition_point(|leg| leg.start < first.end + 240000);
-        let end = onward.partition_point(|leg| leg.start <= first.end + 2700000);
+        let end = onward.partition_point(|leg| leg.start <= first.end + 5400000);
         for second in &onward[start..end] {
             add(&mut options, first, Some(*second), at)
         }

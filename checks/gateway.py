@@ -37,3 +37,24 @@ else:
     status,_,raw=call("viewport?"+query)
     assert status==200 and json.loads(raw)["copyright"]
     print("Google native tile and attribution retrieval passed.")
+
+# Check Ember alongside the Stagecoach response, using a future morning.
+from datetime import datetime, timedelta, timezone
+future=(datetime.now(timezone.utc)+timedelta(days=1)).replace(hour=9,minute=0,second=0,microsecond=0)
+def api(path):
+    with urllib.request.urlopen("https://busapp.benjs.uk/api/"+path,timeout=35) as response:
+        return response.read()
+data=json.loads(api(f"stops?lat=57.47843&lng=-4.22586&at={int(future.timestamp()*1000)}"))
+ember=[event for event in data["Events"]["Event"] if event["Trip"].get("Operator")=="Ember"]
+assert ember, "Ember Inverness departures missing"
+print("Ember timetable:",len(ember),"departures",sorted({event["Trip"]["Service"]["ServiceNumber"] for event in ember}))
+trip=ember[0]["Trip"]["TripId"]
+assert b"LineString" in api("journey/"+trip), "Ember journey geometry missing"
+for lat,lng in [(57.48,-4.22),(55.95,-3.19),(55.86,-4.25)]:
+    live=json.loads(api(f"buses?lat={lat}&lng={lng}"))
+    buses=[vehicle for vehicle in live["services"] if vehicle.get("operator")=="Ember"]
+    print("Ember live vehicles near",lat,lng,len(buses))
+    if buses:
+        assert all("lastSeenAtTelemetrySource" in bus and "emberCalls" in bus for bus in buses)
+        print("Ember live vehicle and journey data passed.")
+        break

@@ -150,6 +150,9 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
                 let mut departures = vec![];
                 for info in events_by_stop.get(id.as_str()).into_iter().flatten() {
                     let e = info.event;
+                    if e["ScheduledDepartureTime"]["StopActivity"] == "setDownOnly" {
+                        continue;
+                    }
                     let trip = &e["Trip"];
                     let calls = info
                         .trip_key

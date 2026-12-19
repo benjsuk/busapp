@@ -44,9 +44,9 @@ async function createWebMap(){
  };
  let timer;
  try{
-  // Always retry Google at startup. An earlier auth failure must not pin the
-  // user's tab to the fallback provider after the key or network recovers.
-  try{sessionStorage.removeItem('map-retry')}catch{}
+  if(sessionStorage.getItem('map-retry')==='osm'){
+   sessionStorage.removeItem('map-retry');return fallback();
+  }
   const native=await new Promise((resolve,reject)=>{
    timer=setTimeout(()=>reject(Error('Map timeout')),30000);
    window.gm_authFailure=()=>reject(Error('Google Maps authorisation failed'));
@@ -62,7 +62,7 @@ async function createWebMap(){
        {featureType:'transit',elementType:'labels',stylers:[{visibility:'off'}]}
       ]
      });
-     resolve(map);
+     g.event.addListenerOnce(map,'idle',()=>resolve(map));
     }catch(e){reject(e)}
    };
    const script=document.createElement('script');
@@ -70,7 +70,7 @@ async function createWebMap(){
    script.src='/api/maps-sdk';document.head.append(script);
   });
   host.dataset.provider='google';
-  window.gm_authFailure=()=>{host.dataset.provider='google-error';host.setAttribute('aria-label','Google Maps unavailable. Reload to retry.');};
+  window.gm_authFailure=()=>{sessionStorage.setItem('map-retry','osm');location.reload()};
   return googleLayers(native,host);
  }catch{return fallback()}
  finally{clearTimeout(timer)}

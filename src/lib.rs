@@ -42,6 +42,9 @@ pub fn model_value(kind: &str, d: &Value) -> Value {
     if kind == "walkRequest" {
         return json!(planner::walk_request(&d["from"], &d["to"]));
     }
+    if kind == "interchanges" {
+        return planner::interchanges(&d["from"], &d["to"]);
+    }
     if kind == "plan" {
         return planner::search(d);
     }

@@ -155,6 +155,14 @@ pub fn plan(data: &Value) -> Value {
             }
         }
     }
+    let ember_calls = v["emberCalls"]
+        .as_array()
+        .filter(|calls| calls.len() == stops.len());
+    if let Some(calls) = ember_calls {
+        for (i, call) in calls.iter().enumerate() {
+            anchors[i] = call["scheduled"].as_i64().or(anchors[i]);
+        }
+    }
     let delta = offset(v);
     let mut rows = vec![];
     let mut due_idx = None;
@@ -182,7 +190,14 @@ pub fn plan(data: &Value) -> Value {
                 due_idx = Some(i)
             }
             if i >= next {
-                if let Some((ms, kind)) = delta {
+                if let Some(expected) = ember_calls.and_then(|calls| calls[i]["expected"].as_i64())
+                {
+                    label.push_str(&format!(
+                        " · est. {} · {}",
+                        clock(expected),
+                        delay((expected - time) / 60000)
+                    ));
+                } else if let Some((ms, kind)) = delta {
                     let prefix = if i == next && kind == "At least" {
                         "≥ "
                     } else {

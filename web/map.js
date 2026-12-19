@@ -123,7 +123,7 @@ window.mountMap = async (load,bearing,process) => {
  async function draw(p,version){
   const info=element('section','timeline','');
   const planned=!!p.planned;
-  const key=p.trip?.kmlUrl?.match(/([a-f0-9-]{36})[.]kml/)?.[1];
+  const key=p.trip?.kmlUrl?.match(/([a-f0-9-]{36}|ember-[A-Za-z0-9_-]+-\d{8})[.]kml/)?.[1];
   let j;
   if(key)try{j=await load('journey',p.trip,key)}catch{}
   if(version!==revision)return;
@@ -234,7 +234,7 @@ window.mountMap = async (load,bearing,process) => {
    }
   }
   for(const [id,m] of markers)if(!visible.has(id)){group.removeLayer(m);markers.delete(id)}
-  if(departure&&!active)active={planned:true,trip:patterns.get(departure.serviceId),line:departure.line,title:departure.destination};
+  if(departure&&!active)active={planned:true,trip:departure.tripId?.startsWith('ember-')?{kmlUrl:departure.tripId+'.kml'}:patterns.get(departure.serviceId),line:departure.line,title:departure.destination};
   const detail=$('#detail'),rows=$('#rows');
   if(!active&&!detail.hidden)sheet.close();
   detail.hidden=!active;back.hidden=!origin;

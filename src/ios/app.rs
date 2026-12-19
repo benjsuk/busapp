@@ -606,13 +606,11 @@ unsafe fn search(s: &mut State) {
     let tx = s.tx.clone();
     thread::spawn(move || {
         let pool = objc_autoreleasePoolPush();
-        let hub = json!({"lat":57.4796,"lng":-4.2243});
-        let via = !direct
-            && [&from, &to].iter().all(|p| {
-                let c = pos(p);
-                let km = (c.lat - 57.4796).hypot((c.lng + 4.2243) * 0.54) * 111.;
-                km > 0.65 && km < 85.
-            });
+        let hubs = if direct {
+            json!([])
+        } else {
+            planner::interchanges(&from, &to)
+        };
         let walk = planner::walk_request(&from, &to).map(|url| {
             thread::spawn(move || {
                 thread::sleep(delay);
@@ -625,14 +623,15 @@ unsafe fn search(s: &mut State) {
         });
         let (start, end) = (fetch(&from, at), fetch(&to, at));
         let bus_available = start.is_some() && end.is_some();
-        let changes = if via && bus_available {
-            fetch(&hub, at)
-        } else {
-            None
-        };
+        let changes: Vec<Value> = hubs
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|hub| fetch(hub, at))
+            .collect();
         let walking = walk.and_then(|job| job.join().ok()).flatten();
         let answer = planner::search(
-            &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"hub":changes,"walking":walking,"busAvailable":bus_available}),
+            &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"hubs":changes,"walking":walking,"busAvailable":bus_available}),
         );
         let _ = tx.send(json!({"request":request,"plan":answer}));
         objc_autoreleasePoolPop(pool);

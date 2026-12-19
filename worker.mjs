@@ -59,6 +59,124 @@ async function desktop(req,url,env){
   return await googleRequest(target);
  }catch(e){return reply({error:'Maps service unavailable',reason:String(e?.message||e?.name||'Connection failed').replaceAll(key,'[redacted]').slice(0,160)},502)}
 }
+// Ember's published GTFS schedule is indexed daily; live positions and predictions
+// are decoded from its official GTFS-Realtime feed.
+const emberBase='https://raw.githubusercontent.com/benjsuk/busapp/ember-data/';
+async function emberIndex(path){
+ const r=await fetch(emberBase+path+'.json',{signal:AbortSignal.timeout(6000),cf:{cacheTtl:300,cacheEverything:true}});
+ if(r.status===404)return null;
+ if(!r.ok)throw Error('Ember timetable unavailable');
+ return r.json();
+}
+function protobuf(bytes){
+ const fields=new Map();let i=0;
+ function varint(){let n=0,f=1;for(let k=0;k<10&&i<bytes.length;k++){const b=bytes[i++];n+=(b&127)*f;if(b<128)return n;f*=128}throw Error('Invalid protobuf')}
+ while(i<bytes.length){
+  const tag=varint(),id=Math.floor(tag/8),wire=tag%8;let value;
+  if(wire===0)value=varint();
+  else if(wire===2){const n=varint();if(n>bytes.length-i)throw Error('Truncated protobuf');value=bytes.subarray(i,i+n);i+=n}
+  else if(wire===5){if(i+4>bytes.length)throw Error('Truncated protobuf');value=new DataView(bytes.buffer,bytes.byteOffset+i,4).getFloat32(0,true);i+=4}
+  else if(wire===1){i+=8;continue}
+  else throw Error('Unsupported protobuf field');
+  if(!fields.has(id))fields.set(id,[]);fields.get(id).push(value)
+ }
+ return fields;
+}
+const first=(f,k)=>f.get(k)?.[0];
+const child=(f,k)=>protobuf(first(f,k)||new Uint8Array());
+const utf8=new TextDecoder();
+const string=(f,k)=>{const v=first(f,k);return v instanceof Uint8Array?utf8.decode(v):''};
+async function emberRealtime(){
+ const r=await fetch('https://api.ember.to/v1/gtfs/realtime/',{signal:AbortSignal.timeout(6000),cf:{cacheTtl:10,cacheEverything:true}});
+ if(!r.ok)throw Error('Ember live feed unavailable');
+ const feed=protobuf(new Uint8Array(await r.arrayBuffer())),vehicles=[],updates=new Map();
+ for(const raw of feed.get(2)||[]){
+  const e=protobuf(raw);
+  if(first(e,4)){
+   const v=child(e,4),trip=child(v,1),p=child(v,2),vehicle=child(v,8);
+   vehicles.push({id:string(vehicle,1)||string(e,1),trip:string(trip,1),date:string(trip,3),lat:first(p,1),lng:first(p,2),bearing:first(p,3),timestamp:first(v,5)*1000,sequence:first(v,3),stop:string(v,7)});
+  }
+  if(first(e,3)){
+   const u=child(e,3),trip=child(u,1),calls=new Map();
+   for(const rawCall of u.get(2)||[]){
+    const c=protobuf(rawCall),a=child(c,2),d=child(c,3);
+    calls.set(first(c,1),{arrival:first(a,2)*1000,departure:first(d,2)*1000,stop:string(c,4),relationship:first(c,5)});
+   }
+   updates.set(string(trip,1)+'-'+string(trip,3),{calls,cancelled:first(trip,4)===3});
+  }
+ }
+ return {vehicles,updates};
+}
+const distanceMeters=(lat,lng,a,b)=>111195*Math.hypot(lat-a,(lng-b)*Math.cos(lat*Math.PI/180));
+function emberTime(day,seconds){
+ const midnight=Date.UTC(+day.slice(0,4),+day.slice(4,6)-1,+day.slice(6,8));
+ const tz=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',timeZoneName:'shortOffset'}).formatToParts(midnight+12*3600000).find(p=>p.type==='timeZoneName')?.value;
+ const offset=Number(tz?.replace('GMT','')||0);
+ return midnight+seconds*1000-offset*3600000;
+}
+const iso=time=>({value:new Date(time).toISOString()});
+const emberKey=(id,day)=>'ember-'+id+'-'+day;
+async function emberStops(lat,lng,at,live){
+ const [calendar,trips]=await Promise.all([emberIndex('calendar'),emberIndex('trips')]);
+ if(!calendar||!trips)throw Error('Ember index unavailable');
+ const keys=[];
+ for(let x=Math.floor((lat-.007)*20);x<=Math.floor((lat+.007)*20);x++)
+  for(let y=Math.floor((lng-.013)*20);y<=Math.floor((lng+.013)*20);y++)keys.push('cell/'+x+'_'+y);
+ const cells=await Promise.all(keys.map(emberIndex)),stops=[],events=[];
+ const start=at??Date.now()-45*60000,end=start+8*3600000;
+ const days=Object.entries(calendar).filter(([day])=>Math.abs(emberTime(day,43200)-start)<2*86400000).map(([day,services])=>[day,new Set(services)]);
+ for(const cell of cells)for(const [id,[name,a,b,calls]] of Object.entries(cell||{})){
+  const distance=distanceMeters(lat,lng,a,b);if(distance>670)continue;
+  stops.push({StopLabel:id,Name:name,Geocode:{Latitude:a,Longitude:b},WalkLeg:{LegPath:{TotalDistance:Math.ceil(distance*1.25)}}});
+  for(const [trip,seq,arrival,departure,pickup,dropoff] of calls){
+   const meta=trips[trip];if(!meta)continue;
+   for(const [day,services] of days){
+    if(!services.has(meta[1]))continue;
+    const scheduled=emberTime(day,departure);
+    const update=live?.updates.get(trip+'-'+day);if(update?.cancelled)continue;
+    const prediction=update?.calls.get(seq);
+    if(prediction?.relationship===1)continue;
+    const expected=prediction?.departure;
+    if(Math.max(scheduled,expected||0)<start||scheduled>end)continue;
+    const activity=pickup===1?'setDownOnly':dropoff===1?'pickUpOnly':'pickUpAndSetDown';
+    events.push({StopLabel:id,Trip:{TripId:emberKey(trip,day),DestinationBoard:meta[2],Operator:'Ember',Service:{ServiceId:'ember-'+meta[0],ServiceNumber:meta[0]}},ScheduledArrivalTime:{...iso(emberTime(day,arrival)),StopActivity:activity},ScheduledDepartureTime:{...iso(scheduled),StopActivity:activity},...(Number.isFinite(expected)?{EstimatedDepartureTime:iso(expected)}:{}),...(Number.isFinite(prediction?.arrival)?{EstimatedArrivalTime:iso(prediction.arrival)}:{})});
+   }
+  }
+ }
+ events.sort((a,b)=>a.ScheduledDepartureTime.value.localeCompare(b.ScheduledDepartureTime.value));
+ return {Stops:{Stop:stops},Events:{Event:events}};
+}
+async function emberBuses(lat,lng,live){
+ if(!live)throw Error('Ember realtime unavailable');
+ const trips=await emberIndex('trips');if(!trips)throw Error('Ember timetable unavailable');
+ const nearby=live.vehicles.filter(v=>Number.isFinite(v.lat)&&Number.isFinite(v.lng)&&distanceMeters(lat,lng,v.lat,v.lng)<=20000&&trips[v.trip]&&/^\d{8}$/.test(v.date));
+ const stops=nearby.length?await emberIndex('stops'):null;
+ const services=(await Promise.all(nearby.map(async v=>{
+  const meta=trips[v.trip],update=live.updates.get(v.trip+'-'+v.date);
+  if(update?.cancelled)return null;
+  const detail=await emberIndex('trip/'+v.trip).catch(()=>null);
+  const calls=(detail?.[4]||[]).map(c=>{
+   const stop=stops?.[c[0]],prediction=update?.calls.get(c[1]);
+   if(!stop)return null;
+   return {stop:c[0],name:stop[0],point:stop.slice(1),scheduled:emberTime(v.date,c[2]),expected:Number.isFinite(prediction?.arrival)?prediction.arrival:null};
+  }).filter(Boolean);
+  const next=calls.find(c=>c.stop===v.stop)||calls.find(c=>(c.expected??c.scheduled)>=v.timestamp);
+  return {operator:'Ember',vehicleId:'ember-'+v.id,tripId:emberKey(v.trip,v.date),serviceId:'ember-'+meta[0],serviceNumber:meta[0],latitude:v.lat,longitude:v.lng,heading:v.bearing,lastSeenAtTelemetrySource:v.timestamp,finalStopName:meta[2],fleetNumber:v.id,kmlUrl:'/api/journey/'+emberKey(v.trip,v.date)+'.kml',emberCalls:calls,nextStopName:next?.name,nextStopReference:next?.stop,aimedNextStopArrivalTime:next?.scheduled,expectedNextStopArrivalTime:next?.expected,aimedOriginStopDepartureTime:calls[0]?.scheduled,aimedFinalStopArrivalTime:calls.at(-1)?.scheduled};
+ }))).filter(Boolean);
+ return {services};
+}
+const escapeXml=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+async function emberJourney(id){
+ const match=id.match(/^ember-([A-Za-z0-9_-]{1,80})-(\d{8})$/);
+ if(!match)return new Response('Invalid trip',{status:400});
+ const [trip,stops]=await Promise.all([emberIndex('trip/'+match[1]),emberIndex('stops')]);
+ if(!trip||!stops)return new Response('Trip unavailable',{status:404});
+ const shape=await emberIndex('shape/'+trip[3]);
+ const points=(shape||trip[4].map(c=>stops[c[0]].slice(1))).map(p=>p[1]+','+p[0]).join(' ');
+ const calls=trip[4].map(c=>{const s=stops[c[0]];return '<Placemark><name>'+escapeXml(s[0])+'</name><Point><coordinates>'+s[2]+','+s[1]+'</coordinates></Point></Placemark>'}).join('');
+ return new Response('<kml><Document><Placemark><LineString><coordinates>'+points+'</coordinates></LineString></Placemark>'+calls+'</Document></kml>',{headers:{'Content-Type':'application/vnd.google-earth.kml+xml','Cache-Control':'public, max-age=300'}});
+}
+
 export default {
  async fetch(req,env,ctx){
   const url=new URL(req.url), path=url.pathname;
@@ -78,6 +196,7 @@ export default {
    const payload=type==="application/wasm"?new Blob([binary()]).stream().pipeThrough(new DecompressionStream("gzip")):type==="image/png"?binary():body;
    return new Response(payload,{headers});
   }
+  if(/^\/api\/journey\/ember-[A-Za-z0-9_-]+-\d{8}$/.test(path))return emberJourney(path.split('/').pop());
   if(/^\/api\/journey\/[a-f0-9-]{36}$/.test(path)){
    const r=await fetch("https://tis-kml-stagecoach.s3.amazonaws.com/kml/"+path.split("/").pop()+".kml",{redirect:"manual",cf:{cacheTtl:3600}});
    return new Response(r.body,{status:r.status,headers:{"Content-Type":"text/plain;charset=utf-8","Cache-Control":"public,max-age=900","X-Content-Type-Options":"nosniff"}});
@@ -107,15 +226,25 @@ export default {
    Departure:{TargetDepartureTime:{value:new Date(at??(Date.now()-45*60000)).toISOString()},EarliestDepartureLeeway:'PT0M',LatestDepartureLeeway:'PT480M'},
    ResponseCharacteristics:{MaxLaterEvents:{value:300},StopCoordinates:true,GenerateKML:!at},RequestId:'bus-stop-query-stagecoach'
   };
+  const ember=emberRealtime().catch(()=>null).then(live=>stops?emberStops(lat,lng,at,live):emberBuses(lat,lng,live)).catch(()=>null);
   try{
    const response=await fetch(stops?'https://api.stagecoachbus.com/tis/v3/stop-event-query':
     'https://api.stagecoach-technology.net/vehicle-tracking/v1/vehicles?client_version=UKBUS_APP&descriptive_fields=1&lat='+lat+'&lng='+lng+'&radius=20000',
     {signal:AbortSignal.timeout(10000),redirect:'manual',...(stops?{method:'POST',headers:{accept:'application/json','content-type':'application/json','x-sc-apikey':env.SC_KEY,'x-sc-securitymethod':'API',Referer:'https://www.stagecoachbus.com/'},body:JSON.stringify(query)}:{})});
    if(!response.ok)throw Error(response.status);
    const data=await response.json();
+   const extra=await ember;
+   if(extra){
+    if(stops){
+     const existing=data.Stops?.Stop||[],known=new Set(existing.map(s=>s.StopLabel));
+     data.Stops={Stop:[...existing,...extra.Stops.Stop.filter(s=>!known.has(s.StopLabel))]};
+     data.Events={Event:[...(data.Events?.Event||[]),...extra.Events.Event]};
+     if(data.ResponseMessages)delete data.ResponseMessages;
+    }else data.services=[...(data.services||[]),...extra.services];
+   }
    const result=Response.json(data,{headers:{'Cache-Control':'public, max-age='+(at?300:stops?25:10)}});
    ctx.waitUntil(caches.default.put(key,result.clone()));
    return clientResponse(result);
-  }catch(e){console.warn(path,e.message);return Response.json({error:'Feed unavailable',status:Number(e.message)||null},{status:502})}
+  }catch(e){const extra=await ember;if(extra)return Response.json(extra,{headers:{'Cache-Control':'no-store'}});console.warn(path,e.message);return Response.json({error:'Feed unavailable',status:Number(e.message)||null},{status:502})}
  }
 }

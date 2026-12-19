@@ -392,14 +392,12 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     if(ticket!==run)return;to=p;
    }
    if(id(from)===id(to))throw Error('Choose two different places.');
-   const hub={lat:57.4796,lng:-4.2243};
-   const nearby=p=>Math.hypot(p.lat-hub.lat,(p.lng-hub.lng)*.54)*111;
+   const hubs=preferences.direct?[]:process('interchanges',{from,to});
    const query=async p=>{
     const r=await fetch('/api/stops?lat='+p.lat.toFixed(5)+'&lng='+p.lng.toFixed(5)+'&at='+Math.floor(at/60000)*60000);
     if(!r.ok)throw Error('Timetable unavailable. Try again shortly.');
     return r.json();
    };
-   const via=!preferences.direct&&[from,to].every(p=>nearby(p)>.65&&nearby(p)<85);
    const route=process('walkRequest',{from,to});
    const walking=async()=>{
     if(!route)return null;
@@ -411,11 +409,11 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     if(!r.ok)throw Error('Walking route unavailable');
     return r.json();
    };
-   const [a,b,c,w]=await Promise.allSettled([query(from),query(to),via?query(hub):null,walking()]);
+   const [a,b,c,w]=await Promise.allSettled([query(from),query(to),Promise.allSettled(hubs.map(query)),walking()]);
    const busAvailable=a.status==='fulfilled'&&b.status==='fulfilled';
    const value=r=>r.status==='fulfilled'?r.value:null;
    if(ticket!==run)return;
-   const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hub:busAvailable?value(c):null,at,walking:value(w),busAvailable});
+   const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],at,walking:value(w),busAvailable});
    planInfo=answer;shown=answer.routes;expanded=0;
    if(!shown.length)throw Error(busAvailable?'No matching journeys found. Try a different departure time or nearby stop.':'Bus timetable and walking route unavailable. Try again shortly.');
    plan();
@@ -444,7 +442,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     r.legs.forEach((l,j)=>{
      if(j)step('clock',r.change+' min to change buses');
      step('bus',l.depart+' · '+l.from.title,l.from);
-     trip.append(el('small','toward',l.line+' towards '+l.destination));
+     trip.append(el('small','toward',(l.operator||'Bus')+' '+l.line+' towards '+l.destination));
      step('stop',l.arrive+' · '+l.to.title,l.to);
     });
     if(r.walkOut)step('walk','Walk about '+r.walkOut+' min');

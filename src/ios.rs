@@ -210,9 +210,14 @@ unsafe extern "C" fn departure(_: Id, _: Id, b: Id) {
         } else {
             s.selected = "scheduled".into();
             let pattern = s.markers.values().find(matches);
-            let path = pattern
-                .map(|v| v["trip"]["kmlUrl"].clone())
-                .unwrap_or_default();
+            let path =
+                if let Some(trip) = d["tripId"].as_str().filter(|id| id.starts_with("ember-")) {
+                    json!(format!("{trip}.kml"))
+                } else {
+                    pattern
+                        .map(|v| v["trip"]["kmlUrl"].clone())
+                        .unwrap_or_default()
+                };
             let label = if path.is_null() {
                 "Route unavailable"
             } else {
@@ -317,7 +322,13 @@ unsafe fn show(s: &mut State, p: &Value) {
     let Some(key) = url.rsplit('/').next().and_then(|v| v.strip_suffix(".kml")) else {
         return;
     };
-    if key.len() != 36 || !key.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+    if !(key.len() == 36 && key.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+        && !(key.starts_with("ember-")
+            && key.len() <= 100
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+    {
         return;
     }
     let path = format!("journey/{key}");
