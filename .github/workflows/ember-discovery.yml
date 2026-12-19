@@ -2,7 +2,7 @@ name: Inspect Ember public data
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/ember-discovery.yml', 'checks/ember_discovery.py']
+    paths: ['.github/workflows/ember-discovery.yml', 'checks/ember_discovery.py', 'checks/ember-map.mjs']
 permissions:
   contents: read
 jobs:
@@ -10,5 +10,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: pip install gtfs-realtime-bindings
       - run: python3 checks/ember_discovery.py
+      - run: npm install --no-save playwright
+      - run: node checks/ember-map.mjs
