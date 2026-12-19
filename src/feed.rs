@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
+use std::collections::HashMap;
 #[derive(Clone, PartialEq, Debug)]
 pub struct Pin {
     pub id: String,
@@ -100,56 +101,95 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
             return Ok(vec![]);
         }
         if let Some(stops) = data.pointer("/Stops/Stop").and_then(Value::as_array) {
+            // Index the board once. A trip's calls are shared across its departures,
+            // and each stop's coordinates and departure text are parsed only once.
+            let mut locations = HashMap::new();
             for stop in stops {
-                let Some((lat, lng)) = coords(stop) else {
+                if let Some(point) = coords(stop) {
+                    locations
+                        .entry(field(stop, &["/StopLabel"]))
+                        .or_insert((stop, point));
+                }
+            }
+            struct EventInfo<'a> {
+                event: &'a Value,
+                text: String,
+                trip_key: Option<(&'a str, &'a str)>,
+            }
+            let mut events_by_stop: HashMap<&str, Vec<EventInfo<'_>>> = HashMap::new();
+            let mut calls_by_trip: HashMap<(&str, &str), Vec<Value>> = HashMap::new();
+            for event in data["Events"]["Event"].as_array().into_iter().flatten() {
+                let Some(id) = event["StopLabel"].as_str() else {
                     continue;
                 };
+                let trip = &event["Trip"];
+                let key = trip["Service"]["ServiceId"]
+                    .as_str()
+                    .zip(trip["TripId"].as_str());
+                let text = departure(event);
+                if let (Some(key), Some((stop, (lat, lng)))) = (key, locations.get(id)) {
+                    calls_by_trip
+                        .entry(key)
+                        .or_default()
+                        .push(serde_json::json!({
+                            "name":stop["Name"],"point":[lat,lng],"time":text
+                        }));
+                }
+                events_by_stop.entry(id).or_default().push(EventInfo {
+                    event,
+                    text,
+                    trip_key: key,
+                });
+            }
+            for stop in stops {
                 let id = field(stop, &["/StopLabel"]);
+                let Some((_, (lat, lng))) = locations.get(&id) else {
+                    continue;
+                };
                 let mut rows = vec![];
                 let mut departures = vec![];
-                if let Some(events) = data.pointer("/Events/Event").and_then(Value::as_array) {
-                    for e in events.iter().filter(|e| e["StopLabel"] == id) {
-                        let trip = &e["Trip"];
-                        let calls:Vec<_>=events.iter().filter(|other|other["Trip"]["TripId"]==trip["TripId"]&&other["Trip"]["Service"]["ServiceId"]==trip["Service"]["ServiceId"]).filter_map(|other|{
-                           let s=stops.iter().find(|s|s["StopLabel"]==other["StopLabel"])?;
-                           let (a,b)=coords(s)?;
-                           Some(serde_json::json!({"name":s["Name"],"point":[a,b],"time":departure(other)}))
-                        }).collect();
-                        let scheduled = time(&field(
-                            e,
-                            &[
-                                "/ScheduledDepartureTime",
-                                "/Departure/TimetabledTime",
-                                "/DepartureTime",
-                            ],
-                        ))
-                        .map(|t| t.timestamp_millis());
-                        let expected = time(&field(
-                            e,
-                            &[
-                                "/EstimatedDepartureTime",
-                                "/ExpectedDepartureTime",
-                                "/RealTimeDepartureTime",
-                                "/Departure/EstimatedTime",
-                            ],
-                        ))
-                        .map(|t| t.timestamp_millis());
-                        departures.push(serde_json::json!({"scheduled":scheduled,"expected":expected,"tripId":trip["TripId"],"serviceId":trip["Service"]["ServiceId"],"line":trip["Service"]["ServiceNumber"],"destination":trip["DestinationBoard"],"time":departure(e),"calls":calls}));
-                        rows.push(format!(
-                            "{}   {}   ·   {}",
-                            field(e, &["/Trip/Service/ServiceNumber"]),
-                            field(e, &["/Trip/DestinationBoard", "/Trip/Service/Description"]),
-                            departure(e)
-                        ));
-                    }
+                for info in events_by_stop.get(id.as_str()).into_iter().flatten() {
+                    let e = info.event;
+                    let trip = &e["Trip"];
+                    let calls = info
+                        .trip_key
+                        .and_then(|key| calls_by_trip.get(&key))
+                        .map(Vec::as_slice)
+                        .unwrap_or_default();
+                    let scheduled = time(&field(
+                        e,
+                        &[
+                            "/ScheduledDepartureTime",
+                            "/Departure/TimetabledTime",
+                            "/DepartureTime",
+                        ],
+                    ))
+                    .map(|t| t.timestamp_millis());
+                    let expected = time(&field(
+                        e,
+                        &[
+                            "/EstimatedDepartureTime",
+                            "/ExpectedDepartureTime",
+                            "/RealTimeDepartureTime",
+                            "/Departure/EstimatedTime",
+                        ],
+                    ))
+                    .map(|t| t.timestamp_millis());
+                    departures.push(serde_json::json!({"scheduled":scheduled,"expected":expected,"tripId":trip["TripId"],"serviceId":trip["Service"]["ServiceId"],"line":trip["Service"]["ServiceNumber"],"destination":trip["DestinationBoard"],"time":info.text,"calls":calls}));
+                    rows.push(format!(
+                        "{}   {}   ·   {}",
+                        field(e, &["/Trip/Service/ServiceNumber"]),
+                        field(e, &["/Trip/DestinationBoard", "/Trip/Service/Description"]),
+                        info.text
+                    ));
                 }
                 if rows.is_empty() {
                     rows.push("No departures returned for this stop".into())
                 }
                 pins.push(Pin {
                     id: format!("stop-{id}"),
-                    lat,
-                    lng,
+                    lat: *lat,
+                    lng: *lng,
                     title: field(stop, &["/Name"]),
                     line: String::new(),
                     rows,

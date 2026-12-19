@@ -122,12 +122,3 @@ body[data-accent=forest]{--accent:#007363;--wash:#e1f6ef}
 #page .later{justify-content:center;background:white}
 #page .later[aria-pressed=true]{background:var(--wash)}
 @media(max-width:360px){#page .departureDialog{padding:14px}.calendarGrid{gap:1px}#page .timeControls .timeAdjust{flex-basis:32px}.departureTime{gap:6px}}
-/* WinUI supplies the main navigation in its own native toolbar. */
-.winui-host #tabs{display:none}
-.winui-host #page{bottom:18px}
-.winui-host #panel{max-height:calc(100dvh - 36px)}
-@media(max-width:600px){
- .winui-host #page,.winui-host:not(.picking) #map{bottom:0!important}
- .winui-host:not(.picking) #map~#panel #detail{bottom:16px;max-height:calc(100dvh - 110px)}
- .winui-host #toast{bottom:24px}
-}

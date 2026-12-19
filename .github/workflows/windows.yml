@@ -1,4 +1,4 @@
-name: Windows portable build
+name: Windows GPU build
 on:
   push:
     branches: [main]
@@ -11,6 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-2025
+    env:
+      RUSTFLAGS: "-C target-feature=+crt-static"
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust
@@ -19,52 +21,48 @@ jobs:
           rustup update stable
           rustup default stable
           rustc --version
-      - name: Build portable WinUI app
+      - name: Build Rust GPU app
         shell: pwsh
         run: cargo build --release --manifest-path windows/Cargo.toml
       - name: Check Windows source
         shell: pwsh
         run: cargo test --release --manifest-path windows/Cargo.toml
-      - name: Package application and private runtime
+      - name: Package portable Rust executable
         shell: pwsh
         run: |
           $output = "windows/target/release"
           $bundle = "dist/Busmap"
           New-Item -ItemType Directory -Force $bundle | Out-Null
-          $exclude = @("build", "deps", "examples", "incremental", ".fingerprint", ".cargo-lock")
-          Get-ChildItem $output -Force | Where-Object {
-            $_.Name -notin $exclude -and $_.Extension -notin @(".d", ".pdb", ".rlib", ".lib", ".exp")
-          } | Copy-Item -Destination $bundle -Recurse -Force
+          Copy-Item "$output/Busmap.exe" "$bundle/Busmap.exe"
           Copy-Item windows/README.md "$bundle/README.txt"
           if (!(Test-Path "$bundle/Busmap.exe")) { throw "Missing executable" }
           Get-FileHash "$bundle/Busmap.exe" -Algorithm SHA256
           $version = (cargo metadata --no-deps --format-version 1 --manifest-path windows/Cargo.toml | ConvertFrom-Json).packages[0].version
           $coreVersion = (cargo metadata --no-deps --format-version 1 --manifest-path Cargo.toml | ConvertFrom-Json).packages[0].version
           if ($version -ne $coreVersion) { throw "Windows and core SemVer versions differ." }
+          Copy-Item "$bundle/Busmap.exe" "dist/Busmap-$version-Windows-x64.exe"
           Compress-Archive -Path "$bundle/*" -DestinationPath "dist/Busmap-$version-Windows-x64.zip"
       - name: Smoke test the portable executable
         shell: pwsh
+        env:
+          BUSMAP_SMOKE_TEST: '1'
         run: |
           $app = Start-Process -FilePath (Resolve-Path "dist/Busmap/Busmap.exe") -WorkingDirectory (Resolve-Path "dist/Busmap") -PassThru
           try {
             Start-Sleep -Seconds 12
             $app.Refresh()
             if ($app.HasExited) { throw "Busmap exited during startup ($($app.ExitCode))" }
-            Write-Host "WinUI process running. Window: $($app.MainWindowTitle)"
-            if ($app.MainWindowHandle -ne 0) {
-              Add-Type -AssemblyName UIAutomationClient
-              $root = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
-              $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, "Plan")
-              $control = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-              if ($control) { Write-Host "Native Plan control found in the accessibility tree." }
-            }
+            Write-Host "Native GPU process running. Window: $($app.MainWindowTitle)"
+            if ($app.MainWindowHandle -eq 0) { Write-Host "No interactive window handle was published on this runner." }
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }
       - uses: actions/upload-artifact@v4
         with:
           name: Busmap-Windows-x64
-          path: dist/Busmap-*-Windows-x64.zip
+          path: |
+            dist/Busmap-*-Windows-x64.zip
+            dist/Busmap-*-Windows-x64.exe
           if-no-files-found: error
 
   release:
@@ -95,6 +93,7 @@ jobs:
             Write-Host "Release $tag already exists; increment the version for a new release."
             exit 0
           }
-          $notes = "Portable Windows x64 Busmap app. Extract the entire ZIP to a user-writable folder and launch Busmap.exe. Includes the private Windows App Runtime; requires the Edge WebView2 runtime. No administrator installation is needed. The executable is unsigned."
-          gh release create $tag $zip.FullName --repo $env:GH_REPO --target "${{ github.sha }}" --title "Busmap $version" --notes $notes
+          $exe = Get-ChildItem release -Filter "Busmap-*-Windows-x64.exe" | Select-Object -First 1
+          $notes = "Native Rust Windows x64 app with a GPU-rendered interface (wgpu). Download the EXE and run it directly, or extract the ZIP. No installer, WebView2, Windows App Runtime or administrator rights required. An appropriate graphics driver and internet connection are needed. The executable is unsigned."
+          gh release create $tag $zip.FullName $exe.FullName --repo $env:GH_REPO --target "${{ github.sha }}" --title "Busmap $version" --notes $notes
           if ($LASTEXITCODE -ne 0) { throw "Release publication failed" }

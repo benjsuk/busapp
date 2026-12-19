@@ -29,7 +29,7 @@ Deploy worker.mjs with generated assets.mjs as ES modules to the Cloudflare Work
 
 ## Windows
 
-The Windows client is a Rust WinUI 3 desktop app with a native navigation toolbar and embedded WebView2 for the shared map and journey screens. Download the portable Windows x64 package from the Windows build workflow, extract it and run Busmap.exe. Preserve the app-local runtime files. See [Windows build instructions](windows/README.md).
+The Windows client is a fully native Rust desktop application. egui and wgpu render map tiles, vehicle markers, route lines and application controls directly on the GPU. It uses the shared Rust library, the same backend and an app-local settings file. Download a portable Windows x64 executable or ZIP from [GitHub Releases](https://github.com/benjsuk/busapp/releases). See [Windows build instructions](windows/README.md).
 
 ## iPhone
 

@@ -1,8 +1,6 @@
 const preferences={auto:true,stale:true,direct:false,style:'simple',accent:'ocean'};
 function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopSelection,cancelLocate,apply}){
  const $=s=>document.querySelector(s),page=$('#page'),tabs=$('#tabs');
- const winuiHost=new URLSearchParams(location.search).get('host')==='winui'&&!!window.chrome?.webview;
- if(winuiHost)document.body.classList.add('winui-host');
  const el=(tag,cls='',text='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;return n};
  const btn=(label,fn,symbol,cls='')=>{
   const b=el('button',cls,label);b.type='button';b.onclick=fn;
@@ -46,16 +44,11 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   document.body.classList.remove('picking');$('#pick').hidden=true;
   page.hidden=name==='Map';syncLayout();
   for(const b of tabs.children)b.setAttribute('aria-current',b.textContent===name?'page':'false');
-  if(winuiHost)window.chrome.webview.postMessage('busmap-tab:'+name);
   if(name==='Plan')plan();else if(name==='Saved')saved();else if(name==='Settings')settings();
  }
  for(const [name,symbol] of [['Map','map'],['Plan','route'],['Saved','heart'],['Settings','settings']])
   tabs.append(btn(name,()=>show(name),symbol));
  tabs.firstChild.setAttribute('aria-current','page');
- if(winuiHost){
-  window.busmapNavigate=name=>{if(['Map','Plan','Saved','Settings'].includes(name))show(name)};
-  window.chrome.webview.postMessage('busmap-tab:Map');
- }
  function header(title,back){
   const top=el('header','pagehead');
   if(back){const b=btn('',back,'back','round');b.ariaLabel='Go back';top.append(b)}

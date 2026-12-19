@@ -12,14 +12,17 @@ pub fn model(input: &str) -> String {
     let Ok(v) = serde_json::from_str::<Value>(input) else {
         return "{}".into();
     };
-    let d = &v["data"];
-    if v["kind"] == "lookup" {
-        return address::lookup(d["q"].as_str().unwrap_or("")).to_string();
+    model_value(v["kind"].as_str().unwrap_or(""), &v["data"]).to_string()
+}
+
+pub fn model_value(kind: &str, d: &Value) -> Value {
+    if kind == "lookup" {
+        return address::lookup(d["q"].as_str().unwrap_or(""));
     }
-    if v["kind"] == "rankPredictions" {
-        return address::rank_predictions(d).to_string();
+    if kind == "rankPredictions" {
+        return address::rank_predictions(d);
     }
-    if v["kind"] == "placeMatches" {
+    if kind == "placeMatches" {
         let query = d["q"].as_str().unwrap_or("");
         let items = d["items"]
             .as_array()
@@ -31,50 +34,51 @@ pub fn model(input: &str) -> String {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        return json!(items).to_string();
+        return json!(items);
     }
-    if v["kind"] == "board" {
-        return board::visible(&v["data"]).to_string();
+    if kind == "board" {
+        return board::visible(d);
     }
-    if v["kind"] == "walkRequest" {
-        return json!(planner::walk_request(&d["from"], &d["to"])).to_string();
+    if kind == "walkRequest" {
+        return json!(planner::walk_request(&d["from"], &d["to"]));
     }
-    if v["kind"] == "plan" {
-        return planner::search(&v["data"]).to_string();
+    if kind == "plan" {
+        return planner::search(d);
     }
-    if v["kind"] == "departureLabel" {
-        return json!(planner::departure_label(d.as_i64().unwrap_or_default())).to_string();
+    if kind == "departureLabel" {
+        return json!(planner::departure_label(d.as_i64().unwrap_or_default()));
     }
-    if v["kind"] == "departureWindow" {
+    if kind == "departureWindow" {
         let now = d["now"].as_i64().unwrap_or_default();
         let at = d["at"].as_i64();
         return json!({"min":now,"max":now.saturating_add(planner::DEPARTURE_LIMIT),
-            "valid":at.is_some_and(|at|planner::valid_departure(at,now))})
-        .to_string();
+            "valid":at.is_some_and(|at|planner::valid_departure(at,now))});
     }
-    if v["kind"] == "london" {
-        return json!(planner::london(v["data"].as_str().unwrap_or(""))).to_string();
+    if kind == "london" {
+        return json!(planner::london(d.as_str().unwrap_or("")));
     }
-    if v["kind"] == "journey" {
-        return journey::route(&v["data"]).to_string();
+    if kind == "journey" {
+        return journey::route(d);
     }
-    if v["kind"] == "bearing" {
-        return json!({"bearing":direction::movement(&v["data"]["from"],&v["data"]["to"])})
-            .to_string();
+    if kind == "bearing" {
+        return json!({"bearing":direction::movement(&d["from"],&d["to"])});
     }
-    let bus = v["kind"] == "buses";
-    let result = feed::parse(&v["data"], bus);
+    feed_model(d, kind == "buses")
+}
+
+pub(crate) fn feed_model(data: &Value, bus: bool) -> Value {
+    let result = feed::parse(data, bus);
     let label = if bus { "buses" } else { "stops" };
     let Ok(items) = result else {
-        return json!({"message":format!("{label} unavailable"),"pins":[]}).to_string();
+        return json!({"message":format!("{label} unavailable"),"pins":[]});
     };
-    let mut pins = Vec::new();
+    let mut pins = Vec::with_capacity(items.len());
     for p in items {
         pins.push(
             json!({"id":p.id,"lat":p.lat,"lng":p.lng,"line":p.line,"title":p.title,"rows":p.rows,"bearing":direction::reported(&p.trip),"trip":p.trip,"departures":p.departures}),
         );
     }
-    json!({"message":format!("{} {label}",pins.len()),"pins":pins}).to_string()
+    json!({"message":format!("{} {label}",pins.len()),"pins":pins})
 }
 
 #[cfg(target_arch = "wasm32")]

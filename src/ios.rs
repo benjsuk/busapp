@@ -2,10 +2,10 @@
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     ffi::{c_char, c_void, CString},
     ptr::null_mut,
-    sync::mpsc,
+    sync::{mpsc, Arc},
     thread,
     time::{Duration, Instant},
 };
@@ -68,7 +68,18 @@ unsafe fn get(path: &str) -> Option<Vec<u8>> {
 }
 unsafe fn download(url: &str) -> Option<Vec<u8>> {
     let url = msg!(class("NSURL"),"URLWithString:"=>Id,ns(url)=>Id);
-    let data = msg!(class("NSData"),"dataWithContentsOfURL:"=>Id,url=>Id);
+    let request = msg!(class("NSURLRequest"),"requestWithURL:cachePolicy:timeoutInterval:"=>Id,url=>Id,1=>usize,12.0=>f64);
+    let mut response: Id = null_mut();
+    let mut error: Id = null_mut();
+    let data = msg!(class("NSURLConnection"),"sendSynchronousRequest:returningResponse:error:"=>Id,request=>Id,&mut response as *mut Id=>*mut Id,&mut error as *mut Id=>*mut Id);
+    if !error.is_null() || data.is_null() {
+        return None;
+    }
+    if msg!(response,"respondsToSelector:"=>bool,sel("statusCode")=>Id)
+        && !(200..300).contains(&msg!(response,"statusCode"=>isize))
+    {
+        return None;
+    }
     let len = msg!(data,"length"=>usize);
     if len == 0 || len > 12_000_000 {
         return None;
@@ -187,6 +198,8 @@ struct State {
     locating: bool,
     focused_update: Option<Value>,
     last_shape: String,
+    route_version: u64,
+    route_cache: VecDeque<(String, Arc<str>)>,
     board: Id,
     delegate: Id,
     origin: Value,
@@ -195,9 +208,9 @@ struct State {
     panel: Id,
     markers: HashMap<usize, Value>,
     selected: String,
-    center: Coord,
-    last: Instant,
-    loading: bool,
+    centers: [Coord; 2],
+    last: [Instant; 2],
+    loading: [bool; 2],
     tx: mpsc::Sender<Value>,
     rx: mpsc::Receiver<Value>,
 }
@@ -246,7 +259,10 @@ unsafe fn show(s: &mut State, p: &Value) {
         msg!(s.panel,"setText:"=>(),ns(&title)=>Id);
     }
     msg!(s.panel,"setHidden:"=>(),false=>bool);
+    s.route_version += 1;
     let Some(url) = p["trip"]["kmlUrl"].as_str() else {
+        s.last_shape.clear();
+        clear_route(s.map);
         return;
     };
     let Some(key) = url.rsplit('/').next().and_then(|v| v.strip_suffix(".kml")) else {
@@ -256,14 +272,37 @@ unsafe fn show(s: &mut State, p: &Value) {
         return;
     }
     let path = format!("journey/{key}");
+    let key = key.to_owned();
+    let cached = s
+        .route_cache
+        .iter()
+        .position(|(k, _)| *k == key)
+        .and_then(|i| s.route_cache.remove(i))
+        .map(|entry| {
+            let xml = entry.1.clone();
+            s.route_cache.push_back(entry);
+            xml
+        });
+    let version = s.route_version;
     let tx = s.tx.clone();
     let id = s.selected.clone();
     let trip = p["trip"].clone();
     thread::spawn(move || {
         let pool = objc_autoreleasePoolPush();
-        if let Some(xml) = get(&path).and_then(|b| String::from_utf8(b).ok()) {
-            let plan = crate::journey::route(&json!({"trip":trip,"xml":xml}));
-            let _ = tx.send(json!({"selection":id,"route":plan,"title":title}));
+        let fetched = cached.is_none();
+        let xml = cached.or_else(|| {
+            get(&path)
+                .and_then(|b| String::from_utf8(b).ok())
+                .map(Arc::from)
+        });
+        if let Some(xml) = xml {
+            let plan = crate::journey::route(&json!({"trip":trip,"xml":xml.as_ref()}));
+            let mut result = json!({"selection":id,"route":plan,"title":title,"version":version});
+            if fetched {
+                result["geometryKey"] = json!(key);
+                result["xml"] = json!(xml.as_ref());
+            }
+            let _ = tx.send(result);
         }
         objc_autoreleasePoolPop(pool);
     });
@@ -323,7 +362,14 @@ unsafe fn receive(s: &mut State, data: Value) {
         return;
     }
     if let Some(id) = data["selection"].as_str() {
-        if s.selected != id {
+        if let (Some(key), Some(xml)) = (data["geometryKey"].as_str(), data["xml"].as_str()) {
+            s.route_cache.retain(|(k, _)| k != key);
+            s.route_cache.push_back((key.to_string(), Arc::from(xml)));
+            while s.route_cache.len() > 12 {
+                s.route_cache.pop_front();
+            }
+        }
+        if s.selected != id || data["version"].as_u64() != Some(s.route_version) {
             return;
         }
         let r = &data["route"];
@@ -403,7 +449,11 @@ unsafe fn receive(s: &mut State, data: Value) {
         }
         return;
     }
-    s.loading = false;
+    let Some(feed) = data["feed"].as_u64().filter(|n| *n < 2).map(|n| n as usize) else {
+        return;
+    };
+    s.loading[feed] = false;
+    let buses = feed == 0;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -413,7 +463,7 @@ unsafe fn receive(s: &mut State, data: Value) {
         .iter()
         .filter_map(|(&ptr, p)| Some((p["id"].as_str()?.to_owned(), ptr)))
         .collect();
-    for p in data.as_array().into_iter().flatten() {
+    for p in data["pins"].as_array().into_iter().flatten() {
         let existing = p["id"].as_str().and_then(|key| index.get(key)).copied();
         let pt = existing
             .map(|ptr| ptr as Id)
@@ -431,7 +481,9 @@ unsafe fn receive(s: &mut State, data: Value) {
         if prev.is_none_or(|old| old["lat"] != p["lat"] || old["lng"] != p["lng"]) {
             msg!(pt,"setCoordinate:"=>(),xy=>Coord)
         }
-        msg!(pt,"setTitle:"=>(),ns(p["title"].as_str().unwrap_or(""))=>Id);
+        if prev.is_none_or(|old| old["title"] != p["title"]) {
+            msg!(pt,"setTitle:"=>(),ns(p["title"].as_str().unwrap_or(""))=>Id);
+        }
         s.markers.insert(pt as usize, p);
         if existing.is_none() {
             msg!(s.map,"addAnnotation:"=>(),pt=>Id);
@@ -442,30 +494,55 @@ unsafe fn receive(s: &mut State, data: Value) {
     for (&ptr, p) in &mut s.markers {
         let seen = p["seen"].as_u64().unwrap_or_default();
         let bus = !p["trip"].is_null();
-        if bus
-            && (now.saturating_sub(seen) > 1800000
-                || (!s.app.stale() && (seen != now || p["stale"] == true)))
-            && p["id"] != s.selected
-        {
+        if bus && now.saturating_sub(seen) > 1800000 && p["id"] != s.selected {
             remove.push(ptr);
             continue;
         }
-        let stamp = p["trip"]["lastSeenAtTelemetrySource"]
-            .as_str()
-            .and_then(|t| t.parse().ok())
-            .unwrap_or(seen);
-        let stale = bus && (seen != now || now.saturating_sub(stamp) > 90000);
-        let changed = p["stale"] != stale;
-        p["stale"] = json!(stale);
-        if bus {
+        if bus && buses {
+            let stamp = p["trip"]["lastSeenAtTelemetrySource"]
+                .as_u64()
+                .or_else(|| {
+                    p["trip"]["lastSeenAtTelemetrySource"]
+                        .as_str()?
+                        .parse()
+                        .ok()
+                })
+                .or_else(|| p["trip"]["updateTime"].as_u64())
+                .or_else(|| p["trip"]["updateTime"].as_str()?.parse().ok())
+                .unwrap_or(seen);
+            let stale = seen != now || now.saturating_sub(stamp) > 90000;
+            p["stale"] = json!(stale);
             let glyph = bus_glyph(p);
-            msg!(ptr as Id,"setSubtitle:"=>(),ns(&glyph)=>Id);
-            let view = msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);
-            style_bus(view, &glyph);
-            msg!(view,"setHidden:"=>(),stale&&!s.app.stale()=>bool);
+            let annotation = ptr as Id;
+            if !msg!(msg!(annotation,"subtitle"=>Id),"isEqualToString:"=>bool,ns(&glyph)=>Id) {
+                msg!(annotation,"setSubtitle:"=>(),ns(&glyph)=>Id);
+                let view = msg!(s.map,"viewForAnnotation:"=>Id,annotation=>Id);
+                style_bus(view, &glyph);
+            }
+            let view = msg!(s.map,"viewForAnnotation:"=>Id,annotation=>Id);
+            msg!(view,"setHidden:"=>(),stale&&!s.app.stale()&&p["id"]!=s.selected=>bool);
         }
-        if p["id"] == s.selected && (seen == now || changed || !bus) {
-            s.focused_update = Some(p.clone())
+        if p["id"] == s.selected && (!bus || buses) {
+            s.focused_update = Some(p.clone());
+        }
+    }
+    // Bound the retained vehicle and stop caches without trimming the selected stop.
+    for (bus, limit) in [(true, 750), (false, 3000)] {
+        let mut retained: Vec<_> = s
+            .markers
+            .iter()
+            .filter(|(ptr, p)| (!p["trip"].is_null()) == bus && !remove.contains(ptr))
+            .collect();
+        if retained.len() > limit {
+            let excess = retained.len() - limit;
+            retained.sort_by_key(|(_, p)| p["seen"].as_u64().unwrap_or_default());
+            remove.extend(
+                retained
+                    .into_iter()
+                    .filter(|(_, p)| p["id"] != s.selected && p["id"] != s.origin["id"])
+                    .take(excess)
+                    .map(|(ptr, _)| *ptr),
+            );
         }
     }
     for ptr in remove {
@@ -508,7 +585,8 @@ unsafe extern "C" fn low_memory(_: Id, _: Id, _: Id) {
             msg!(s.map,"removeAnnotation:"=>(),ptr as Id=>Id);
             s.markers.remove(&ptr);
         }
-        s.center = Coord::default();
+        s.centers = [Coord::default(); 2];
+        s.route_cache.clear();
     });
 }
 unsafe extern "C" fn located(_: Id, _: Id, map: Id, user: Id) {
@@ -538,33 +616,29 @@ unsafe extern "C" fn tick(_: Id, _: Id, _: Id) {
             receive(s, v)
         }
         let c = msg!(s.map,"centerCoordinate"=>Coord);
-        if s.loading
-            || (s.last.elapsed() < Duration::from_secs(15)
-                && (c.lat - s.center.lat).abs() < 0.001
-                && (c.lng - s.center.lng).abs() < 0.002)
-        {
-            return;
-        }
-        s.center = c;
-        s.last = Instant::now();
-        s.loading = true;
-        let tx = s.tx.clone();
-        thread::spawn(move || {
-            let pool = objc_autoreleasePoolPush();
-            let mut pins = vec![];
-            for k in ["buses", "stops"] {
-                if let Some(d) = get(&format!("{k}?lat={:.4}&lng={:.4}", c.lat, c.lng))
-                    .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-                {
-                    let result = crate::model(&json!({"kind":k,"data":d}).to_string());
-                    if let Ok(m) = serde_json::from_str::<Value>(&result) {
-                        pins.extend(m["pins"].as_array().into_iter().flatten().cloned())
-                    }
-                }
+        for (feed, k, interval) in [(0, "buses", 15), (1, "stops", 30)] {
+            let center = s.centers[feed];
+            if s.loading[feed]
+                || (s.last[feed].elapsed() < Duration::from_secs(interval)
+                    && (c.lat - center.lat).abs() < 0.001
+                    && (c.lng - center.lng).abs() < 0.002)
+            {
+                continue;
             }
-            let _ = tx.send(Value::Array(pins));
-            objc_autoreleasePoolPop(pool);
-        });
+            s.centers[feed] = c;
+            s.last[feed] = Instant::now();
+            s.loading[feed] = true;
+            let tx = s.tx.clone();
+            thread::spawn(move || {
+                let pool = objc_autoreleasePoolPush();
+                let pins = get(&format!("{k}?lat={:.4}&lng={:.4}", c.lat, c.lng))
+                    .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                    .map(|d| crate::feed_model(&d, feed == 0)["pins"].take())
+                    .unwrap_or_default();
+                let _ = tx.send(json!({"feed":feed,"pins":pins}));
+                objc_autoreleasePoolPop(pool);
+            });
+        }
     })
 }
 unsafe extern "C" fn launch(delegate: Id, _: Id, _: Id, _: Id) -> bool {
@@ -631,14 +705,16 @@ unsafe extern "C" fn launch(delegate: Id, _: Id, _: Id, _: Id) -> bool {
             locating: auto,
             focused_update: None,
             last_shape: String::new(),
+            route_version: 0,
+            route_cache: VecDeque::new(),
             delegate,
             origin: Value::Null,
             focus: true,
             markers: HashMap::new(),
             selected: String::new(),
-            center: Coord::default(),
-            last: Instant::now(),
-            loading: false,
+            centers: [Coord::default(); 2],
+            last: [Instant::now(); 2],
+            loading: [false; 2],
             tx,
             rx,
         })

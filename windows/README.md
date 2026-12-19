@@ -1,15 +1,15 @@
 # Busmap for Windows
 
-Extract the entire Busmap-0.1.0-Windows-x64.zip to a directory owned by your user, then double-click Busmap.exe. Keep the included runtime files beside the executable. No administrator installation is required. Windows 10/11 x64 and Microsoft Edge WebView2 Runtime are required. Windows 11 includes WebView2. On a machine missing it, install the Evergreen WebView2 Runtime per-user from https://developer.microsoft.com/en-us/microsoft-edge/webview2/.
+Download Busmap-0.2.0-Windows-x64.exe from the GitHub release and run it directly. The ZIP includes the same executable and this README. Windows 10/11 x64 with a compatible graphics driver is required. No installer, WebView2, WinUI runtime or administrator rights are needed.
 
-The Rust app uses native WinUI 3 controls and the Windows App SDK runtime bundled in the portable folder. The map, live tracking, planner and saved places are served by https://busapp.benjs.uk/ in a WebView2 control. They use the shared Rust WebAssembly model and update when the hosted app is deployed. Settings and saved places use the per-user browser profile at %LOCALAPPDATA%\Busmap\WebView2.
+Busmap is a native Rust application. egui handles controls and wgpu renders the map and UI. The executable fetches map tiles, bus positions, stop departures, routes and timetable data through Rust HTTP clients and shares the Rust core with iOS and WebAssembly. The Cloudflare gateway keeps the Google and Stagecoach API keys out of the executable. Settings and saved places are stored at %LOCALAPPDATA%\Busmap. Location relies on Windows location permissions. Google Maps raster tiles and Places are provided by the Google APIs through the rate-limited gateway. OpenStreetMap is available when Google tiles cannot be loaded.
 
-The executable is unsigned. Windows may display a SmartScreen warning. Managed computers may restrict unsigned programs or WebView2 access through their own administrator policies.
+The executable is unsigned; your Windows security settings may display a SmartScreen prompt. Managed computers can restrict applications through administrator policy.
 
 ## Build from source
 
-On Windows with Rust stable, Visual Studio Build Tools (MSVC, Windows SDK) and network access:
+On Windows with stable Rust, MSVC Build Tools and Windows SDK:
 
     cargo build --release --manifest-path windows/Cargo.toml
 
-The build script stages a private Windows App Runtime in windows/target/release. Distribute the runtime DLLs and runtime directories together with Busmap.exe. GitHub Actions packages the complete portable folder. Version releases use SemVer (vMAJOR.MINOR.PATCH). The Windows and shared Rust Cargo manifests must use the same version.
+GitHub Actions builds and releases a portable executable and ZIP using SemVer (vMAJOR.MINOR.PATCH).

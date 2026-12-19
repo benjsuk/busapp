@@ -158,15 +158,15 @@ pub fn search(d: &Value) -> Value {
     let from = calls(&d["from"]);
     let to = calls(&d["to"]);
     let hub = calls(&d["hub"]);
+    type OptionRow<'a> = (i64, i64, String, i64, i64, Leg<'a>, Option<Leg<'a>>);
     let mut options = vec![];
-    let mut add = |first: Leg, second: Option<Leg>| {
+    fn add<'a>(options: &mut Vec<OptionRow<'a>>, first: Leg<'a>, second: Option<Leg<'a>>, at: i64) {
         let last = second.unwrap_or(first);
         let leave = first.start - first.a.walk * 60000;
         if leave < at {
             return;
         }
         let reach = last.end + last.b.walk * 60000;
-        let mut legs = vec![first.data()];
         let mut change = 0;
         if let Some(next) = second {
             change = (next.start - first.end) / 60000;
@@ -182,32 +182,43 @@ pub fn search(d: &Value) -> Value {
             if change < allowance + 4 || distance(&first.b.stop, &next.a.stop) > 550. {
                 return;
             }
-            legs.push(next.data());
         }
         let key = format!("{}-{}", first.a.key, last.a.key);
         let score = reach
             + (first.a.walk + last.b.walk) * 30000
             + if second.is_some() { 600000 } else { 0 };
-        options.push((score,key,json!({"leave":clock(leave),"finish":clock(reach),"at":leave,"end":reach,"walkIn":first.a.walk,"walkOut":last.b.walk,"duration":(reach-leave+59999)/60000,"change":change,"legs":legs})));
-    };
-    for leg in legs(&from, &to) {
-        add(leg, None)
+        options.push((reach, score, key, leave, change, first, second));
     }
-    let onward = legs(&hub, &to);
+    for leg in legs(&from, &to) {
+        add(&mut options, leg, None, at)
+    }
+    let mut onward = legs(&hub, &to);
+    onward.sort_by_key(|leg| leg.start);
     for first in legs(&from, &hub) {
-        for second in &onward {
-            if (240000..=2700000).contains(&(second.start - first.end)) {
-                add(first, Some(*second))
-            }
+        // Only visit onward vehicles within the permitted transfer window.
+        let start = onward.partition_point(|leg| leg.start < first.end + 240000);
+        let end = onward.partition_point(|leg| leg.start <= first.end + 2700000);
+        for second in &onward[start..end] {
+            add(&mut options, first, Some(*second), at)
         }
     }
-    options.sort_by_key(|x| (x.2["end"].as_i64().unwrap_or(i64::MAX), x.0));
+    options.sort_by_key(|x| (x.0, x.1));
     let mut seen = HashSet::new();
     let mut routes: Vec<Value> = options
         .into_iter()
-        .filter(|x| seen.insert(x.1.clone()))
+        .filter(|x| seen.insert(x.2.clone()))
         .take(12)
-        .map(|x| x.2)
+        // Format times and allocate itinerary JSON only for the displayed options.
+        .map(|(reach, _, _, leave, change, first, second)| {
+            let last = second.unwrap_or(first);
+            let mut legs = vec![first.data()];
+            if let Some(next) = second {
+                legs.push(next.data())
+            }
+            json!({"leave":clock(leave),"finish":clock(reach),"at":leave,"end":reach,
+                "walkIn":first.a.walk,"walkOut":last.b.walk,"duration":(reach-leave+59999)/60000,
+                "change":change,"legs":legs})
+        })
         .collect();
     let walk = walking_option(&d["walking"], at);
     let walking_available = walk.is_some();
