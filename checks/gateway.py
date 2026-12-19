@@ -17,7 +17,7 @@ def call(path, body=None):
         return e.code,e.headers.get_content_type(),e.read()
 token=str(uuid.uuid4())
 status,_,raw=call("places",{"input":"12 Academy Street Inverness","lat":57.48,"lng":-4.22,"sessionToken":token})
-assert status==200, f"Places API failed: {status}"
+assert status==200, f"Places API failed: {status} {raw[:250].decode(errors='replace')}"
 suggestion=json.loads(raw)["suggestions"][0]["placePrediction"]
 status,_,raw=call("place",{"id":suggestion["placeId"],"sessionToken":token})
 assert status==200 and json.loads(raw)["location"]["latitude"]>57

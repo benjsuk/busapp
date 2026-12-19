@@ -15,7 +15,7 @@ async function session(viewport) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  page.on('console', m=>{if(m.type()==='error'||m.type()==='warning')console.log('Browser:',m.text().replace(/AIza[\w-]+/g,'[key]'));});
+  page.on('console', m=>{if(m.type()==='error'||m.type()==='warning'){const message=m.text().replace(/AIza[\w-]+/g,'[key]');console.log('Browser:',message);if(/Google Maps JavaScript API error|Maps Demo Key limit reached/.test(message))errors.push(message);}});
   page.on('requestfailed',r=>{if(r.url().includes('maps.googleapis.com')||r.url().includes('/api/maps-sdk'))console.log('Map request failed:',new URL(r.url()).pathname,r.failure()?.errorText)});
 
   await page.goto(base, { waitUntil: 'domcontentloaded' });
