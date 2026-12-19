@@ -15,9 +15,13 @@ async function session(viewport) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m=>{if(m.type()==='error'||m.type()==='warning')console.log('Browser:',m.text().replace(/AIza[\w-]+/g,'[key]'));});
+  page.on('requestfailed',r=>{if(r.url().includes('maps.googleapis.com')||r.url().includes('/api/maps-sdk'))console.log('Map request failed:',new URL(r.url()).pathname,r.failure()?.errorText)});
+
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.locator('#tabs button').first().waitFor();
   await page.locator('#map[data-provider]').waitFor();
+  console.log('MAP_PROVIDER',await page.locator('#map').getAttribute('data-provider'));
   return { context, page, errors };
 }
 

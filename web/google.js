@@ -44,11 +44,11 @@ async function createWebMap(){
  };
  let timer;
  try{
-  if(sessionStorage.getItem('map-retry')==='osm'){
-   sessionStorage.removeItem('map-retry');return fallback();
-  }
+  // Always retry Google at startup. An earlier auth failure must not pin the
+  // user's tab to the fallback provider after the key or network recovers.
+  try{sessionStorage.removeItem('map-retry')}catch{}
   const native=await new Promise((resolve,reject)=>{
-   timer=setTimeout(()=>reject(Error('Map timeout')),12000);
+   timer=setTimeout(()=>reject(Error('Map timeout')),30000);
    window.gm_authFailure=()=>reject(Error('Google Maps authorisation failed'));
    window.busmapReady=()=>{
     try{
@@ -59,15 +59,10 @@ async function createWebMap(){
       keyboardShortcuts:true,tilt:0,backgroundColor:'#eef1f3',
       styles:[
        {featureType:'poi',elementType:'labels',stylers:[{visibility:'off'}]},
-       {featureType:'transit',elementType:'labels',stylers:[{visibility:'off'}]},
-       {featureType:'road',elementType:'labels.icon',stylers:[{visibility:'off'}]},
-       {featureType:'road',elementType:'geometry.fill',stylers:[{color:'#ffffff'}]},
-       {featureType:'road',elementType:'geometry.stroke',stylers:[{color:'#e3e6ea'}]},
-       {featureType:'water',elementType:'geometry',stylers:[{color:'#bcdff1'}]},
-       {elementType:'labels.text.fill',stylers:[{color:'#647787'}]}
+       {featureType:'transit',elementType:'labels',stylers:[{visibility:'off'}]}
       ]
      });
-     g.event.addListenerOnce(map,'idle',()=>resolve(map));
+     resolve(map);
     }catch(e){reject(e)}
    };
    const script=document.createElement('script');
@@ -75,7 +70,7 @@ async function createWebMap(){
    script.src='/api/maps-sdk';document.head.append(script);
   });
   host.dataset.provider='google';
-  window.gm_authFailure=()=>{sessionStorage.setItem('map-retry','osm');location.reload()};
+  window.gm_authFailure=()=>{host.dataset.provider='google-error';host.setAttribute('aria-label','Google Maps unavailable. Reload to retry.');};
   return googleLayers(native,host);
  }catch{return fallback()}
  finally{clearTimeout(timer)}
