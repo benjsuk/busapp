@@ -30,3 +30,5 @@ GitHub Actions builds the Windows executable and portable release, and builds th
 - iOS has a compact native map toolbar with a manual location button, retained scheduled departures with automatic live matching, a back-to-departures action, and coloured completed and upcoming route segments. Timetable data is included in live journey estimates, older vehicle reports are discarded, and polling pauses while the app is inactive.
 
 Previous iOS device and simulator builds passed; the updated device and simulator checks run on GitHub Actions. The iOS device build is unsigned.
+- Web retained stop and vehicle data stays in memory while off-screen marker elements are culled with a viewport margin. Cached stops reappear immediately when panning back, and persistent coordinate storage is only rewritten when coordinates or retained entries change.
+- Live PWA interaction checks passed on desktop and mobile, including card expansion, collapse, map interaction, saved settings, journey planning and a Google Places lookup through the REST fallback.

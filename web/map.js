@@ -185,7 +185,7 @@ window.mountMap = async (load,bearing,process) => {
   }
  }
  function render(){
-  revision++;const visible=new Set();
+  revision++;const visible=new Set(),bounds=map.visibleBounds?.();
   const search=$('#filters input').value.trim().toLowerCase();
   const status=kinds.map(k=>models[k]?.message||'Loading '+k).join('  ·  ');
   if($('#status').textContent!==status)$('#status').textContent=status;
@@ -198,6 +198,7 @@ window.mountMap = async (load,bearing,process) => {
     if(p.id!==selected&&(!enabled||search&&![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search)))continue;
     const bus=k==='buses',chosen=p.id===selected;
     if(chosen)active=p;
+    if(!chosen&&bounds&&!bounds.contains([p.lat,p.lng]))continue;
     visible.add(p.id);
     let m=markers.get(p.id);
     if(!m){
@@ -298,7 +299,7 @@ window.mountMap = async (load,bearing,process) => {
   if(changed)render();
  },10000);
  map.on('movestart',()=>{for(const k of kinds)seq[k]++});
- map.on('moveend',()=>{clearTimeout(timeout);timeout=setTimeout(()=>kinds.forEach(update),350)});
+ map.on('moveend',()=>{render();clearTimeout(timeout);timeout=setTimeout(()=>kinds.forEach(update),350)});
  map.on('click',()=>$('#close').click());
  $('#close').onclick=()=>{selected=null;origin=null;departure=null;render()};
  $('#filters input').oninput=render;
