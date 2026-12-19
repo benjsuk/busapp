@@ -71,10 +71,12 @@ export default {
    return new Response(null,{status:302,headers:{Location:sdk.href,'Cache-Control':'no-store','Referrer-Policy':'strict-origin-when-cross-origin'}});
   }
   if(Object.hasOwn(assets,path)){
-   const [type,body]=assets[path];
+   const [type,body,etag]=assets[path];
+   const headers={'Content-Type':type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff',...(etag?{ETag:etag}:{})};
+   if(etag&&req.headers.get('If-None-Match')===etag)return new Response(null,{status:304,headers});
    const binary=()=>Uint8Array.from(atob(body),c=>c.charCodeAt(0));
    const payload=type==="application/wasm"?new Blob([binary()]).stream().pipeThrough(new DecompressionStream("gzip")):type==="image/png"?binary():body;
-   return new Response(payload,{headers:{'Content-Type':type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}});
+   return new Response(payload,{headers});
   }
   if(/^\/api\/journey\/[a-f0-9-]{36}$/.test(path)){
    const r=await fetch("https://tis-kml-stagecoach.s3.amazonaws.com/kml/"+path.split("/").pop()+".kml",{redirect:"manual",cf:{cacheTtl:3600}});

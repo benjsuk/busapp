@@ -1,11 +1,14 @@
 import {readFileSync,writeFileSync,readdirSync} from 'node:fs';
 import {gzipSync} from 'node:zlib';
+import {createHash} from 'node:crypto';
+const etag=body=>JSON.stringify(createHash('sha256').update(body).digest('hex').slice(0,24));
 const types={json:'application/json',html:'text/html;charset=utf-8',css:'text/css',js:'application/javascript',webmanifest:'application/manifest+json',png:'image/png'};
 const files={};
 for(const name of readdirSync('web')){
  const type=types[name.split('.').pop()];
  const content=readFileSync('web/'+name);
- files[name==='index.html'?'/':'/'+name]=[type,content.toString(type==='image/png'?'base64':'utf8')];
+ files[name==='index.html'?'/':'/'+name]=[type,content.toString(type==='image/png'?'base64':'utf8'),etag(content)];
 }
-files['/bus.wasm']=['application/wasm',gzipSync(readFileSync('target/wasm32-unknown-unknown/release/busapp.wasm'),{level:9}).toString('base64')];
+const wasm=readFileSync('target/wasm32-unknown-unknown/release/busapp.wasm');
+files['/bus.wasm']=['application/wasm',gzipSync(wasm,{level:9}).toString('base64'),etag(wasm)];
 writeFileSync('assets.mjs','export const assets='+JSON.stringify(files)+';');

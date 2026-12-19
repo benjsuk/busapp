@@ -196,7 +196,7 @@ window.mountMap = async (load,bearing,process) => {
    if($('#'+k).getAttribute('aria-pressed')==='false')continue;
    for(const p of models[k]?.pins||[]){
     if(k==='buses'&&p.stale&&!preferences.stale&&p.id!==selected)continue;
-    if(![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search))continue;
+    if(search&&![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search))continue;
     const bus=k==='buses',chosen=p.id===selected;
     if(chosen)active=p;
     visible.add(p.id);

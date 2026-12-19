@@ -167,3 +167,6 @@ assert.equal(parse('departureWindow',{now:windowStart,at:windowStart+28*86400000
 assert.equal(parse('departureWindow',{now:windowStart,at:windowStart+28*86400000+1}).valid,false);
 assert.equal(parse('departureWindow',{now:windowStart,at:windowStart-60001}).valid,false);
 assert.equal(parse('london','2026-03-29T01:30'),null);
+const shell=await fetchLocal('/app.js'),etag=shell.headers.get('etag');
+assert.ok(etag);
+assert.equal((await worker.fetch(new Request('https://busapp.benjs.uk/app.js',{headers:{'If-None-Match':etag}}))).status,304);

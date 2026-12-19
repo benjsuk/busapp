@@ -22,8 +22,14 @@ class MapCache {
    if(bus){
     const t=Number(p.trip.lastSeenAtTelemetrySource||p.trip.updateTime);
     const prev=old?.trip;
-    if(t&&prev&&t<Number(prev.lastSeenAtTelemetrySource||prev.updateTime))continue;
-    const moving=prev&&prev.tripId===p.trip.tripId?bearing(prev,p.trip):null;
+    if(t&&prev&&t<Number(prev.lastSeenAtTelemetrySource||prev.updateTime)){
+     const stamp=Number(prev.lastSeenAtTelemetrySource||prev.updateTime);
+     old.stale=!!stamp&&now-stamp>90000;
+     old.fetched=now;
+     entries.delete(p.id);entries.set(p.id,old);
+     continue;
+    }
+    const moving=prev&&prev.tripId===p.trip.tripId&&(old.lat!==p.lat||old.lng!==p.lng||prev.latitude!==p.trip.latitude||prev.longitude!==p.trip.longitude)?bearing(prev,p.trip):null;
     p.bearing=moving??p.bearing??old?.bearing;
     p.stale=!!t&&now-t>90000;
    }else p.cached=false;
