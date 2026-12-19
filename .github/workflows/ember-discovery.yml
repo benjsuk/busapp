@@ -10,4 +10,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: pip install gtfs-realtime-bindings
       - run: python3 checks/ember_discovery.py

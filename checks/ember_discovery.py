@@ -1,38 +1,37 @@
+import csv
+import io
+import json
 import re
 import urllib.request
-from urllib.parse import urljoin
-from html.parser import HTMLParser
+import zipfile
+from collections import Counter
+from google.transit import gtfs_realtime_pb2
 
 def download(url):
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent":"Busmap data integration"}), timeout=15) as response:
-            return response.read().decode('utf-8', 'replace')
-    except Exception as error:
-        print(url, str(error))
-        return ""
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent":"Busmap data integration"}), timeout=20) as response:
+        return response.read()
 
-class Scripts(HTMLParser):
-    urls = []
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == "script" and attrs.get("src"):
-            self.urls.append(attrs["src"])
-
-base="https://www.ember.to/map/"
-site=download(base)
-parser=Scripts(); parser.feed(site)
-print("SCRIPTS",parser.urls)
-for path in parser.urls[:20]:
-    content=download(urljoin(base,path))
-    print("JS",path,len(content))
-    for m in re.finditer(r'https?://[^"\s\x27`<>]{5,200}|["\x27`]/(?:api|v1|v2|map|gtfs|journeys|locations|stops|routes|trips|vehicles|tracking)[^"\x27`\s]{0,120}',content):
-        value=m.group()
-        if re.search(r'ember|gtfs|/api/|/routes|/vehicles|/stops|/trips|/journeys|/tracking',value,re.I):
-            print("ENDPOINT",value[:200])
-    for m in list(re.finditer(r'api\.ember\.to|/v1/|/v2/|/api/|gtfs',content,re.I))[:40]:
-        print("CONTEXT",content[max(0,m.start()-65):m.end()+90])
-for repo in ["jclgoodwin/bustimes.org","bustimes/bustimes.org"]:
-    for branch in ["master","main"]:
-        for path in ["vehicles/management/commands/import_gtfsr_ember.py","bustimes/management/commands/import_gtfs_ember.py"]:
-            data=download(f"https://raw.githubusercontent.com/{repo}/{branch}/{path}")
-            if data:print("IMPORTER",repo,branch,path,data[:12000])
+static = download("https://cdn.ember.to/gtfs/static/Ember_GTFS_latest.zip")
+print("STATIC BYTES",len(static))
+with zipfile.ZipFile(io.BytesIO(static)) as z:
+    for name in z.namelist():
+        if not name.endswith(".txt"):continue
+        rows=list(csv.DictReader(io.TextIOWrapper(z.open(name),encoding="utf-8-sig")))
+        print("STATIC",name,len(rows),json.dumps(rows[:2])[:2000])
+        if name=="stops.txt":print("INVERNESS",json.dumps([r for r in rows if "inverness" in r.get("stop_name","").lower()])[:4000])
+        if name=="calendar_dates.txt":print("CALENDAR RANGE",min(r["date"] for r in rows),max(r["date"] for r in rows))
+        if name=="calendar.txt":print("CALENDAR RANGE",min(r["start_date"] for r in rows),max(r["end_date"] for r in rows))
+        if name=="stop_times.txt":print("PICKUP",Counter(r.get("pickup_type","") for r in rows), "DROPOFF", Counter(r.get("drop_off_type","") for r in rows))
+raw=download("https://api.ember.to/v1/gtfs/realtime/")
+feed=gtfs_realtime_pb2.FeedMessage();feed.ParseFromString(raw)
+print("REALTIME",len(raw),len(feed.entity),feed.header)
+for field in ("vehicle","trip_update","alert"):
+    entities=[e for e in feed.entity if e.HasField(field)]
+    print("ENTITIES",field,len(entities))
+    if entities:print(entities[0])
+site=download("https://www.ember.to/map/").decode()
+for src in re.findall(r'<script[^>]+src="([^"]+)"',site):
+    if not src.startswith("/") or not ("e756" in src or "app-" in src):continue
+    js=download("https://www.ember.to"+src).decode()
+    for endpoint in sorted(set(re.findall(r'GET /v1/[^"\x27`\s]+',js))):
+        if re.search(r'map|gtfs|stops|journeys|live',endpoint,re.I): print("PUBLIC CANDIDATE",endpoint)
