@@ -1,0 +1,13 @@
+name: Inspect Ember public data
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ember-discovery.yml', 'checks/ember_discovery.py']
+permissions:
+  contents: read
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 checks/ember_discovery.py
