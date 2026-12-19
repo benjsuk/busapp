@@ -69,3 +69,7 @@ The web client targets WCAG 2.2 AA. Use List to browse nearby stops and vehicles
 On the web, double tap the map, hold the second tap and drag down to zoom in or up to zoom out. A pinch with one contact on a control and the other on the map adjusts the map. Both contacts on page content leave document zoom available. The native app uses MapKit gestures, UIKit swipe recognisers, Dynamic Type, a nearby list and an explicit expand/collapse button.
 
 Release checks should cover VoiceOver, keyboard and switch access, large text, contrast, reduced motion and real multi-touch devices. Automated checks alone do not establish WCAG conformance. The native app needs an Apple build and physical device verification.
+
+### Ember
+
+Busmap integrates Ember's official static GTFS and GTFS-Realtime data with Stagecoach. The daily timetable workflow refreshes a compact public data index in the `ember-data` branch. The gateway combines nearby stops and scheduled calls with the live vehicle feed and predictions. Select an Ember bus or departure for its route and stop times. The shared planner can include connections between operators, including two interchanges when needed. Ember services may require advance booking, so check [Ember's booking information](https://www.ember.to/faq/) before travelling.

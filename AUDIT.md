@@ -32,3 +32,9 @@ GitHub Actions builds the Windows executable and portable release, and builds th
 Previous iOS device and simulator builds passed; the updated device and simulator checks run on GitHub Actions. The iOS device build is unsigned.
 - Web retained stop and vehicle data stays in memory while off-screen marker elements are culled with a viewport margin. Cached stops reappear immediately when panning back, and persistent coordinate storage is only rewritten when coordinates or retained entries change.
 - Live PWA interaction checks passed on desktop and mobile, including card expansion, collapse, map interaction, saved settings, journey planning and a Google Places lookup through the REST fallback.
+
+## Ember integration
+
+Ember publishes a public GTFS schedule and GTFS-Realtime feed. A daily GitHub Actions job indexes the official static archive into geographic stop cells, service calendars, trip calls and route shapes. The gateway retrieves only the relevant cells and joins live vehicle reports to running trip IDs and predictions. Both native iOS and the PWA consume the merged Stagecoach and Ember feed, including full route geometry and stop-level schedule times. The Rust planner searches regional interchanges and can find a three-bus itinerary when direct and single-transfer options are unavailable.
+
+The deployed gateway check found 48 Ember departures near Inverness Union Street across seven routes and three live Ember vehicles near Inverness. Route geometry retrieval passed, as did desktop and mobile browser checks. The Google Maps JavaScript SDK reported an exhausted daily Maps Demo Key quota on one browser session. The app uses its fallback map when Google rejects the request. A regular Maps JavaScript key with available quota or a billing upgrade is required for uninterrupted Google Maps.
