@@ -1,0 +1,33 @@
+name: Refresh Ember timetable
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/ember-index.py', '.github/workflows/ember-index.yml']
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ember-timetable
+  cancel-in-progress: false
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/ember-index.py /tmp/ember-index
+      - name: Publish index
+        run: |
+          git config user.name 'Busmap timetable'
+          git config user.email 'actions@users.noreply.github.com'
+          if git fetch origin ember-data; then
+            git checkout -B ember-data FETCH_HEAD
+          else
+            git checkout --orphan ember-data
+          fi
+          git rm -rf --ignore-unmatch .
+          cp -r /tmp/ember-index/. .
+          git add .
+          git diff --cached --quiet || git commit -m 'Refresh Ember public timetable'
+          git push origin HEAD:ember-data
