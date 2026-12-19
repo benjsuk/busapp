@@ -38,9 +38,63 @@ jobs:
           Copy-Item windows/README.md "$bundle/README.txt"
           if (!(Test-Path "$bundle/Busmap.exe")) { throw "Missing executable" }
           Get-FileHash "$bundle/Busmap.exe" -Algorithm SHA256
-          Compress-Archive -Path "$bundle/*" -DestinationPath "dist/Busmap-Windows-x64.zip"
+          $version = (cargo metadata --no-deps --format-version 1 --manifest-path windows/Cargo.toml | ConvertFrom-Json).packages[0].version
+          $coreVersion = (cargo metadata --no-deps --format-version 1 --manifest-path Cargo.toml | ConvertFrom-Json).packages[0].version
+          if ($version -ne $coreVersion) { throw "Windows and core SemVer versions differ." }
+          Compress-Archive -Path "$bundle/*" -DestinationPath "dist/Busmap-$version-Windows-x64.zip"
+      - name: Smoke test the portable executable
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath (Resolve-Path "dist/Busmap/Busmap.exe") -WorkingDirectory (Resolve-Path "dist/Busmap") -PassThru
+          try {
+            Start-Sleep -Seconds 12
+            $app.Refresh()
+            if ($app.HasExited) { throw "Busmap exited during startup ($($app.ExitCode))" }
+            Write-Host "WinUI process running. Window: $($app.MainWindowTitle)"
+            if ($app.MainWindowHandle -ne 0) {
+              Add-Type -AssemblyName UIAutomationClient
+              $root = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+              $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, "Plan")
+              $control = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+              if ($control) { Write-Host "Native Plan control found in the accessibility tree." }
+            }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: Busmap-Windows-x64
-          path: dist/Busmap-Windows-x64.zip
+          path: dist/Busmap-*-Windows-x64.zip
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Busmap-Windows-x64
+          path: release
+      - name: Publish versioned release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $zip = Get-ChildItem release -Filter "Busmap-*-Windows-x64.zip" | Select-Object -First 1
+          if (!$zip -or $zip.Name -notmatch '^Busmap-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)-Windows-x64\.zip$') {
+            throw "Missing SemVer release package"
+          }
+          $version = $Matches[1]
+          $tag = "v$version"
+          gh release view $tag --repo $env:GH_REPO 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag already exists; increment the version for a new release."
+            exit 0
+          }
+          $notes = "Portable Windows x64 Busmap app. Extract the entire ZIP to a user-writable folder and launch Busmap.exe. Includes the private Windows App Runtime; requires the Edge WebView2 runtime. No administrator installation is needed. The executable is unsigned."
+          gh release create $tag $zip.FullName --repo $env:GH_REPO --target "${{ github.sha }}" --title "Busmap $version" --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw "Release publication failed" }

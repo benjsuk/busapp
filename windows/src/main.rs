@@ -251,9 +251,13 @@ impl Component for Busmap {
         let controls = StackPanel::new()
             .grid_row(0)
             .children((navigation, self.status.clone()));
-        let web = Grid::new().grid_row(1).children(webview_result(
-            context.callback(|result| Message::Ready(result.map_err(|error| format!("{error:?}")))),
-        ));
+        let web = Grid::new()
+            .grid_row(1)
+            .children((webview_result(context.callback(
+                |result: Result<WebView, IntegrationError>| {
+                    Message::Ready(result.map_err(|error| format!("{error:?}")))
+                },
+            )),));
         Grid::new()
             .rows([GridLength::Auto, GridLength::STAR])
             .children((controls, web))
