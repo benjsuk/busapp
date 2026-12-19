@@ -22,6 +22,7 @@ async function session(viewport) {
   await page.locator('#tabs button').first().waitFor();
   await page.locator('#map[data-provider]').waitFor();
   console.log('MAP_PROVIDER',await page.locator('#map').getAttribute('data-provider'));
+  await page.locator('#map[data-provider=google] .gm-style').first().waitFor({timeout:30000});
   return { context, page, errors };
 }
 
@@ -64,6 +65,7 @@ try {
   assert.equal(await page.locator('body').getAttribute('data-accent'),'plum');
   await page.locator('#nearby').click();
   await page.locator('#page .nearbyList').waitFor();
+  assert.equal(await page.locator('#map').getAttribute('data-provider'),'google');
   assert.deepEqual(errors,[]);
   await context.close();
   const mobile=await session({width:390,height:844});
@@ -97,6 +99,7 @@ try {
   await mobile.page.locator('.placeSearch').fill('12 Academy Street Inverness');
   await mobile.page.locator('#page').getByRole('button',{name:/12 Academy Street, Inverness/}).click({timeout:20000});
   assert.match(await mobile.page.locator('#to').textContent(),/12 Academy Street/);
+  assert.equal(await mobile.page.locator('#map').getAttribute('data-provider'),'google');
   assert.deepEqual(mobile.errors,[]);
   await mobile.context.close();
   console.log('Desktop and mobile live checks passed');
