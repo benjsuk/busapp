@@ -1,0 +1,60 @@
+name: Cross-platform checks
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'web/**', 'ios/**', 'Cargo.toml', 'Cargo.lock', 'test.mjs', 'pack.mjs', 'worker.mjs', '.github/workflows/checks.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
+      - name: Run Rust and web tests
+        run: |
+          cargo test --locked --lib
+          cargo check --locked --features ios-check
+          cargo build --locked --release --lib --target wasm32-unknown-unknown
+          node pack.mjs
+          node test.mjs
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust targets and XcodeGen
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          command -v xcodegen || brew install xcodegen
+          xcodebuild -version
+      - name: Generate project and build for iPhone
+        run: |
+          cd ios
+          xcodegen generate
+          xcodebuild -project Busmap.xcodeproj -scheme Busmap -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Build and launch in iPhone simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for v in reversed(list(d.values())) for x in v if x["name"].startswith("iPhone")))')
+          echo "Simulator $device"
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
+          cd ios
+          xcodebuild -project Busmap.xcodeproj -scheme Busmap -configuration Release -sdk iphonesimulator -destination "id=$device" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          xcrun simctl install "$device" build/Build/Products/Release-iphonesimulator/Busmap.app
+          xcrun simctl privacy "$device" grant location uk.benjs.busapp || true
+          xcrun simctl location "$device" set 57.479,-4.224 || true
+          xcrun simctl launch "$device" uk.benjs.busapp
+          sleep 15
+          mkdir -p screenshots
+          xcrun simctl io "$device" screenshot screenshots/launch.png
+          xcrun simctl spawn "$device" launchctl list | grep -i uk.benjs.busapp
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-simulator
+          path: ios/screenshots/
