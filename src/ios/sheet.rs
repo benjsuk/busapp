@@ -3,6 +3,7 @@ pub(super) struct Sheet {
     pub view: Id,
     grip: Id,
     close: Id,
+    back: Id,
     root: Id,
     bounds: Rect,
     pub full: bool,
@@ -18,6 +19,11 @@ impl Sheet {
     ) -> Self {
         let view = new("UIView");
         let grip = msg!(class("UIButton"),"buttonWithType:"=>Id,1=>isize);
+        let back = msg!(class("UIButton"),"buttonWithType:"=>Id,1=>isize);
+        msg!(back,"setImage:forState:"=>(),msg!(class("UIImage"),"systemImageNamed:"=>Id,ns("chevron.left")=>Id)=>Id,0=>usize);
+        msg!(back,"setAccessibilityLabel:"=>(),ns("Back to departures")=>Id);
+        msg!(back,"addTarget:action:forControlEvents:"=>(),delegate=>Id,sel("back:")=>Id,64=>usize);
+        msg!(back,"setHidden:"=>(),true=>bool);
         msg!(grip,"addTarget:action:forControlEvents:"=>(),delegate=>Id,sel("resizeCard:")=>Id,64=>usize);
         msg!(grip,"setAccessibilityHint:"=>(),ns("Double tap to change the size of the details panel.")=>Id);
         for direction in [4usize, 8] {
@@ -30,7 +36,7 @@ impl Sheet {
         msg!(view,"setBackgroundColor:"=>(),msg!(class("UIColor"),"systemBackgroundColor"=>Id)=>Id);
         msg!(view,"setClipsToBounds:"=>(),true=>bool);
         msg!(view,"setHidden:"=>(),true=>bool);
-        for child in [grip, close, panel, board] {
+        for child in [grip, back, close, panel, board] {
             msg!(view,"addSubview:"=>(),child=>Id)
         }
         msg!(root,"addSubview:"=>(),view=>Id);
@@ -38,10 +44,14 @@ impl Sheet {
             view,
             grip,
             close,
+            back,
             root,
             bounds,
             full: false,
         }
+    }
+    pub(super) unsafe fn set_back(&self, visible: bool) {
+        msg!(self.back,"setHidden:"=>(),!visible=>bool);
     }
     pub(super) unsafe fn layout(&mut self, panel: Id, board: Id, full: bool) {
         self.full = full;
@@ -57,7 +67,8 @@ impl Sheet {
         msg!(self.view,"setFrame:"=>(),Rect{x:(b.w-w)/2.,y,w,h}=>Rect);
         msg!(self.view,"setAccessibilityViewIsModal:"=>(),full=>bool);
         msg!(msg!(self.view,"layer"=>Id),"setCornerRadius:"=>(),if full{0.}else{18.}=>f64);
-        msg!(self.grip,"setFrame:"=>(),Rect{x:6.,y:top,w:w-82.,h:48.}=>Rect);
+        msg!(self.back,"setFrame:"=>(),Rect{x:6.,y:top,w:44.,h:48.}=>Rect);
+        msg!(self.grip,"setFrame:"=>(),Rect{x:54.,y:top,w:w-130.,h:48.}=>Rect);
         msg!(self.grip,"setTitle:forState:"=>(),ns(if full{"⌄  Collapse"}else{"⌃  Expand"})=>Id,0=>usize);
         msg!(self.grip,"setAccessibilityLabel:"=>(),ns(if full{"Collapse details"}else{"Expand details to full screen"})=>Id);
         msg!(self.close,"setFrame:"=>(),Rect{x:w-76.,y:top,w:72.,h:48.}=>Rect);

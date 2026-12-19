@@ -20,7 +20,18 @@ pub fn reported(v: &Value) -> Option<f64> {
             .filter(|h| (0.0..=360.).contains(h))
     })
 }
+pub fn stamp(v: &Value) -> Option<u64> {
+    ["lastSeenAtTelemetrySource", "updateTime"]
+        .into_iter()
+        .find_map(|key| v[key].as_u64().or_else(|| v[key].as_str()?.parse().ok()))
+}
+pub fn older(previous: &Value, incoming: &Value) -> bool {
+    matches!((stamp(previous), stamp(incoming)), (Some(a), Some(b)) if b < a)
+}
 pub fn movement(a: &Value, b: &Value) -> Option<f64> {
+    if older(a, b) {
+        return None;
+    }
     let (x, y) = delta(coord(a)?, coord(b)?);
     (10.0..1500.0).contains(&x.hypot(y)).then(|| degrees(x, y))
 }

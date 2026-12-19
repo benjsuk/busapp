@@ -10,7 +10,7 @@ try{
   if(journey){
    if(!routes.has(lng)){
     if(routes.size>=12)routes.delete(routes.keys().next().value);
-    const request=fetch('/api/journey/'+lng).then(r=>{
+    const request=fetch('/api/journey/'+lng,{signal:AbortSignal.timeout(12000)}).then(r=>{
      if(!r.ok)throw Error();
      return r.text();
     }).catch(e=>{routes.delete(lng);throw e});

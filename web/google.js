@@ -66,7 +66,7 @@ async function createWebMap(){
        {elementType:'labels.text.fill',stylers:[{color:'#647787'}]}
       ]
      });
-     g.event.addListenerOnce(map,'tilesloaded',()=>resolve(map));
+     g.event.addListenerOnce(map,'idle',()=>resolve(map));
     }catch(e){reject(e)}
    };
    const script=document.createElement('script');

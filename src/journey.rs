@@ -82,12 +82,12 @@ pub fn plan(data: &Value) -> Value {
     };
     let position = (
         v["latitude"]
-            .as_str()
-            .and_then(|n| n.parse().ok())
+            .as_f64()
+            .or_else(|| v["latitude"].as_str()?.parse().ok())
             .unwrap_or_default(),
         v["longitude"]
-            .as_str()
-            .and_then(|n| n.parse().ok())
+            .as_f64()
+            .or_else(|| v["longitude"].as_str()?.parse().ok())
             .unwrap_or_default(),
     );
     let last = stops.len() - 1;
@@ -237,7 +237,55 @@ pub fn route(data: &Value) -> Value {
     }
     let mut result =
         plan(&json!({"trip":data["trip"],"stops":stops,"timetable":data["timetable"]}));
+    let number = |key: &str| {
+        data["trip"][key]
+            .as_f64()
+            .or_else(|| data["trip"][key].as_str()?.parse().ok())
+    };
+    if let (Some(lat), Some(lng)) = (number("latitude"), number("longitude")) {
+        result["progress"] = json!(line
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| distance((lat, lng), (a[0], a[1]))
+                .total_cmp(&distance((lat, lng), (b[0], b[1]))))
+            .map(|(i, _)| i));
+    }
     result["bearing"] = json!(crate::direction::route(&data["trip"], &line));
     result["line"] = json!(line);
     result
+}
+
+/// Schedule-only preview. A typical service geometry is useful only if it
+/// actually passes the boarding stop; otherwise show the available calls.
+pub fn scheduled(data: &Value) -> Value {
+    let calls = data["calls"].as_array().cloned().unwrap_or_default();
+    let origin = xy(&data["origin"]);
+    let route = &data["route"];
+    if route["rows"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .any(|row| distance(origin, xy(&row["point"])) < 0.00054)
+    }) {
+        let mut result = route.clone();
+        if let Some(rows) = result["rows"].as_array_mut() {
+            for row in rows {
+                row["time"] = calls
+                    .iter()
+                    .find(|call| distance(xy(&row["point"]), xy(&call["point"])) < 0.000108)
+                    .map(|call| call["time"].clone())
+                    .unwrap_or(json!(""));
+            }
+        }
+        result["next"] = Value::Null;
+        result["due"] = Value::Null;
+        result["progress"] = Value::Null;
+        result["summary"] = json!("Typical route · No live position");
+        result
+    } else {
+        let summary = if calls.len() > 1 {
+            "Nearby scheduled stops only"
+        } else {
+            "No route geometry available"
+        };
+        json!({"rows":calls,"line":[],"summary":summary})
+    }
 }

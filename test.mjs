@@ -19,6 +19,14 @@ const xml='<Placemark><LineString><coordinates>-4.23,57.48 -4.22,57.48</coordina
 const route=parse('journey',{trip,xml});
 assert.equal(route.next,1);
 assert.equal(route.line.length,2);
+assert.equal(route.progress,1);
+const scheduled=parse('scheduledJourney',{calls:[{name:'Falcon Sq',point:[57.48,-4.22],time:'16:10 scheduled'}],origin:[57.48,-4.22],route});
+assert.equal(scheduled.rows[1].time,'16:10 scheduled');
+assert.equal(scheduled.progress,null);
+const noGeometry=parse('scheduledJourney',{calls:[{name:'Falcon Sq',point:[57.48,-4.22],time:'16:10 scheduled'}],origin:[57.48,-4.22]});
+assert.equal(noGeometry.rows[0].name,'Falcon Sq');
+assert.deepEqual(noGeometry.line,[]);
+assert.equal(parse('journey',{trip:{...trip,latitude:57.48,longitude:-4.22},xml}).next,route.next);
 assert.match(route.rows[2].time,/interpolated.*2 min late/);
 assert.match(route.rows[3].time,/scheduled.*2 min late/);
 const realStop={StopLabel:'6700600044A',Name:'Falcon Sq',Geocode:{Latitude:57.479,Longitude:-4.222}};

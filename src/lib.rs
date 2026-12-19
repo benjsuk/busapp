@@ -60,6 +60,9 @@ pub fn model_value(kind: &str, d: &Value) -> Value {
     if kind == "journey" {
         return journey::route(d);
     }
+    if kind == "scheduledJourney" {
+        return journey::scheduled(d);
+    }
     if kind == "bearing" {
         return json!({"bearing":direction::movement(&d["from"],&d["to"])});
     }

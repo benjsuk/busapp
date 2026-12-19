@@ -10,8 +10,10 @@ window.mountMap = async (load,bearing,process) => {
   let pointer=node.querySelector('.pointer');
   if(!Number.isFinite(angle)){pointer?.remove();return}
   if(!pointer){pointer=document.createElement('i');pointer.className='pointer';node.append(pointer)}
+  if(pointer.dataset.angle===String(angle)&&pointer.style.color===node.style.backgroundColor)return;
   const theta=angle*Math.PI/180;
-  const edge=Math.min((node.offsetWidth||parseFloat(node.style.width))/2/Math.abs(Math.sin(theta)),(node.offsetHeight||parseFloat(node.style.height))/2/Math.abs(Math.cos(theta)));
+  const edge=Math.min((parseFloat(node.style.width)||node.offsetWidth)/2/Math.abs(Math.sin(theta)),(parseFloat(node.style.height)||node.offsetHeight)/2/Math.abs(Math.cos(theta)));
+  pointer.dataset.angle=String(angle);
   pointer.style.setProperty('--edge',edge+'px');
   pointer.style.transform='rotate('+angle+'deg)';
   pointer.style.color=node.style.backgroundColor;
@@ -83,17 +85,18 @@ window.mountMap = async (load,bearing,process) => {
    if(moved)viewport.scrollTop+=moved.getBoundingClientRect().top-before;
   }
  }
- let strokes=[],dots=[],geometry='',lastSplit=-1;
+ let strokes=[],dots=[],geometry='',lastSplit=-1,lastStyle='';
  function resetPath(){
-  route.clearLayers();strokes=[];dots=[];geometry='';lastSplit=-1;
+  route.clearLayers();strokes=[];dots=[];geometry='';lastSplit=-1;lastStyle='';
  }
  function trace(line,split,ink,dashed){
   const shape=JSON.stringify(line);
   if(!strokes.length){
    strokes=['#98a6b5',ink].map(color=>L.polyline([],{color,weight:5,opacity:.92,interactive:false}).addTo(route));
   }
-  if(shape===geometry&&lastSplit===split)return;
-  geometry=shape;lastSplit=split;
+  const style=ink+'/'+dashed;
+  if(shape===geometry&&lastSplit===split&&style===lastStyle)return;
+  geometry=shape;lastSplit=split;lastStyle=style;
   strokes[0].setLatLngs(split?line.slice(0,split+1):[]);
   strokes[1].setStyle({color:ink,dashArray:dashed?'6 7':null}).setLatLngs(line.slice(split));
  }
@@ -112,7 +115,7 @@ window.mountMap = async (load,bearing,process) => {
    if(d.status){status.textContent=d.status+' · scheduled '+d.time.split(' ')[0];status.className='overdue'}
    status.prepend(icon(live?'bus':'route'));body.append(status);
    row.append(badge(d.line||'–'),body,element('strong',d.status?'overdue':d.time.includes('scheduled')?'scheduled':'confirmed',d.status?(d.status==='At stop'?'Here':d.status==='Due'?'Due':'Late'):d.time.split(' ')[0]),icon('arrow'));
-   row.dataset.key=[d.serviceId,d.tripId,d.time].join('/');
+   row.dataset.key=[d.serviceId,d.tripId,d.scheduled].join('/');
    row.onclick=()=>selectDeparture(d,p);
    board.append(row);
   }
@@ -127,14 +130,9 @@ window.mountMap = async (load,bearing,process) => {
   if(!planned&&Number.isFinite(j?.bearing)){p.routeBearing=j.bearing;direction(markers.get(p.id),j.bearing)}
   const atOrigin=r=>origin?L.latLng(origin.lat,origin.lng).distanceTo(r.point):Infinity;
   if(planned){
-   if(j?.rows?.some(r=>atOrigin(r)<60)){
-    j.rows.forEach(r=>{r.time=departure.calls.find(c=>L.latLng(c.point).distanceTo(r.point)<12)?.time||''});
-    info.textContent='Typical route · No live position';
-   }else{
-    j={rows:departure.calls,line:[]};
-    info.textContent=j.rows.length>1?'Nearby scheduled stops only':'No route geometry available';
-   }
-  }else info.textContent='';
+   j=process('scheduledJourney',{calls:departure.calls,origin:[origin.lat,origin.lng],route:j});
+   info.textContent=j.summary;
+  }
   const timeline=$('#rows .timeline');
   if(!timeline)return;
   if(!j?.rows?.length){
@@ -145,7 +143,8 @@ window.mountMap = async (load,bearing,process) => {
   const line=j.line.length?j.line:j.rows.map(r=>r.point);
   let split=0,best=Infinity,target=j.next??0,nearest=70;
   const ink=colour(p.line);
-  if(!planned){
+  if(!planned&&Number.isInteger(j.progress))split=j.progress;
+  else if(!planned){
    const pos=L.latLng(p.lat,p.lng);
    line.forEach((point,i)=>{const d=pos.distanceTo(point);if(d<best){best=d;split=i}});
   }
@@ -193,10 +192,10 @@ window.mountMap = async (load,bearing,process) => {
   if(departure)selected=match(departure)?.id;
   let active;
   for(const k of kinds){
-   if($('#'+k).getAttribute('aria-pressed')==='false')continue;
+   const enabled=$('#'+k).getAttribute('aria-pressed')!=='false';
    for(const p of models[k]?.pins||[]){
     if(k==='buses'&&p.stale&&!preferences.stale&&p.id!==selected)continue;
-    if(search&&![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search))continue;
+    if(p.id!==selected&&(!enabled||search&&![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search)))continue;
     const bus=k==='buses',chosen=p.id===selected;
     if(chosen)active=p;
     visible.add(p.id);
@@ -216,8 +215,11 @@ window.mountMap = async (load,bearing,process) => {
     }
     const pos=m.getLatLng();
     if(pos.lat!==p.lat||pos.lng!==p.lng)m.setLatLng([p.lat,p.lng]);
-    m.setZIndexOffset(chosen?5000:bus?500:0);
     const node=m.getElement();
+    const signature=JSON.stringify([chosen,p.line,p.title,p.stale,p.routeBearing??p.bearing]);
+    if(node.dataset.signature===signature)continue;
+    node.dataset.signature=signature;
+    m.setZIndexOffset(chosen?5000:bus?500:0);
     node.classList.toggle('chosen',chosen);
     node.tabIndex=-1;
     node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(p.stale?', last known position':''));

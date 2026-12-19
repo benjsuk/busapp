@@ -22,3 +22,11 @@ These are synthetic processing timings, not measured end-to-end network latency.
 Rust and WebAssembly tests cover live feeds, route joins, bearings, cache retention, map adapters, timetables, walking routes and UK departure-time validation. The deployed web planner was visually checked on a desktop viewport, including fastest walking results and map controls alongside the sidebar. Previous live mobile checks include the departure picker and address selection.
 
 GitHub Actions builds the Windows executable and portable release, and builds the iPhone device and simulator targets separately. Unsigned iPhone device builds do not establish physical-device behaviour. Simulator and Windows smoke-test outcomes are recorded in Actions.
+
+## Web and iOS stability and polish
+
+- Shared scheduled previews use timetable calls when typical geometry is missing or unsuitable, and route progress accepts either numeric or string telemetry coordinates.
+- Web marker styling skips unchanged updates, departure rows retain stable identity, route downloads have a timeout, and address suggestions fall back to the rate-limited Places endpoint if the browser SDK is unavailable.
+- iOS has a compact native map toolbar with a manual location button, retained scheduled departures with automatic live matching, a back-to-departures action, and coloured completed and upcoming route segments. Timetable data is included in live journey estimates, older vehicle reports are discarded, and polling pauses while the app is inactive.
+
+Previous iOS device and simulator builds passed; the updated device and simulator checks run on GitHub Actions. The iOS device build is unsigned.

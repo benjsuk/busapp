@@ -99,7 +99,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   },'location','option');
   hints.append(chooseLocation,btn('Choose on map',()=>pick(done,back),'map','option'));
   page.append(field,hints,list);
-  let revision=0,timer,session;
+  let revision=0,timer,session,serverSession;
   field.maxLength=160;field.enterKeyHint='search';
   const results=()=>{
    clearTimeout(timer);
@@ -119,29 +119,54 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
        const p=await r.json();if(!active())return;
        output.replaceChildren(btn(p.title,()=>done(p),'pin','option'));return;
       }
-      if(!window.google?.maps?.importLibrary)throw Error('Google Maps unavailable');
-      const {AutocompleteSuggestion,AutocompleteSessionToken}=await google.maps.importLibrary('places');
-      if(!active())return;
-      session ||= new AutocompleteSessionToken();
       const origin={lat,lng};
-      const {suggestions}=await AutocompleteSuggestion.fetchAutocompleteSuggestions({
-       input:lookup.query,sessionToken:session,origin,locationBias:{center:origin,radius:30000},
-       includedRegionCodes:['gb'],language:'en-GB',region:'gb'
-      });
+      let predictions;
+      try{
+       if(!window.google?.maps?.importLibrary)throw Error('Google Maps unavailable');
+       const {AutocompleteSuggestion,AutocompleteSessionToken}=await google.maps.importLibrary('places');
+       if(!active())return;
+       session ||= new AutocompleteSessionToken();
+       const {suggestions}=await AutocompleteSuggestion.fetchAutocompleteSuggestions({
+        input:lookup.query,sessionToken:session,origin,locationBias:{center:origin,radius:30000},
+        includedRegionCodes:['gb'],language:'en-GB',region:'gb'
+       });
+       predictions=suggestions.map(s=>s.placePrediction).filter(Boolean).map(p=>({
+        title:p.text.toString(),distance:p.distanceMeters,resolve:async()=>{
+         const place=p.toPlace();session=null;
+         await place.fetchFields({fields:['location','formattedAddress']});
+         if(!place.location)throw Error('Missing coordinates');
+         return {title:p.text.toString(),lat:place.location.lat(),lng:place.location.lng()};
+        }
+       }));
+      }catch{
+       if(!active())return;
+       serverSession ||= crypto.randomUUID();
+       const sessionToken=serverSession;
+       const post=async(path,body)=>{
+        const r=await fetch('/api/desktop/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)});
+        if(!r.ok)throw Error('Address search unavailable');
+        return r.json();
+       };
+       const {suggestions=[]}=await post('places',{input:lookup.query,lat,lng,sessionToken});
+       predictions=suggestions.map(s=>s.placePrediction).filter(Boolean).map(p=>({
+        title:p.text.text,distance:p.distanceMeters,resolve:async()=>{
+         serverSession=null;
+         const result=await post('place',{id:p.placeId,sessionToken});
+         if(!result.location)throw Error('Missing coordinates');
+         return {title:p.text.text,lat:result.location.latitude,lng:result.location.longitude};
+        }
+       }));
+      }
       if(!active())return;
-      const predictions=suggestions.map(s=>s.placePrediction).filter(Boolean);
-      const ranked=process('rankPredictions',predictions.map((p,index)=>({index,distance:p.distanceMeters??null})));
+      const ranked=process('rankPredictions',predictions.map((p,index)=>({index,distance:p.distance??null})));
       status.textContent=ranked.length?'':'No matches. Try adding a town or postcode.';
       for(const {index} of ranked){
        const prediction=predictions[index];
-       const choice=btn(prediction.text.toString(),async()=>{
+       const choice=btn(prediction.title,async()=>{
         choice.disabled=true;
-        const place=prediction.toPlace();session=null;
         try{
-         await place.fetchFields({fields:['location','formattedAddress']});
-         if(!active())return;
-         if(!place.location)throw Error('Missing coordinates');
-         done({title:prediction.text.toString(),lat:place.location.lat(),lng:place.location.lng()});
+         const place=await prediction.resolve();
+         if(active())done(place);
         }catch{if(active())status.textContent='Could not retrieve this address. Try again.'}
         finally{choice.disabled=false}
        },'pin','option');
@@ -150,7 +175,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
       if(ranked.length)output.append(el('p','hint','Google Maps'));
      }catch{if(active())status.textContent=lookup.postcode?'Postcode unavailable. Check it or choose on the map.':'Address search unavailable. Try a full postcode or choose on the map.'}
     },450);
-   }else{session=null}
+   }else{session=null;serverSession=null}
    const searchRow=list.firstChild;
    const seen=new Set();
    for(const [section,items,symbol] of [['Saved places',places,'heart'],['Inverness & nearby',presets,'pin'],['Stops on your map',[...cache.stops.values()].reverse(),'stop']]){

@@ -73,6 +73,26 @@ try {
   await mobile.page.locator('#tabs').getByRole('button',{name:'Map',exact:true}).click();
   assert.equal(await mobile.page.locator('#map').evaluate(el=>el.inert),false);
   await mobile.page.screenshot({path:artifacts+'/mobile-map.png'});
+  await mobile.page.locator('#status').filter({hasText:/[1-9]\d* stops/}).waitFor({timeout:30000});
+  await mobile.page.locator('#nearby').click();
+  const nearbyStop=mobile.page.locator('.nearbyList .option').first();
+  await nearbyStop.click();
+  await mobile.page.locator('#detail').waitFor();
+  await mobile.page.locator('#grip').click();
+  assert.equal(await mobile.page.locator('#detail').getAttribute('aria-modal'),'true');
+  assert.equal(await mobile.page.locator('#map').evaluate(el=>el.inert),true);
+  await mobile.page.screenshot({path:artifacts+'/mobile-expanded.png'});
+  await mobile.page.keyboard.press('Escape');
+  assert.equal(await mobile.page.locator('#grip').getAttribute('aria-expanded'),'false');
+  assert.equal(await mobile.page.locator('#map').evaluate(el=>el.inert),false);
+  await mobile.page.locator('#close').click();
+  await mobile.page.locator('#tabs').getByRole('button',{name:'Plan',exact:true}).click();
+  await mobile.page.locator('#to').click();
+  // Exercise the REST address path independently of SDK availability.
+  await mobile.page.evaluate(()=>{if(window.google?.maps)window.google.maps.importLibrary=undefined});
+  await mobile.page.locator('.placeSearch').fill('12 Academy Street Inverness');
+  await mobile.page.locator('#page').getByRole('button',{name:/12 Academy Street, Inverness/}).click({timeout:20000});
+  assert.match(await mobile.page.locator('#to').textContent(),/12 Academy Street/);
   assert.deepEqual(mobile.errors,[]);
   await mobile.context.close();
   console.log('Desktop and mobile live checks passed');
