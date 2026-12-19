@@ -61,17 +61,29 @@ jobs:
         shell: pwsh
         env:
           BUSMAP_SMOKE_TEST: '1'
+          BUSMAP_STARTUP_LOG: ${{ github.workspace }}\dist\startup.log
+          BUSMAP_SMOKE_SCREENSHOT: ${{ github.workspace }}\dist\gpu-ui.png
         run: |
           $app = Start-Process -FilePath (Resolve-Path "dist/Busmap/Busmap.exe") -WorkingDirectory (Resolve-Path "dist/Busmap") -PassThru
           try {
             Start-Sleep -Seconds 12
             $app.Refresh()
-            if ($app.HasExited) { throw "Busmap exited during startup ($($app.ExitCode))" }
+            if ($app.HasExited) {
+              if (Test-Path dist/startup.log) { Get-Content dist/startup.log }
+              throw "Busmap exited during startup ($($app.ExitCode))"
+            }
             Write-Host "Native GPU process running. Window: $($app.MainWindowTitle)"
             if ($app.MainWindowHandle -eq 0) { Write-Host "No interactive window handle was published on this runner." }
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-UI-audit
+          path: |
+            dist/gpu-ui.png
+            dist/startup.log
       - uses: actions/upload-artifact@v4
         with:
           name: Busmap-Windows-x64

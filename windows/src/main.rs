@@ -155,6 +155,7 @@ struct Busmap {
     save_name: String,
     presets: Vec<Place>,
     smoke: bool,
+    screenshot_requested: bool,
 }
 
 impl Busmap {
@@ -227,9 +228,30 @@ impl Busmap {
             presets: serde_json::from_str(include_str!("../../web/places.json"))
                 .unwrap_or_default(),
             smoke: std::env::var_os("BUSMAP_SMOKE_TEST").is_some(),
+            screenshot_requested: false,
         };
         app.style();
-        if !app.smoke {
+        if app.smoke {
+            app.feed_status = ["CI fixture · 2 buses".into(), "3 demo stops".into()];
+            for (i, lat, lng, bus) in [
+                (0, 57.479, -4.224, true),
+                (1, 57.481, -4.222, true),
+                (2, 57.480, -4.226, false),
+                (3, 57.478, -4.221, false),
+                (4, 57.481, -4.224, false),
+            ] {
+                let id = format!("fixture-{i}");
+                let pin = json!({"id":id,"title":format!("Demo {}",if bus{"bus"}else{"stop"}),"line":if bus{"3"}else{""},"lat":lat,"lng":lng,"rows":[],"departures":[],"bearing":90,"trip":if bus{json!({"tripId":id})}else{Value::Null}});
+                app.pins.insert(
+                    id,
+                    Pin {
+                        data: pin,
+                        seen: now(),
+                        stale: false,
+                    },
+                );
+            }
+        } else {
             app.change_provider();
             if app.prefs.auto_location {
                 app.locate(false);
@@ -1656,6 +1678,29 @@ impl eframe::App for Busmap {
         egui::CentralPanel::default()
             .frame(egui::Frame::new())
             .show(ctx, |ui| self.map(ui));
+        if self.smoke {
+            if let Some(path) = std::env::var_os("BUSMAP_SMOKE_SCREENSHOT") {
+                if !self.screenshot_requested && self.frame >= 2 {
+                    self.screenshot_requested = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+                }
+                ctx.input(|input| {
+                    for event in &input.events {
+                        if let egui::Event::Screenshot { image, .. } = event {
+                            let bytes: Vec<u8> =
+                                image.pixels.iter().flat_map(|p| p.to_array()).collect();
+                            let _ = image::save_buffer(
+                                &path,
+                                &bytes,
+                                image.size[0] as u32,
+                                image.size[1] as u32,
+                                image::ColorType::Rgba8,
+                            );
+                        }
+                    }
+                });
+            }
+        }
         ctx.request_repaint_after(Duration::from_millis(
             if self.picker.is_some() || self.center_change.elapsed() < Duration::from_secs(1) {
                 150
@@ -1666,16 +1711,67 @@ impl eframe::App for Busmap {
     }
 }
 fn main() -> eframe::Result {
-    let options = eframe::NativeOptions {
+    let log = std::env::var_os("BUSMAP_STARTUP_LOG")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA").map(|p| {
+                std::path::PathBuf::from(p)
+                    .join("Busmap")
+                    .join("startup.log")
+            })
+        });
+    if let Some(path) = log.clone() {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        std::panic::set_hook(Box::new(move |info| {
+            let _ = fs::write(
+                &path,
+                format!("{info}\n{}", std::backtrace::Backtrace::force_capture()),
+            );
+        }));
+    }
+    let mut options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280., 820.])
             .with_min_inner_size([700., 500.]),
         ..Default::default()
     };
-    eframe::run_native(
+    if let Ok(image) = image::load_from_memory(include_bytes!("../../web/192.png")) {
+        let rgba = image.to_rgba8();
+        options.viewport = options.viewport.with_icon(egui::IconData {
+            width: rgba.width(),
+            height: rgba.height(),
+            rgba: rgba.into_raw(),
+        });
+    }
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        setup.instance_descriptor.backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN;
+        setup.native_adapter_selector = Some(std::sync::Arc::new(|adapters, surface| {
+            adapters
+                .iter()
+                .filter(|adapter| surface.is_none_or(|s| adapter.is_surface_supported(s)))
+                .min_by_key(|adapter| match adapter.get_info().device_type {
+                    wgpu::DeviceType::DiscreteGpu => 0,
+                    wgpu::DeviceType::IntegratedGpu => 1,
+                    wgpu::DeviceType::VirtualGpu => 2,
+                    wgpu::DeviceType::Other => 3,
+                    wgpu::DeviceType::Cpu => 4,
+                })
+                .cloned()
+                .ok_or_else(|| {
+                    "No compatible DirectX 12 or Vulkan graphics adapter was found.".to_owned()
+                })
+        }));
+    }
+    let result = eframe::run_native(
         "Busmap",
         options,
         Box::new(|cc| Ok(Box::new(Busmap::new(cc)))),
-    )
+    );
+    if let (Err(error), Some(path)) = (&result, log) {
+        let _ = fs::write(path, error.to_string());
+    }
+    result
 }
