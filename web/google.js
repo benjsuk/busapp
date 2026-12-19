@@ -1,9 +1,35 @@
+// Lightweight coordinates for the Google adapter, so Leaflet is only loaded for fallback.
+function mapCoordinate(value,longitude){
+ const lat=typeof value==='number'?value:Array.isArray(value)?value[0]:value.lat;
+ const lng=typeof value==='number'?longitude:Array.isArray(value)?value[1]:value.lng;
+ return {lat,lng,equals(other){const p=mapCoordinate(other);return Math.max(Math.abs(p.lat-lat),Math.abs(p.lng-lng))<=1e-9},
+  distanceTo(other){const p=mapCoordinate(other),r=Math.PI/180;
+   const a=Math.sin((p.lat-lat)*r/2)**2+Math.cos(lat*r)*Math.cos(p.lat*r)*Math.sin((p.lng-lng)*r/2)**2;
+   return 12742000*Math.asin(Math.sqrt(Math.min(1,a)));
+  }};
+}
+async function loadLeaflet(){
+ if(window.L)return;
+ for(const base of ['https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/','https://unpkg.com/leaflet@1.9.4/dist/']){
+  try{
+   await new Promise((resolve,reject)=>{
+    const script=document.createElement('script'),timer=setTimeout(()=>{script.remove();reject(Error('Map library timeout'))},7000);
+    script.src=base+'leaflet.js';script.async=true;
+    script.onload=()=>{clearTimeout(timer);resolve()};script.onerror=()=>{clearTimeout(timer);script.remove();reject(Error('Map library unavailable'))};
+    document.head.append(script);
+   });
+   if(window.L){const css=document.createElement('link');css.rel='stylesheet';css.href=base+'leaflet.css';document.head.append(css);return}
+  }catch{}
+ }
+ throw Error('Fallback map unavailable');
+}
 // Use the Maps JavaScript API directly. Never fetch or cache Google's map tiles.
 async function createWebMap(){
  const host=document.getElementById('map');
  const start=[57.479,-4.224];
  const point=([lat,lng])=>({lat,lng});
- const fallback=()=>{
+ const fallback=async()=>{
+  await loadLeaflet();
   const node=host.cloneNode(false);
   node.removeAttribute('style');node.dataset.provider='osm';host.replaceWith(node);
   const map=L.map(node,{zoomControl:false,minZoom:5,maxZoom:19}).setView(start,16);
@@ -123,7 +149,7 @@ function googleLayers(native,host){
   onRemove(){this.node.remove()}
   remove(){this.setMap(null)}
   getElement(){return this.node}
-  getLatLng(){return L.latLng(this.pos)}
+  getLatLng(){return mapCoordinate(this.pos)}
   setLatLng(p){this.pos=p;if(this.getMap())this.draw();return this}
   setZIndexOffset(z){this.node.style.zIndex=z+10;return this}
   setRadius(r){this.node.style.width=this.node.style.height=2*r+2+'px';return this}
@@ -145,5 +171,5 @@ function googleLayers(native,host){
    setLatLngs(pts){line.setPath(pts.map(point));return this}
   };
  }
- return {map,api:{latLng:L.latLng,layerGroup:group,polyline,divIcon:o=>o,marker:(p,o)=>new Pin(p,o),circleMarker:(p,o)=>new Pin(p,o)}};
+ return {map,api:{latLng:mapCoordinate,layerGroup:group,polyline,divIcon:o=>o,marker:(p,o)=>new Pin(p,o),circleMarker:(p,o)=>new Pin(p,o)}};
 }
