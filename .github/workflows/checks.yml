@@ -54,6 +54,8 @@ jobs:
           mkdir -p screenshots
           xcrun simctl io "$device" screenshot screenshots/launch.png
           xcrun simctl spawn "$device" launchctl list | grep -i uk.benjs.busapp
+          xcrun simctl terminate "$device" uk.benjs.busapp
+          xcodebuild -project Busmap.xcodeproj -scheme Busmap -configuration Release -sdk iphonesimulator -destination "id=$device" -derivedDataPath build -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test
       - uses: actions/upload-artifact@v4
         if: always()
         with:

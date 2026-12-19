@@ -133,18 +133,51 @@ unsafe fn board(s: &mut State, p: &Value) {
         msg!(b,"setFrame:"=>(),Rect{x:i as f64*width/3.,y:0.,w:width/3.,h:48.}=>Rect);
         msg!(s.board,"addSubview:"=>(),b=>Id);
     }
-    let mut y = 48.;
-    for (i, row) in p["rows"].as_array().into_iter().flatten().enumerate() {
+    let mut y = 54.;
+    for (i, row) in p["departures"].as_array().into_iter().flatten().enumerate() {
         let b = msg!(class("UIButton"),"buttonWithType:"=>Id,1=>isize);
-        let label = msg!(b,"titleLabel"=>Id);
-        app::dynamic(label, "UICTFontTextStyleBody");
-        msg!(label,"setNumberOfLines:"=>(),0=>isize);
-        msg!(b,"setTitle:forState:"=>(),ns(row.as_str().unwrap_or(""))=>Id,0=>usize);
+        let title = format!(
+            "{}  ·  {}",
+            row["line"].as_str().unwrap_or(""),
+            row["destination"].as_str().unwrap_or("Bus service")
+        );
+        let subtitle = if let Some(status) = row["status"].as_str() {
+            format!("{status} · {}", row["time"].as_str().unwrap_or(""))
+        } else {
+            row["time"].as_str().unwrap_or("").to_owned()
+        };
+        let config = msg!(class("UIButtonConfiguration"),"plainButtonConfiguration"=>Id);
+        msg!(config,"setTitle:"=>(),ns(&title)=>Id);
+        msg!(config,"setSubtitle:"=>(),ns(&subtitle)=>Id);
+        msg!(config,"setTitleAlignment:"=>(),1=>isize);
+        msg!(config,"setTitlePadding:"=>(),4.=>f64);
+        msg!(config,"setBaseForegroundColor:"=>(),msg!(class("UIColor"),"labelColor"=>Id)=>Id);
+        msg!(b,"setConfiguration:"=>(),config=>Id);
+        msg!(b,"setContentHorizontalAlignment:"=>(),1=>isize);
+        msg!(b,"setBackgroundColor:"=>(),msg!(class("UIColor"),"secondarySystemGroupedBackgroundColor"=>Id)=>Id);
+        msg!(msg!(b,"layer"=>Id),"setCornerRadius:"=>(),14.=>f64);
+        msg!(b,"setAccessibilityLabel:"=>(),ns(&format!("{title}, {subtitle}"))=>Id);
         msg!(b,"setTag:"=>(),i=>usize);
-        let height = app::height(label, width - 16., 56.);
-        msg!(b,"setFrame:"=>(),Rect{x:0.,y,w:width,h:height}=>Rect);
+        let size = msg!(b,"sizeThatFits:"=>Size,Size{w:width-12.,h:10000.}=>Size);
+        let height = size.h.ceil().max(68.);
+        msg!(b,"setFrame:"=>(),Rect{x:6.,y,w:width-12.,h:height}=>Rect);
         msg!(b,"addTarget:action:forControlEvents:"=>(),s.delegate=>Id,sel("departure:")=>Id,64=>usize);
         msg!(s.board,"addSubview:"=>(),b=>Id);
+        y += height + 8.;
+    }
+    if p["departures"]
+        .as_array()
+        .is_none_or(|rows| rows.is_empty())
+    {
+        let empty = new("UILabel");
+        msg!(empty,"setText:"=>(),ns("No upcoming departures")=>Id);
+        msg!(empty,"setTextColor:"=>(),msg!(class("UIColor"),"secondaryLabelColor"=>Id)=>Id);
+        app::dynamic(empty, "UICTFontTextStyleBody");
+        msg!(empty,"setNumberOfLines:"=>(),0=>isize);
+        let height = app::height(empty, width - 24., 54.);
+        msg!(empty,"setFrame:"=>(),Rect{x:12.,y,w:width-24.,h:height}=>Rect);
+        msg!(s.board,"addSubview:"=>(),empty=>Id);
+        release(empty);
         y += height;
     }
     msg!(s.board,"setContentSize:"=>(),Size{w:width,h:y}=>Size);
@@ -417,6 +450,43 @@ unsafe extern "C" fn marker(_: Id, _: Id, _: Id, pin: Id) -> Id {
     }
     msg!(obj,"autorelease"=>Id)
 }
+unsafe fn timeline_text(panel: Id, text: &str) {
+    let value = msg!(class("NSMutableAttributedString"),"alloc"=>Id);
+    let value = msg!(value,"initWithString:"=>Id,ns(text)=>Id);
+    let font = |style: &str| msg!(class("UIFont"),"preferredFontForTextStyle:"=>Id,ns(style)=>Id);
+    let color = |name: &str| msg!(class("UIColor"),name=>Id);
+    let full = Range {
+        start: 0,
+        length: text.encode_utf16().count(),
+    };
+    msg!(value,"addAttribute:value:range:"=>(),ns("NSFont")=>Id,font("UICTFontTextStyleBody")=>Id,full=>Range);
+    msg!(value,"addAttribute:value:range:"=>(),ns("NSColor")=>Id,color("labelColor")=>Id,full=>Range);
+    let mut start = 0;
+    for (index, line) in text.split('\n').enumerate() {
+        let length = line.encode_utf16().count();
+        let range = Range { start, length };
+        let style = if index == 0 {
+            Some(("UICTFontTextStyleTitle2", "labelColor"))
+        } else if line.starts_with("Selected ·") || line.starts_with("Next ·") {
+            Some(("UICTFontTextStyleHeadline", "systemBlueColor"))
+        } else if line.starts_with("Passed ·") {
+            Some(("UICTFontTextStyleSubhead", "secondaryLabelColor"))
+        } else if line.starts_with("•") {
+            Some(("UICTFontTextStyleHeadline", "labelColor"))
+        } else {
+            None
+        };
+        if let Some((size, ink)) = style {
+            if length > 0 {
+                msg!(value,"addAttribute:value:range:"=>(),ns("NSFont")=>Id,font(size)=>Id,range=>Range);
+                msg!(value,"addAttribute:value:range:"=>(),ns("NSColor")=>Id,color(ink)=>Id,range=>Range);
+            }
+        }
+        start += length + 1;
+    }
+    msg!(panel,"setAttributedText:"=>(),value=>Id);
+    release(value);
+}
 unsafe fn receive(s: &mut State, data: Value) {
     if data.get("request").is_some() {
         app::receive(s, &data);
@@ -495,7 +565,7 @@ unsafe fn receive(s: &mut State, data: Value) {
         }
         let offset = msg!(s.panel,"contentOffset"=>Size);
         if !msg!(msg!(s.panel,"text"=>Id),"isEqualToString:"=>bool,ns(&text)=>Id) {
-            msg!(s.panel,"setText:"=>(),ns(&text)=>Id);
+            timeline_text(s.panel, &text);
             if !s.focus {
                 msg!(s.panel,"setContentOffset:"=>(),offset=>Size)
             }

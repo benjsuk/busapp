@@ -41,3 +41,23 @@ targets:
           if [ "$PLATFORM_NAME" = iphonesimulator ]; then target=aarch64-apple-ios-sim; fi
           cargo rustc --locked --lib --release --target "$target" --crate-type staticlib
           cp "target/$target/release/libbusapp.a" "$BUILT_PRODUCTS_DIR/"
+  BusmapUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - Tests
+    dependencies:
+      - target: Busmap
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: uk.benjs.busapp.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+schemes:
+  Busmap:
+    build:
+      targets:
+        Busmap: all
+    test:
+      targets:
+        - BusmapUITests
