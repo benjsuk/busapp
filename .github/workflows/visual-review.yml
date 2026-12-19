@@ -1,0 +1,40 @@
+name: Review release screenshots
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/visual-review.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download release check screenshots
+        run: |
+          gh run download 50546703611 -n Windows-UI-audit -D visual/windows
+          gh run download 50546703630 -n iPhone-simulator -D visual/ios
+          gh run download 50546413698 -n web-ui-audit -D visual/web
+      - name: Produce review thumbnails
+        run: |
+          python3 -m pip install pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          from io import BytesIO
+          import base64
+          for path in sorted(Path("visual").rglob("*.png")):
+              image = Image.open(path).convert("RGB")
+              image.thumbnail((1100, 1100), Image.Resampling.LANCZOS)
+              output = BytesIO()
+              image.save(output, format="JPEG", quality=70)
+              data = base64.b64encode(output.getvalue()).decode()
+              print("BUSMAP_REVIEW_START " + str(path))
+              for offset in range(0, len(data), 6000):
+                  print("BUSMAP_REVIEW_DATA " + data[offset:offset+6000])
+              print("BUSMAP_REVIEW_END")
+          PY
