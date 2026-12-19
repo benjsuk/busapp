@@ -1,0 +1,9 @@
+/target/
+/assets.mjs
+/.linker
+
+.env
+.env.*
+/windows/target/
+/dist/
+*.pdb

@@ -1,0 +1,243 @@
+use crate::feed::delay;
+use chrono::DateTime;
+use serde_json::{json, Value};
+
+fn num(v: &Value, k: &str) -> Option<i64> {
+    v[k].as_str()
+        .and_then(|x| x.parse().ok())
+        .or_else(|| v[k].as_i64())
+}
+fn clock(ms: i64) -> String {
+    DateTime::from_timestamp_millis(ms)
+        .map(|t| {
+            t.with_timezone(&chrono_tz::Europe::London)
+                .format("%H:%M")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+fn offset(v: &Value) -> Option<(i64, &'static str)> {
+    for (actual, planned) in [
+        ("expectedNextStopArrivalTime", "aimedNextStopArrivalTime"),
+        (
+            "expectedNextStopDepartureTime",
+            "aimedNextStopDepartureTime",
+        ),
+        ("expectedFinalStopArrivalTime", "aimedFinalStopArrivalTime"),
+    ] {
+        if let (Some(a), Some(p)) = (num(v, actual), num(v, planned)) {
+            return Some((a - p, "Live prediction"));
+        }
+    }
+    if let Some(s) = num(v, "delaySeconds").or_else(|| num(v, "delayInSeconds")) {
+        return Some((s * 1000, "Reported"));
+    }
+    let now = num(v, "lastSeenAtTelemetrySource")?;
+    let due =
+        num(v, "aimedNextStopDepartureTime").or_else(|| num(v, "aimedNextStopArrivalTime"))?;
+    if now - due >= 60000 {
+        Some((now - due, "At least"))
+    } else {
+        None
+    }
+}
+pub fn summary(v: &Value) -> Vec<String> {
+    let mut rows = vec![];
+    if let Some((ms, label)) = offset(v) {
+        rows.push(format!("{label} · {}", delay(ms / 60000)))
+    } else {
+        rows.push("Delay not confirmed".into())
+    }
+    for (label, name, key) in [
+        ("From", "originStopName", "aimedOriginStopDepartureTime"),
+        ("Next", "nextStopName", "aimedNextStopArrivalTime"),
+        ("To", "finalStopName", "aimedFinalStopArrivalTime"),
+    ] {
+        if let (Some(s), Some(t)) = (v[name].as_str(), num(v, key)) {
+            rows.push(format!("{label} · {s} · {} scheduled", clock(t)))
+        }
+    }
+    if let Some(t) = num(v, "lastSeenAtTelemetrySource") {
+        rows.push(format!(
+            "Last reported {} · Bus {}",
+            clock(t),
+            v["fleetNumber"].as_str().unwrap_or("")
+        ))
+    }
+    rows
+}
+fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
+    ((a.0 - b.0).powi(2) + ((a.1 - b.1) * a.0.to_radians().cos()).powi(2)).sqrt()
+}
+fn xy(v: &Value) -> (f64, f64) {
+    (
+        v[0].as_f64().unwrap_or_default(),
+        v[1].as_f64().unwrap_or_default(),
+    )
+}
+pub fn plan(data: &Value) -> Value {
+    let v = &data["trip"];
+    let Some(stops) = data["stops"].as_array().filter(|s| s.len() > 1) else {
+        return json!({});
+    };
+    let position = (
+        v["latitude"]
+            .as_str()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_default(),
+        v["longitude"]
+            .as_str()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_default(),
+    );
+    let last = stops.len() - 1;
+    let name = v["nextStopName"].as_str().unwrap_or("").to_lowercase();
+    let name = name.rsplit(':').next().unwrap_or("").trim();
+    let score = |s: &Value| {
+        let text = s["name"].as_str().unwrap_or("").to_lowercase();
+        let short = text.rsplit(',').next().unwrap_or("").trim();
+        let matched =
+            !name.is_empty() && !short.is_empty() && (name.contains(short) || short.contains(name));
+        distance(position, xy(&s["point"])) + if matched { 0.0 } else { 0.12 }
+    };
+    let next = stops
+        .iter()
+        .enumerate()
+        .min_by(|a, b| score(a.1).total_cmp(&score(b.1)))
+        .unwrap()
+        .0;
+    let mut dist = vec![0.0];
+    for pair in stops.windows(2) {
+        dist.push(dist.last().unwrap() + distance(xy(&pair[0]["point"]), xy(&pair[1]["point"])))
+    }
+    let mut anchors = vec![None; stops.len()];
+    anchors[0] = num(v, "aimedOriginStopDepartureTime");
+    anchors[last] = num(v, "aimedFinalStopArrivalTime");
+    anchors[next] = num(v, "aimedNextStopArrivalTime").or(anchors[next]);
+    // Join actual timetable events only when both trip and service match.
+    let feed = &data["timetable"];
+    if let (Some(events), Some(places)) = (
+        feed.pointer("/Events/Event").and_then(Value::as_array),
+        feed.pointer("/Stops/Stop").and_then(Value::as_array),
+    ) {
+        for e in events {
+            if v["tripId"].is_null()
+                || e["Trip"]["TripId"] != v["tripId"]
+                || e["Trip"]["Service"]["ServiceId"] != v["serviceId"]
+            {
+                continue;
+            }
+            let Some(place) = places.iter().find(|p| p["StopLabel"] == e["StopLabel"]) else {
+                continue;
+            };
+            let Some(t) = e
+                .pointer("/ScheduledDepartureTime/value")
+                .and_then(Value::as_str)
+                .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            else {
+                continue;
+            };
+            let Some(lat) = place["Geocode"]["Latitude"].as_f64() else {
+                continue;
+            };
+            let Some(lng) = place["Geocode"]["Longitude"].as_f64() else {
+                continue;
+            };
+            let dist_to = |s: &Value| distance((lat, lng), xy(&s["point"]));
+            if let Some((i, stop)) = stops
+                .iter()
+                .enumerate()
+                .min_by(|a, b| dist_to(a.1).total_cmp(&dist_to(b.1)))
+            {
+                if dist_to(stop) < 0.00008 && anchors[i].is_none() {
+                    anchors[i] = Some(t.timestamp_millis())
+                }
+            }
+        }
+    }
+    let delta = offset(v);
+    let mut rows = vec![];
+    let mut due_idx = None;
+    for (i, s) in stops.iter().enumerate() {
+        let l = (0..i).rev().find(|&k| anchors[k].is_some()).unwrap_or(0);
+        let r = (i + 1..=last)
+            .find(|&k| anchors[k].is_some())
+            .unwrap_or(last);
+        let t = anchors[i].or_else(|| {
+            let a = anchors[l]?;
+            let b = anchors[r]?;
+            if b < a || dist[r] <= dist[l] {
+                return None;
+            }
+            Some(a + ((b - a) as f64 * (dist[i] - dist[l]) / (dist[r] - dist[l])) as i64)
+        });
+        let mut label = String::new();
+        if let Some(time) = t {
+            label = if anchors[i].is_some() {
+                format!("{} scheduled", clock(time))
+            } else {
+                format!("~{} interpolated", clock(time))
+            };
+            if Some(time) <= num(v, "lastSeenAtTelemetrySource") {
+                due_idx = Some(i)
+            }
+            if i >= next {
+                if let Some((ms, kind)) = delta {
+                    let prefix = if i == next && kind == "At least" {
+                        "≥ "
+                    } else {
+                        ""
+                    };
+                    label.push_str(&format!(
+                        " · est. {} · {prefix}{}",
+                        clock(time + ms),
+                        delay(ms / 60000)
+                    ))
+                } else {
+                    label.push_str(" · delay unknown")
+                }
+            }
+        }
+        rows.push(json!({"name":s["name"],"time":label,"point":s["point"]}));
+    }
+    json!({"rows":rows,"next":next,"due":due_idx})
+}
+
+fn tag<'a>(s: &'a str, key: &str) -> Option<&'a str> {
+    Some(
+        s.split_once(&format!("<{key}>"))?
+            .1
+            .split_once(&format!("</{key}>"))?
+            .0,
+    )
+}
+fn point(s: &str) -> Option<[f64; 2]> {
+    let mut parts = s.split(',');
+    let lng = parts.next()?.parse::<f64>().ok()?;
+    let lat = parts.next()?.parse::<f64>().ok()?;
+    Some([lat, lng])
+}
+pub fn route(data: &Value) -> Value {
+    let mut stops = vec![];
+    let mut line = vec![];
+    for placemark in data["xml"]
+        .as_str()
+        .unwrap_or("")
+        .split("<Placemark>")
+        .skip(1)
+    {
+        let Some(coords) = tag(placemark, "coordinates") else {
+            continue;
+        };
+        if placemark.contains("<LineString>") {
+            line.extend(coords.split_whitespace().filter_map(point))
+        } else if let Some(pt) = point(coords.trim()) {
+            stops.push(json!({"point":pt,"name":tag(placemark,"name").unwrap_or("Stop").replace("&amp;","&").replace("&apos;","'")}));
+        }
+    }
+    let mut result =
+        plan(&json!({"trip":data["trip"],"stops":stops,"timetable":data["timetable"]}));
+    result["bearing"] = json!(crate::direction::route(&data["trip"], &line));
+    result["line"] = json!(line);
+    result
+}

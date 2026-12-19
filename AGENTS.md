@@ -1,0 +1,1 @@
+Keep native iOS and the web PWA in sync for new features and fixes. Put shared behaviour in Rust, integrate each client, and check both targets. Retain MapKit on iOS and Google Maps on web. Distinguish host type-checks from simulator or device verification.

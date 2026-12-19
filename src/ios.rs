@@ -1,0 +1,706 @@
+// UIKit and MapKit use the arm64 Objective-C ABI. All UI callbacks run on the main thread.
+use serde_json::{json, Value};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    ffi::{c_char, c_void, CString},
+    ptr::null_mut,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+type Id = *mut c_void;
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Coord {
+    lat: f64,
+    lng: f64,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Rect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Region {
+    center: Coord,
+    span: Coord,
+}
+extern "C" {
+    fn objc_getClass(s: *const c_char) -> Id;
+    fn sel_registerName(s: *const c_char) -> Id;
+    fn objc_msgSend();
+    fn objc_allocateClassPair(base: Id, name: *const c_char, size: usize) -> Id;
+    fn objc_registerClassPair(class: Id);
+    fn class_addMethod(class: Id, selector: Id, imp: *const c_void, types: *const c_char) -> bool;
+    fn UIApplicationMain(argc: i32, argv: *mut *mut c_char, principal: Id, delegate: Id) -> i32;
+    fn objc_autoreleasePoolPush() -> Id;
+    fn objc_autoreleasePoolPop(p: Id);
+}
+unsafe fn class(s: &str) -> Id {
+    objc_getClass(CString::new(s).unwrap().as_ptr())
+}
+unsafe fn sel(s: &str) -> Id {
+    sel_registerName(CString::new(s).unwrap().as_ptr())
+}
+macro_rules! msg {
+ ($obj:expr,$name:expr => $ret:ty $(,$arg:expr => $ty:ty)*) => {{
+ let send=std::mem::transmute::<unsafe extern "C" fn(),unsafe extern "C" fn(Id,Id,$($ty),*)->$ret>(objc_msgSend);
+ send($obj,sel($name),$($arg),*)
+ }}
+}
+unsafe fn ns(s: &str) -> Id {
+    let c = CString::new(s.replace('\0', "")).unwrap();
+    msg!(class("NSString"),"stringWithUTF8String:"=>Id,c.as_ptr()=>*const c_char)
+}
+unsafe fn new(s: &str) -> Id {
+    msg!(class(s),"new"=>Id)
+}
+unsafe fn release(obj: Id) {
+    msg!(obj,"release"=>())
+}
+unsafe fn get(path: &str) -> Option<Vec<u8>> {
+    download(&format!("https://busapp.benjs.uk/api/{path}"))
+}
+unsafe fn download(url: &str) -> Option<Vec<u8>> {
+    let url = msg!(class("NSURL"),"URLWithString:"=>Id,ns(url)=>Id);
+    let data = msg!(class("NSData"),"dataWithContentsOfURL:"=>Id,url=>Id);
+    let len = msg!(data,"length"=>usize);
+    if len == 0 || len > 12_000_000 {
+        return None;
+    }
+    Some(std::slice::from_raw_parts(msg!(data,"bytes"=>*const u8), len).to_vec())
+}
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Size {
+    w: f64,
+    h: f64,
+}
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Range {
+    start: usize,
+    length: usize,
+}
+unsafe fn board(s: &mut State, p: &Value) {
+    let vehicles: Vec<_> = s
+        .markers
+        .values()
+        .filter(|m| !m["trip"].is_null() && m["stale"] != true)
+        .map(|m| &m["trip"])
+        .collect();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64;
+    let visible = crate::board::visible(
+        &json!({"id":p["id"],"departures":p["departures"],"vehicles":vehicles,"now":now}),
+    );
+    let mut board_pin = p.clone();
+    board_pin["rows"] = visible["rows"].clone();
+    board_pin["departures"] = visible["departures"].clone();
+    let p = &board_pin;
+    if s.origin["rows"] == p["rows"] && s.origin["id"] == p["id"] && !msg!(s.board,"isHidden"=>bool)
+    {
+        s.origin = p.clone();
+        return;
+    }
+    let old = msg!(s.board,"subviews"=>Id);
+    for i in (0..msg!(old,"count"=>usize)).rev() {
+        let view = msg!(old,"objectAtIndex:"=>Id,i=>usize);
+        msg!(view,"removeFromSuperview"=>());
+    }
+    s.origin = p.clone();
+    let width = msg!(s.board,"bounds"=>Rect).w;
+    for (i, label) in ["From here", "To here", "Save"].iter().enumerate() {
+        let b = app::button(s.delegate, label, 4 + i);
+        msg!(b,"setFrame:"=>(),Rect{x:i as f64*width/3.,y:0.,w:width/3.,h:48.}=>Rect);
+        msg!(s.board,"addSubview:"=>(),b=>Id);
+    }
+    let mut y = 48.;
+    for (i, row) in p["rows"].as_array().into_iter().flatten().enumerate() {
+        let b = msg!(class("UIButton"),"buttonWithType:"=>Id,1=>isize);
+        let label = msg!(b,"titleLabel"=>Id);
+        app::dynamic(label, "UICTFontTextStyleBody");
+        msg!(label,"setNumberOfLines:"=>(),0=>isize);
+        msg!(b,"setTitle:forState:"=>(),ns(row.as_str().unwrap_or(""))=>Id,0=>usize);
+        msg!(b,"setTag:"=>(),i=>usize);
+        let height = app::height(label, width - 16., 56.);
+        msg!(b,"setFrame:"=>(),Rect{x:0.,y,w:width,h:height}=>Rect);
+        msg!(b,"addTarget:action:forControlEvents:"=>(),s.delegate=>Id,sel("departure:")=>Id,64=>usize);
+        msg!(s.board,"addSubview:"=>(),b=>Id);
+        y += height;
+    }
+    msg!(s.board,"setContentSize:"=>(),Size{w:width,h:y}=>Size);
+    msg!(s.board,"setHidden:"=>(),false=>bool);
+    msg!(s.panel,"setHidden:"=>(),true=>bool);
+}
+unsafe extern "C" fn departure(_: Id, _: Id, b: Id) {
+    state(|s| {
+        let d = s.origin["departures"][msg!(b,"tag"=>usize)].clone();
+        if d.is_null() {
+            return;
+        }
+        let matches =
+            |p: &&Value| p["trip"]["serviceId"] == d["serviceId"] && !d["serviceId"].is_null();
+        let live = s
+            .markers
+            .iter()
+            .find(|(_, p)| matches(p) && p["trip"]["tripId"] == d["tripId"])
+            .map(|(k, v)| (*k, v.clone()));
+        s.last_shape.clear();
+        clear_route(s.map);
+        s.focus = true;
+        if let Some((ptr, p)) = live {
+            s.selected = p["id"].as_str().unwrap_or("").to_string();
+            let pos = msg!(ptr as Id,"coordinate"=>Coord);
+            msg!(s.map,"setCenterCoordinate:animated:"=>(),pos=>Coord,true=>bool);
+            msg!(s.map,"selectAnnotation:animated:"=>(),ptr as Id=>Id,true=>bool);
+            show(s, &p)
+        } else {
+            s.selected = "scheduled".into();
+            let pattern = s.markers.values().find(matches);
+            let path = pattern
+                .map(|v| v["trip"]["kmlUrl"].clone())
+                .unwrap_or_default();
+            let label = if path.is_null() {
+                "Route unavailable"
+            } else {
+                "Typical route · no live position"
+            };
+            let p = json!({"line":d["line"],"title":d["destination"],"rows":[d["time"],label],"trip":{"kmlUrl":path}});
+            show(s, &p);
+        }
+    })
+}
+
+mod app;
+mod sheet;
+struct State {
+    sheet: sheet::Sheet,
+    app: app::App,
+    locating: bool,
+    focused_update: Option<Value>,
+    last_shape: String,
+    board: Id,
+    delegate: Id,
+    origin: Value,
+    focus: bool,
+    map: Id,
+    panel: Id,
+    markers: HashMap<usize, Value>,
+    selected: String,
+    center: Coord,
+    last: Instant,
+    loading: bool,
+    tx: mpsc::Sender<Value>,
+    rx: mpsc::Receiver<Value>,
+}
+thread_local! {static STATE:RefCell<Option<State>>=const{RefCell::new(None)};}
+fn state(f: impl FnOnce(&mut State)) {
+    STATE.with(|s| {
+        if let Ok(mut slot) = s.try_borrow_mut() {
+            if let Some(s) = slot.as_mut() {
+                f(s)
+            }
+        }
+    })
+}
+unsafe fn clear_route(map: Id) {
+    let lines = msg!(map,"overlays"=>Id);
+    msg!(map,"removeOverlays:"=>(),lines=>Id);
+}
+unsafe fn show(s: &mut State, p: &Value) {
+    if msg!(s.sheet.view,"isHidden"=>bool) {
+        s.sheet.layout(s.panel, s.board, false);
+        msg!(s.sheet.view,"setHidden:"=>(),false=>bool);
+    }
+    if p["trip"].is_null() {
+        board(s, p);
+        return;
+    }
+    msg!(s.board,"setHidden:"=>(),true=>bool);
+    let title = format!(
+        "{}  {}\n{}",
+        p["line"].as_str().unwrap_or(""),
+        p["title"].as_str().unwrap_or(""),
+        p["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let title = if p["stale"] == true {
+        format!("Last known position\n{title}")
+    } else {
+        title
+    };
+    if s.focus || p["trip"]["kmlUrl"].is_null() {
+        msg!(s.panel,"setText:"=>(),ns(&title)=>Id);
+    }
+    msg!(s.panel,"setHidden:"=>(),false=>bool);
+    let Some(url) = p["trip"]["kmlUrl"].as_str() else {
+        return;
+    };
+    let Some(key) = url.rsplit('/').next().and_then(|v| v.strip_suffix(".kml")) else {
+        return;
+    };
+    if key.len() != 36 || !key.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        return;
+    }
+    let path = format!("journey/{key}");
+    let tx = s.tx.clone();
+    let id = s.selected.clone();
+    let trip = p["trip"].clone();
+    thread::spawn(move || {
+        let pool = objc_autoreleasePoolPush();
+        if let Some(xml) = get(&path).and_then(|b| String::from_utf8(b).ok()) {
+            let plan = crate::journey::route(&json!({"trip":trip,"xml":xml}));
+            let _ = tx.send(json!({"selection":id,"route":plan,"title":title}));
+        }
+        objc_autoreleasePoolPop(pool);
+    });
+}
+unsafe extern "C" fn select(_: Id, _: Id, _: Id, view: Id) {
+    let pin = msg!(view,"annotation"=>Id);
+    state(|s| {
+        if let Some(p) = s.markers.get(&(pin as usize)).cloned() {
+            s.last_shape.clear();
+            clear_route(s.map);
+            s.origin = Value::Null;
+            s.focus = true;
+            s.selected = p["id"].as_str().unwrap_or("").into();
+            show(s, &p)
+        }
+    });
+}
+unsafe extern "C" fn close(_: Id, _: Id, _: Id) {
+    state(|s| {
+        s.selected.clear();
+        s.sheet.layout(s.panel, s.board, false);
+        msg!(s.sheet.view,"setHidden:"=>(),true=>bool);
+        msg!(s.board,"setHidden:"=>(),true=>bool);
+        s.last_shape.clear();
+        clear_route(s.map);
+        msg!(s.panel,"setHidden:"=>(),true=>bool);
+        msg!(s.map,"deselectAnnotation:animated:"=>(),null_mut()=>Id,false=>bool);
+    });
+}
+unsafe extern "C" fn renderer(_: Id, _: Id, _: Id, line: Id) -> Id {
+    let obj = msg!(class("MKPolylineRenderer"),"alloc"=>Id);
+    let obj = msg!(obj,"initWithPolyline:"=>Id,line=>Id);
+    let color = msg!(class("UIColor"),"systemOrangeColor"=>Id);
+    msg!(obj,"setStrokeColor:"=>(),color=>Id);
+    msg!(obj,"setLineWidth:"=>(),5.0=>f64);
+    msg!(obj,"autorelease"=>Id)
+}
+unsafe extern "C" fn marker(_: Id, _: Id, _: Id, pin: Id) -> Id {
+    if !msg!(pin,"isKindOfClass:"=>bool,class("MKPointAnnotation")=>Id) {
+        return null_mut();
+    }
+    let obj = msg!(class("MKMarkerAnnotationView"),"alloc"=>Id);
+    let obj = msg!(obj,"initWithAnnotation:reuseIdentifier:"=>Id,pin=>Id,null_mut()=>Id);
+    let glyph = msg!(pin,"subtitle"=>Id);
+    let bus = msg!(glyph,"length"=>usize) > 0;
+    msg!(obj,"setMarkerTintColor:"=>(),msg!(class("UIColor"),if bus{"systemIndigoColor"}else{"systemTealColor"}=>Id)=>Id);
+    if bus {
+        let text =
+            std::ffi::CStr::from_ptr(msg!(glyph,"UTF8String"=>*const c_char)).to_string_lossy();
+        style_bus(obj, &text)
+    }
+    msg!(obj,"autorelease"=>Id)
+}
+unsafe fn receive(s: &mut State, data: Value) {
+    if data.get("request").is_some() {
+        app::receive(s, &data);
+        return;
+    }
+    if let Some(id) = data["selection"].as_str() {
+        if s.selected != id {
+            return;
+        }
+        let r = &data["route"];
+        let mut text = data["title"].as_str().unwrap_or("").to_string();
+        let mut focus_at = 0;
+        let target = r["rows"]
+            .as_array()
+            .and_then(|rows| {
+                rows.iter().position(|row| {
+                    match (
+                        row["point"][0].as_f64(),
+                        row["point"][1].as_f64(),
+                        s.origin["lat"].as_f64(),
+                        s.origin["lng"].as_f64(),
+                    ) {
+                        (Some(a), Some(b), Some(x), Some(y)) => {
+                            (a - x).abs() < 0.00010 && (b - y).abs() < 0.00015
+                        }
+                        _ => false,
+                    }
+                })
+            })
+            .unwrap_or_else(|| r["next"].as_u64().unwrap_or_default() as usize);
+        for (i, row) in r["rows"].as_array().into_iter().flatten().enumerate() {
+            let n = r["next"].as_u64().unwrap_or_default() as usize;
+            if i == target {
+                focus_at = text.encode_utf16().count() + 2
+            }
+            text.push_str(&format!(
+                "\n\n{} {}\n{}",
+                if i == target && !s.origin.is_null() {
+                    "Selected ·"
+                } else if id == "scheduled" {
+                    "•"
+                } else if i < n {
+                    "Passed ·"
+                } else if i == n {
+                    "Next ·"
+                } else {
+                    "•"
+                },
+                row["name"].as_str().unwrap_or(""),
+                row["time"].as_str().unwrap_or("")
+            ));
+        }
+        let offset = msg!(s.panel,"contentOffset"=>Size);
+        if !msg!(msg!(s.panel,"text"=>Id),"isEqualToString:"=>bool,ns(&text)=>Id) {
+            msg!(s.panel,"setText:"=>(),ns(&text)=>Id);
+            if !s.focus {
+                msg!(s.panel,"setContentOffset:"=>(),offset=>Size)
+            }
+        }
+        if s.focus && focus_at > 0 {
+            msg!(s.panel,"scrollRangeToVisible:"=>(),Range{start:focus_at,length:1}=>Range);
+            s.focus = false;
+        }
+        let coords: Vec<Coord> = r["line"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| {
+                Some(Coord {
+                    lat: p[0].as_f64()?,
+                    lng: p[1].as_f64()?,
+                })
+            })
+            .collect();
+        let shape = r["line"].to_string();
+        if shape == s.last_shape {
+            return;
+        }
+        s.last_shape = shape;
+        clear_route(s.map);
+        if coords.len() > 1 {
+            let line = msg!(class("MKPolyline"),"polylineWithCoordinates:count:"=>Id,coords.as_ptr()=>*const Coord,coords.len()=>usize);
+            msg!(s.map,"addOverlay:"=>(),line=>Id);
+        }
+        return;
+    }
+    s.loading = false;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let index: HashMap<String, usize> = s
+        .markers
+        .iter()
+        .filter_map(|(&ptr, p)| Some((p["id"].as_str()?.to_owned(), ptr)))
+        .collect();
+    for p in data.as_array().into_iter().flatten() {
+        let existing = p["id"].as_str().and_then(|key| index.get(key)).copied();
+        let pt = existing
+            .map(|ptr| ptr as Id)
+            .unwrap_or_else(|| new("MKPointAnnotation"));
+        let mut p = p.clone();
+        let prev = s.markers.get(&(pt as usize));
+        if let Some(a) = prev.and_then(|old| crate::direction::movement(&old["trip"], &p["trip"])) {
+            p["bearing"] = json!(a)
+        }
+        p["seen"] = json!(now);
+        let xy = Coord {
+            lat: p["lat"].as_f64().unwrap_or_default(),
+            lng: p["lng"].as_f64().unwrap_or_default(),
+        };
+        if prev.is_none_or(|old| old["lat"] != p["lat"] || old["lng"] != p["lng"]) {
+            msg!(pt,"setCoordinate:"=>(),xy=>Coord)
+        }
+        msg!(pt,"setTitle:"=>(),ns(p["title"].as_str().unwrap_or(""))=>Id);
+        s.markers.insert(pt as usize, p);
+        if existing.is_none() {
+            msg!(s.map,"addAnnotation:"=>(),pt=>Id);
+            release(pt)
+        }
+    }
+    let mut remove = vec![];
+    for (&ptr, p) in &mut s.markers {
+        let seen = p["seen"].as_u64().unwrap_or_default();
+        let bus = !p["trip"].is_null();
+        if bus
+            && (now.saturating_sub(seen) > 1800000
+                || (!s.app.stale() && (seen != now || p["stale"] == true)))
+            && p["id"] != s.selected
+        {
+            remove.push(ptr);
+            continue;
+        }
+        let stamp = p["trip"]["lastSeenAtTelemetrySource"]
+            .as_str()
+            .and_then(|t| t.parse().ok())
+            .unwrap_or(seen);
+        let stale = bus && (seen != now || now.saturating_sub(stamp) > 90000);
+        let changed = p["stale"] != stale;
+        p["stale"] = json!(stale);
+        if bus {
+            let glyph = bus_glyph(p);
+            msg!(ptr as Id,"setSubtitle:"=>(),ns(&glyph)=>Id);
+            let view = msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);
+            style_bus(view, &glyph);
+            msg!(view,"setHidden:"=>(),stale&&!s.app.stale()=>bool);
+        }
+        if p["id"] == s.selected && (seen == now || changed || !bus) {
+            s.focused_update = Some(p.clone())
+        }
+    }
+    for ptr in remove {
+        msg!(s.map,"removeAnnotation:"=>(),ptr as Id=>Id);
+        s.markers.remove(&ptr);
+    }
+    if let Some(p) = s.focused_update.take() {
+        show(s, &p)
+    }
+}
+fn bus_glyph(p: &Value) -> String {
+    let arrow = p["bearing"]
+        .as_f64()
+        .map(|a| ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"][(a / 45.).round() as usize % 8])
+        .unwrap_or("");
+    format!(
+        "{}{}{arrow}",
+        if p["stale"] == true { "·" } else { "" },
+        p["line"].as_str().unwrap_or("")
+    )
+}
+unsafe fn style_bus(view: Id, label: &str) {
+    let stale = label.starts_with('·');
+    msg!(view,"setMarkerTintColor:"=>(),msg!(class("UIColor"),if stale{"systemGrayColor"}else{"systemIndigoColor"}=>Id)=>Id);
+    msg!(view,"setGlyphText:"=>(),ns(label.trim_start_matches('·'))=>Id);
+}
+unsafe extern "C" fn low_memory(_: Id, _: Id, _: Id) {
+    state(|s| {
+        let drop: Vec<_> = s
+            .markers
+            .iter()
+            .filter(|(_, p)| {
+                p["id"] != s.selected
+                    && p["id"] != s.origin["id"]
+                    && (p["stale"] == true || p["trip"].is_null())
+            })
+            .map(|(&ptr, _)| ptr)
+            .collect();
+        for ptr in drop {
+            msg!(s.map,"removeAnnotation:"=>(),ptr as Id=>Id);
+            s.markers.remove(&ptr);
+        }
+        s.center = Coord::default();
+    });
+}
+unsafe extern "C" fn located(_: Id, _: Id, map: Id, user: Id) {
+    state(|s| {
+        if !s.locating || !s.selected.is_empty() {
+            return;
+        }
+        let location = msg!(user,"location"=>Id);
+        if location.is_null() {
+            return;
+        }
+        let pos = msg!(location,"coordinate"=>Coord);
+        let c = msg!(map,"centerCoordinate"=>Coord);
+        s.locating = false;
+        if (c.lat - 57.479).abs() > 0.0002 || (c.lng + 4.224).abs() > 0.0002 {
+            return;
+        }
+        if (49.0..61.0).contains(&pos.lat) && (-9.0..2.0).contains(&pos.lng) {
+            msg!(map,"setCenterCoordinate:animated:"=>(),pos=>Coord,true=>bool)
+        }
+    });
+}
+unsafe extern "C" fn tick(_: Id, _: Id, _: Id) {
+    state(|s| {
+        app::poll_search(s);
+        while let Ok(v) = s.rx.try_recv() {
+            receive(s, v)
+        }
+        let c = msg!(s.map,"centerCoordinate"=>Coord);
+        if s.loading
+            || (s.last.elapsed() < Duration::from_secs(15)
+                && (c.lat - s.center.lat).abs() < 0.001
+                && (c.lng - s.center.lng).abs() < 0.002)
+        {
+            return;
+        }
+        s.center = c;
+        s.last = Instant::now();
+        s.loading = true;
+        let tx = s.tx.clone();
+        thread::spawn(move || {
+            let pool = objc_autoreleasePoolPush();
+            let mut pins = vec![];
+            for k in ["buses", "stops"] {
+                if let Some(d) = get(&format!("{k}?lat={:.4}&lng={:.4}", c.lat, c.lng))
+                    .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                {
+                    let result = crate::model(&json!({"kind":k,"data":d}).to_string());
+                    if let Ok(m) = serde_json::from_str::<Value>(&result) {
+                        pins.extend(m["pins"].as_array().into_iter().flatten().cloned())
+                    }
+                }
+            }
+            let _ = tx.send(Value::Array(pins));
+            objc_autoreleasePoolPop(pool);
+        });
+    })
+}
+unsafe extern "C" fn launch(delegate: Id, _: Id, _: Id, _: Id) -> bool {
+    let screen = msg!(class("UIScreen"),"mainScreen"=>Id);
+    let bounds = msg!(screen,"bounds"=>Rect);
+    let window = new("UIWindow");
+    msg!(window,"setFrame:"=>(),bounds=>Rect);
+    let controller = new("UIViewController");
+    let root = msg!(controller,"view"=>Id);
+    let map = new("MKMapView");
+    msg!(map,"setFrame:"=>(),bounds=>Rect);
+    msg!(map,"setAutoresizingMask:"=>(),18=>usize);
+    msg!(map,"setShowsBuildings:"=>(),true=>bool);
+    msg!(map,"setPointOfInterestFilter:"=>(),msg!(class("MKPointOfInterestFilter"),"filterExcludingAllCategories"=>Id)=>Id);
+    msg!(map,"setDelegate:"=>(),delegate=>Id);
+    let region = Region {
+        center: Coord {
+            lat: 57.479,
+            lng: -4.224,
+        },
+        span: Coord {
+            lat: 0.012,
+            lng: 0.024,
+        },
+    };
+    msg!(map,"setRegion:animated:"=>(),region=>Region,false=>bool);
+    let panel = new("UITextView");
+    msg!(panel,"setFrame:"=>(),Rect{x:12.,y:bounds.h*0.65-100.,w:bounds.w-24.,h:bounds.h*0.35}=>Rect);
+    msg!(panel,"setAutoresizingMask:"=>(),10=>usize);
+    app::dynamic(panel, "UICTFontTextStyleBody");
+    msg!(panel,"setAccessibilityLabel:"=>(),ns("Bus journey details")=>Id);
+    msg!(panel,"setEditable:"=>(),false=>bool);
+    msg!(panel,"setHidden:"=>(),true=>bool);
+    let board = new("UIScrollView");
+    msg!(board,"setFrame:"=>(),msg!(panel,"frame"=>Rect)=>Rect);
+    msg!(board,"setHidden:"=>(),true=>bool);
+    msg!(board,"setBackgroundColor:"=>(),msg!(class("UIColor"),"systemBackgroundColor"=>Id)=>Id);
+    let button = msg!(class("UIButton"),"buttonWithType:"=>Id,1=>isize);
+    msg!(button,"setFrame:"=>(),Rect{x:16.,y:60.,w:120.,h:44.}=>Rect);
+    msg!(button,"setBackgroundColor:"=>(),msg!(class("UIColor"),"systemBackgroundColor"=>Id)=>Id);
+    msg!(button,"setTitle:forState:"=>(),ns("Close")=>Id,0=>usize);
+    msg!(button,"addTarget:action:forControlEvents:"=>(),delegate=>Id,sel("close:")=>Id,64=>usize);
+    let nearby = app::button(delegate, "Nearby list", 8);
+    msg!(nearby,"setFrame:"=>(),Rect{x:16.,y:60.,w:124.,h:48.}=>Rect);
+    msg!(nearby,"setBackgroundColor:"=>(),msg!(class("UIColor"),"systemBackgroundColor"=>Id)=>Id);
+    msg!(msg!(nearby,"layer"=>Id),"setCornerRadius:"=>(),14.=>f64);
+    for v in [map, nearby] {
+        msg!(root,"addSubview:"=>(),v=>Id)
+    }
+    msg!(window,"setRootViewController:"=>(),controller=>Id);
+    msg!(window,"makeKeyAndVisible"=>());
+    let sheet = sheet::Sheet::new(root, delegate, bounds, panel, board, button);
+    let app = app::App::new(root, delegate, bounds);
+    app.apply(map);
+    let auto = app.auto();
+    let (tx, rx) = mpsc::channel();
+    STATE.with(|s| {
+        *s.borrow_mut() = Some(State {
+            map,
+            sheet,
+            panel,
+            board,
+            app,
+            locating: auto,
+            focused_update: None,
+            last_shape: String::new(),
+            delegate,
+            origin: Value::Null,
+            focus: true,
+            markers: HashMap::new(),
+            selected: String::new(),
+            center: Coord::default(),
+            last: Instant::now(),
+            loading: false,
+            tx,
+            rx,
+        })
+    });
+    if auto {
+        let manager = new("CLLocationManager");
+        msg!(manager,"requestWhenInUseAuthorization"=>());
+        msg!(map,"setShowsUserLocation:"=>(),true=>bool);
+    }
+    msg!(class("NSTimer"),"scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:"=>Id,0.5=>f64,delegate=>Id,sel("tick:")=>Id,null_mut()=>Id,true=>bool);
+    true
+}
+#[no_mangle]
+pub unsafe extern "C" fn busapp_main(argc: i32, argv: *mut *mut c_char) -> i32 {
+    let pool = objc_autoreleasePoolPush();
+    let delegate = objc_allocateClassPair(class("UIResponder"), c"BusAppDelegate".as_ptr(), 0);
+    for (name, imp, types) in [
+        (
+            "mapView:didUpdateUserLocation:",
+            located as *const c_void,
+            "v@:@@",
+        ),
+        (
+            "applicationDidReceiveMemoryWarning:",
+            low_memory as *const c_void,
+            "v@:@",
+        ),
+        ("resizeCard:", sheet::resize as *const c_void, "v@:@"),
+        ("appAction:", app::action as *const c_void, "v@:@"),
+        ("departure:", departure as *const c_void, "v@:@"),
+        (
+            "application:didFinishLaunchingWithOptions:",
+            launch as *const c_void,
+            "B@:@@",
+        ),
+        (
+            "mapView:didSelectAnnotationView:",
+            select as *const c_void,
+            "v@:@@",
+        ),
+        (
+            "mapView:rendererForOverlay:",
+            renderer as *const c_void,
+            "@@:@@",
+        ),
+        (
+            "mapView:viewForAnnotation:",
+            marker as *const c_void,
+            "@@:@@",
+        ),
+        ("tick:", tick as *const c_void, "v@:@"),
+        ("close:", close as *const c_void, "v@:@"),
+    ] {
+        class_addMethod(
+            delegate,
+            sel(name),
+            imp,
+            CString::new(types).unwrap().as_ptr(),
+        );
+    }
+    objc_registerClassPair(delegate);
+    let code = UIApplicationMain(argc, argv, null_mut(), ns("BusAppDelegate"));
+    objc_autoreleasePoolPop(pool);
+    code
+}

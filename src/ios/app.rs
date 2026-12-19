@@ -1,0 +1,999 @@
+// UIKit navigation and planning. Only serialisable data crosses the background queues.
+use super::*;
+use crate::planner;
+const KEY: &str = "Busmap.preferences.v1";
+unsafe fn string(obj: Id) -> String {
+    if obj.is_null() {
+        return String::new();
+    }
+    std::ffi::CStr::from_ptr(msg!(obj,"UTF8String"=>*const c_char))
+        .to_string_lossy()
+        .into_owned()
+}
+unsafe fn defaults() -> Id {
+    msg!(class("NSUserDefaults"),"standardUserDefaults"=>Id)
+}
+unsafe fn color(name: &str) -> Id {
+    msg!(class("UIColor"),name=>Id)
+}
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+fn name(p: &Value) -> &str {
+    p["title"].as_str().unwrap_or("Choose a place")
+}
+fn compact(p: &Value) -> Value {
+    json!({"title":p["title"],"lat":p["lat"],"lng":p["lng"]})
+}
+fn pos(p: &Value) -> Coord {
+    Coord {
+        lat: p["lat"].as_f64().unwrap_or_default(),
+        lng: p["lng"].as_f64().unwrap_or_default(),
+    }
+}
+pub(super) unsafe fn dynamic(v: Id, style: &str) {
+    msg!(v,"setFont:"=>(),msg!(class("UIFont"),"preferredFontForTextStyle:"=>Id,ns(style)=>Id)=>Id);
+    msg!(v,"setAdjustsFontForContentSizeCategory:"=>(),true=>bool);
+}
+pub(super) unsafe fn height(v: Id, w: f64, min: f64) -> f64 {
+    let size = msg!(v,"sizeThatFits:"=>Size,Size{w,h:10000.}=>Size);
+    min.max(size.h.ceil() + 16.)
+}
+pub(super) unsafe fn button(target: Id, label: &str, tag: usize) -> Id {
+    let b = msg!(class("UIButton"),"buttonWithType:"=>Id,1=>isize);
+    msg!(b,"setTag:"=>(),tag=>usize);
+    msg!(b,"setTitle:forState:"=>(),ns(label)=>Id,0=>usize);
+    msg!(b,"addTarget:action:forControlEvents:"=>(),target=>Id,sel("appAction:")=>Id,64=>usize);
+    let l = msg!(b,"titleLabel"=>Id);
+    dynamic(l, "UICTFontTextStyleBody");
+    msg!(l,"setNumberOfLines:"=>(),0=>isize);
+    b
+}
+pub(super) struct App {
+    view: Id,
+    root: Id,
+    delegate: Id,
+    buttons: Vec<Id>,
+    actions: Vec<Value>,
+    field: Id,
+    date: Id,
+    w: f64,
+    y: f64,
+    filter: String,
+    addresses: Vec<Value>,
+    search_due: Option<Instant>,
+    next_walk: Instant,
+    search_task: Id,
+    screen: usize,
+    request: u64,
+    prefs: Value,
+    points: [Value; 3],
+    at: i64,
+    draft_at: i64,
+    results: Value,
+    note: String,
+}
+impl App {
+    pub(super) unsafe fn new(root: Id, delegate: Id, b: Rect) -> Self {
+        let prefs=serde_json::from_str(&string(msg!(defaults(),"stringForKey:"=>Id,ns(KEY)=>Id))).unwrap_or_else(|_|json!({"places":[],"trips":[],"auto":true,"stale":true,"style":0,"accent":0,"direct":false}));
+        let view = new("UIScrollView");
+        msg!(view,"setFrame:"=>(),Rect{x:0.,y:0.,w:b.w,h:b.h-92.}=>Rect);
+        msg!(view,"setBackgroundColor:"=>(),color("systemGroupedBackgroundColor")=>Id);
+        msg!(view,"setHidden:"=>(),true=>bool);
+        msg!(root,"addSubview:"=>(),view=>Id);
+        let bar = new("UIView");
+        msg!(bar,"setFrame:"=>(),Rect{x:0.,y:b.h-92.,w:b.w,h:92.}=>Rect);
+        msg!(bar,"setBackgroundColor:"=>(),color("systemBackgroundColor")=>Id);
+        msg!(root,"addSubview:"=>(),bar=>Id);
+        let mut buttons = vec![];
+        for (i, (text, icon)) in [
+            ("Map", "map"),
+            ("Plan", "arrow.triangle.turn.up.right.diamond"),
+            ("Saved", "heart"),
+            ("Settings", "slider.horizontal.3"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let btn = button(delegate, text, i);
+            let image = msg!(class("UIImage"),"systemImageNamed:"=>Id,ns(icon)=>Id);
+            let config = msg!(class("UIButtonConfiguration"),"plainButtonConfiguration"=>Id);
+            msg!(config,"setTitle:"=>(),ns(text)=>Id);
+            msg!(config,"setImage:"=>(),image=>Id);
+            msg!(config,"setImagePlacement:"=>(),1=>usize);
+            msg!(config,"setImagePadding:"=>(),4.=>f64);
+            msg!(btn,"setConfiguration:"=>(),config=>Id);
+            msg!(btn,"setFrame:"=>(),Rect{x:i as f64*b.w/4.,y:2.,w:b.w/4.,h:60.}=>Rect);
+            msg!(bar,"addSubview:"=>(),btn=>Id);
+            buttons.push(btn);
+        }
+        Self {
+            view,
+            root,
+            delegate,
+            buttons,
+            actions: vec![],
+            field: null_mut(),
+            date: null_mut(),
+            w: b.w,
+            y: 0.,
+            filter: String::new(),
+            addresses: Vec::new(),
+            search_due: None,
+            next_walk: Instant::now(),
+            search_task: null_mut(),
+            screen: 0,
+            request: 0,
+            prefs,
+            points: [Value::Null, Value::Null, Value::Null],
+            at: 0,
+            draft_at: 0,
+            results: Value::Null,
+            note: String::new(),
+        }
+    }
+    pub(super) fn auto(&self) -> bool {
+        self.prefs["auto"] == true
+    }
+    pub(super) fn stale(&self) -> bool {
+        self.prefs["stale"] == true
+    }
+    unsafe fn persist(&self) {
+        msg!(defaults(),"setObject:forKey:"=>(),ns(&self.prefs.to_string())=>Id,ns(KEY)=>Id)
+    }
+    pub(super) unsafe fn apply(&self, map: Id) {
+        let accent = color(match self.prefs["accent"].as_u64() {
+            Some(1) => "systemPurpleColor",
+            Some(2) => "systemTealColor",
+            _ => "systemBlueColor",
+        });
+        msg!(self.root,"setTintColor:"=>(),accent=>Id);
+        let mode = self.prefs["style"].as_u64().unwrap_or_default();
+        msg!(map,"setMapType:"=>(),if mode==2{2}else{0}=>usize);
+        let filter = if mode == 0 {
+            msg!(class("MKPointOfInterestFilter"),"filterExcludingAllCategories"=>Id)
+        } else {
+            null_mut()
+        };
+        msg!(map,"setPointOfInterestFilter:"=>(),filter=>Id);
+        for (i, &b) in self.buttons.iter().enumerate() {
+            let selected = match self.screen {
+                4 | 5 | 9 => 1,
+                6 | 7 => 2,
+                n => n,
+            };
+            msg!(b,"setTintColor:"=>(),if i==selected{accent}else{color("secondaryLabelColor")}=>Id);
+        }
+    }
+    unsafe fn add(&mut self, v: Id, h: f64) {
+        msg!(v,"setFrame:"=>(),Rect{x:16.,y:self.y,w:self.w-32.,h}=>Rect);
+        msg!(self.view,"addSubview:"=>(),v=>Id);
+        self.y += h + 8.;
+    }
+    unsafe fn label(&mut self, text: &str, size: f64, h: f64) {
+        let v = new("UILabel");
+        msg!(v,"setText:"=>(),ns(text)=>Id);
+        msg!(v,"setNumberOfLines:"=>(),0=>isize);
+        dynamic(
+            v,
+            if size > 18. {
+                "UICTFontTextStyleHeadline"
+            } else {
+                "UICTFontTextStyleBody"
+            },
+        );
+        if size > 18. {
+            msg!(v,"setAccessibilityTraits:"=>(),65536=>u64)
+        }
+        let h = height(v, self.w - 32., h);
+        self.add(v, h);
+        release(v);
+    }
+    unsafe fn row(&mut self, title: &str, action: Value) {
+        let b = button(self.delegate, title, 10 + self.actions.len());
+        self.actions.push(action);
+        msg!(b,"setBackgroundColor:"=>(),color("secondarySystemGroupedBackgroundColor")=>Id);
+        msg!(msg!(b,"layer"=>Id),"setCornerRadius:"=>(),15.=>f64);
+        self.add(b, height(msg!(b,"titleLabel"=>Id), self.w - 50., 54.));
+    }
+    unsafe fn input(&mut self, hint: &str, text: &str) {
+        if !self.field.is_null() {
+            self.add(self.field, 48.);
+            return;
+        }
+        let f = new("UITextField");
+        msg!(f,"setBorderStyle:"=>(),3=>isize);
+        dynamic(f, "UICTFontTextStyleBody");
+        msg!(f,"setAccessibilityLabel:"=>(),ns(hint)=>Id);
+        msg!(f,"setPlaceholder:"=>(),ns(hint)=>Id);
+        msg!(f,"setText:"=>(),ns(text)=>Id);
+        self.add(f, 48.);
+        self.field = f;
+        release(f);
+    }
+    unsafe fn capture(&mut self) {
+        if !self.date.is_null() {
+            let dt = msg!(self.date,"date"=>Id);
+            self.draft_at = (msg!(dt,"timeIntervalSince1970"=>f64) * 1000.) as i64
+        }
+    }
+}
+pub(super) unsafe fn render(s: &mut State) {
+    render_inner(s, false)
+}
+unsafe fn render_inner(s: &mut State, preserve_field: bool) {
+    let a = &mut s.app;
+    if a.screen != 0 {
+        if s.sheet.full {
+            s.sheet.layout(s.panel, s.board, false)
+        }
+        msg!(a.root,"bringSubviewToFront:"=>(),a.view=>Id);
+    }
+    msg!(s.map,"setAccessibilityElementsHidden:"=>(),a.screen!=0=>bool);
+    msg!(s.sheet.view,"setAccessibilityElementsHidden:"=>(),a.screen!=0=>bool);
+    a.apply(s.map);
+    msg!(a.view,"setHidden:"=>(),a.screen==0=>bool);
+    a.actions.clear();
+    if !preserve_field {
+        a.field = null_mut();
+    }
+    a.date = null_mut();
+    let views = msg!(a.view,"subviews"=>Id);
+    for i in (0..msg!(views,"count"=>usize)).rev() {
+        let v = msg!(views,"objectAtIndex:"=>Id,i=>usize);
+        if preserve_field && v == a.field {
+            continue;
+        }
+        if msg!(v,"tag"=>isize) >= 10
+            || msg!(v,"isKindOfClass:"=>bool,class("UILabel")=>Id)
+            || msg!(v,"isKindOfClass:"=>bool,class("UITextField")=>Id)
+            || msg!(v,"isKindOfClass:"=>bool,class("UIDatePicker")=>Id)
+        {
+            msg!(v,"removeFromSuperview"=>())
+        }
+    }
+    if a.screen == 0 {
+        return;
+    }
+    a.y = 62.;
+    a.label(
+        [
+            "Map",
+            "Plan a journey",
+            "Saved",
+            "Settings",
+            "Start from",
+            "Travel to",
+            "Add a place",
+            "Name this place",
+            "Nearby buses and stops",
+            "Departure time",
+        ][a.screen],
+        27.,
+        42.,
+    );
+    if !a.note.is_empty() && !(4..=6).contains(&a.screen) {
+        a.label(&a.note.clone(), 15., 50.)
+    }
+    match a.screen {
+        1 => {
+            let from = if a.points[0].is_null() {
+                "Current location"
+            } else {
+                name(&a.points[0])
+            };
+            a.row(&format!("From   {from}"), json!(["screen", 4]));
+            a.row(
+                &format!("To   {}", name(&a.points[1])),
+                json!(["screen", 5]),
+            );
+            a.row("⇅   Swap places", json!(["swap"]));
+            a.row(
+                &format!("Leave  ·  {}   ›", planner::departure_label(a.at)),
+                json!(["departurePicker"]),
+            );
+            a.row("Find journeys", json!(["search"]));
+            a.row("♡   Save this journey", json!(["saveTrip"]));
+            for r in a.results["routes"].as_array().cloned().unwrap_or_default() {
+                a.label(
+                    &format!(
+                        "{} → {}   ·   {} min",
+                        r["leave"].as_str().unwrap_or(""),
+                        r["finish"].as_str().unwrap_or(""),
+                        r["duration"]
+                    ),
+                    19.,
+                    36.,
+                );
+                if r["mode"] == "walk" {
+                    let metres = r["distanceMetres"].as_f64().unwrap_or_default();
+                    let distance = if metres < 1000. {
+                        format!("{metres:.0} m")
+                    } else {
+                        format!("{:.1} km", metres / 1000.)
+                    };
+                    let heading = if r["fastest"] == true {
+                        "Walk · Fastest"
+                    } else {
+                        "Walk"
+                    };
+                    a.label(&format!("{heading} · {distance}"), 17., 34.);
+                    a.row(
+                        &format!("Walk to {}", name(&a.points[1])),
+                        json!(["map", a.points[1]]),
+                    );
+                    continue;
+                }
+                a.label(
+                    &format!(
+                        "Walk {} min to the bus · {} min at the end",
+                        r["walkIn"], r["walkOut"]
+                    ),
+                    14.,
+                    32.,
+                );
+                for (i, l) in r["legs"].as_array().into_iter().flatten().enumerate() {
+                    if i > 0 {
+                        a.label(&format!("{} min to change", r["change"]), 14., 24.)
+                    }
+                    a.row(
+                        &format!(
+                            "{}  ·  {}  ·  {}",
+                            l["depart"].as_str().unwrap_or(""),
+                            l["line"].as_str().unwrap_or(""),
+                            name(&l["from"])
+                        ),
+                        json!(["map", l["from"]]),
+                    );
+                    a.row(
+                        &format!(
+                            "{}  ·  {}",
+                            l["arrive"].as_str().unwrap_or(""),
+                            name(&l["to"])
+                        ),
+                        json!(["map", l["to"]]),
+                    );
+                }
+            }
+            if a.results["walkingAvailable"] == true {
+                a.label(
+                    "Walking routes · OSRM · © OpenStreetMap contributors",
+                    13.,
+                    38.,
+                );
+                a.row("Fix the map", json!(["fixMap"]));
+            }
+        }
+        2 => {
+            a.row("+   Add a place", json!(["screen", 6]));
+            for key in ["places", "trips"] {
+                a.label(
+                    if key == "places" {
+                        "Places"
+                    } else {
+                        "Journeys"
+                    },
+                    19.,
+                    32.,
+                );
+                for (i, p) in a.prefs[key]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .enumerate()
+                {
+                    if key == "places" {
+                        a.row(name(p), json!(["map", p]));
+                        a.row("Plan to here", json!(["to", p]))
+                    } else {
+                        a.row(
+                            &format!("{} → {}", name(&p[0]), name(&p[1])),
+                            json!(["trip", p]),
+                        )
+                    }
+                    a.row("Remove", json!(["remove", key, i]));
+                }
+            }
+        }
+        3 => {
+            for (key, options) in [
+                ("style", ["Calm", "Detailed", "Satellite"]),
+                ("accent", ["Ocean", "Plum", "Forest"]),
+            ] {
+                a.label(
+                    if key == "style" {
+                        "Apple Maps"
+                    } else {
+                        "Accent colour"
+                    },
+                    19.,
+                    32.,
+                );
+                for (i, label) in options.iter().enumerate() {
+                    a.row(
+                        &format!("{} {label}", if a.prefs[key] == i { "✓" } else { "" }),
+                        json!(["set", key, i]),
+                    )
+                }
+            }
+            for (k, t) in [
+                ("auto", "Location on launch"),
+                ("stale", "Last known buses"),
+                ("direct", "Direct journeys only"),
+            ] {
+                a.row(
+                    &format!("{} · {t}", if a.prefs[k] == true { "On" } else { "Off" }),
+                    json!(["set", k, a.prefs[k] != true]),
+                )
+            }
+        }
+        4..=6 => {
+            a.input("Address, postcode or stop", &a.filter.clone());
+            if !a.note.is_empty() {
+                a.label(&a.note.clone(), 15., 36.);
+            }
+            if !a.addresses.is_empty() {
+                for p in a.addresses.clone() {
+                    a.row(name(&p), json!(["choose", p]))
+                }
+            }
+            a.row("Current location", json!(["current"]));
+            a.row("Use map centre", json!(["centre"]));
+            let mut places = a.prefs["places"].as_array().cloned().unwrap_or_default();
+            places.extend(
+                serde_json::from_str::<Vec<Value>>(include_str!("../../web/places.json"))
+                    .unwrap_or_default(),
+            );
+            let mut stops: Vec<_> = s
+                .markers
+                .values()
+                .filter(|p| p["trip"].is_null())
+                .map(compact)
+                .collect();
+            stops.sort_by(|x, y| name(x).cmp(name(y)));
+            places.extend(stops);
+            if let Some(p) = s
+                .markers
+                .values()
+                .find(|p| p["id"] == s.selected && p["trip"].is_null())
+            {
+                places.insert(0, compact(p))
+            }
+            let filter = a.filter.clone();
+            for p in places
+                .into_iter()
+                .filter(|p| crate::address::matches(name(p), &filter))
+                .take(65)
+            {
+                a.row(name(&p), json!(["choose", p]))
+            }
+        }
+        8 => {
+            let c = msg!(s.map,"centerCoordinate"=>Coord);
+            let mut items: Vec<_> = s
+                .markers
+                .values()
+                .filter(|p| a.stale() || p["stale"] != true)
+                .map(|p| {
+                    let point = pos(p);
+                    let metres = ((point.lat - c.lat)
+                        .hypot((point.lng - c.lng) * c.lat.to_radians().cos())
+                        * 111195.) as i64;
+                    (metres, p)
+                })
+                .collect();
+            items.sort_by_key(|(m, _)| *m);
+            for (metres, p) in items.into_iter().take(80) {
+                a.row(
+                    &format!(
+                        "{} {} · {} m{}",
+                        p["line"].as_str().unwrap_or(""),
+                        name(p),
+                        metres,
+                        if p["stale"] == true {
+                            " · Last known"
+                        } else {
+                            ""
+                        }
+                    ),
+                    json!(["nearby", p["id"]]),
+                );
+            }
+        }
+        7 => {
+            a.input("Home, work or another name", name(&a.points[2].clone()));
+            a.row("Save place", json!(["savePlace"]))
+        }
+        9 => {
+            a.row("Leave now", json!(["departureNow"]));
+            a.label("Choose a date and time · UK time", 16., 28.);
+            let picker = new("UIDatePicker");
+            msg!(picker,"setDatePickerMode:"=>(),2=>isize);
+            msg!(picker,"setPreferredDatePickerStyle:"=>(),3=>isize);
+            let locale = msg!(msg!(class("NSLocale"),"alloc"=>Id),"initWithLocaleIdentifier:"=>Id,ns("en_GB")=>Id);
+            msg!(picker,"setLocale:"=>(),locale=>Id);
+            release(locale);
+            msg!(picker,"setTimeZone:"=>(),msg!(class("NSTimeZone"),"timeZoneWithName:"=>Id,ns("Europe/London")=>Id)=>Id);
+            msg!(picker,"setAccessibilityLabel:"=>(),ns("Departure date and time, UK time")=>Id);
+            let t = now();
+            let maximum = t + planner::DEPARTURE_LIMIT;
+            for (key, value) in [
+                ("setMinimumDate:", t),
+                ("setMaximumDate:", maximum),
+                ("setDate:", a.draft_at.clamp(t, maximum)),
+            ] {
+                let date = msg!(class("NSDate"),"dateWithTimeIntervalSince1970:"=>Id,value as f64/1000.=>f64);
+                msg!(picker,key=>(),date=>Id);
+            }
+            let size = msg!(picker,"sizeThatFits:"=>Size,Size{w:a.w-32.,h:420.}=>Size);
+            a.add(picker, size.h.max(340.));
+            a.date = picker;
+            release(picker);
+            a.row("Confirm departure", json!(["departureDone"]));
+            a.row("Cancel", json!(["departureCancel"]));
+        }
+        _ => {}
+    }
+    msg!(a.view,"setContentSize:"=>(),Size{w:a.w,h:a.y+30.}=>Size);
+    msg!(a.view,"setContentOffset:"=>(),Size{w:0.,h:0.}=>Size);
+}
+unsafe fn location(s: &State) -> Option<Value> {
+    msg!(s.map,"setShowsUserLocation:"=>(),true=>bool);
+    last_location(s.map)
+}
+unsafe fn last_location(map: Id) -> Option<Value> {
+    let user = msg!(map,"userLocation"=>Id);
+    let loc = msg!(user,"location"=>Id);
+    if loc.is_null() {
+        return None;
+    }
+    let p = msg!(loc,"coordinate"=>Coord);
+    Some(json!({"title":"Current location","lat":p.lat,"lng":p.lng}))
+}
+fn choose(a: &mut App, p: Value) {
+    a.points[a.screen - 4] = compact(&p);
+    a.results = Value::Null;
+    a.screen = if a.screen == 6 { 7 } else { 1 };
+}
+unsafe fn fetch(p: &Value, at: i64) -> Option<Value> {
+    let c = pos(p);
+    let b = get(&format!(
+        "stops?lat={:.5}&lng={:.5}&at={}",
+        c.lat,
+        c.lng,
+        at / 60000 * 60000
+    ))?;
+    let v: Value = serde_json::from_slice(&b).ok()?;
+    v.get("error").is_none().then_some(v)
+}
+unsafe fn search(s: &mut State) {
+    if s.app.points[1].is_null() {
+        s.app.screen = 5;
+        return;
+    }
+    if name(&s.app.points[1]) == "Current location" {
+        if let Some(p) = location(s) {
+            s.app.points[1] = p
+        }
+    }
+    if s.app.points[0].is_null() || name(&s.app.points[0]) == "Current location" {
+        let Some(loc) = location(s) else {
+            s.app.note = "Choose a starting point or allow location access.".into();
+            return;
+        };
+        s.app.points[0] = loc;
+    }
+    let a = &mut s.app;
+    let from = a.points[0].clone();
+    let to = a.points[1].clone();
+    let t = now();
+    if a.at != 0 && !planner::valid_departure(a.at, t) {
+        a.note = "Choose a departure time within the next 28 days.".into();
+        a.results = Value::Null;
+        return;
+    }
+    let at = if a.at == 0 { t } else { a.at.max(t) };
+    let direct = a.prefs["direct"] == true;
+    let request = a.request;
+    let delay = a.next_walk.saturating_duration_since(Instant::now());
+    a.next_walk = Instant::now() + delay + Duration::from_secs(1);
+    a.note = "Checking timetables and walking routes…".into();
+    a.results = Value::Null;
+    let tx = s.tx.clone();
+    thread::spawn(move || {
+        let pool = objc_autoreleasePoolPush();
+        let hub = json!({"lat":57.4796,"lng":-4.2243});
+        let via = !direct
+            && [&from, &to].iter().all(|p| {
+                let c = pos(p);
+                let km = (c.lat - 57.4796).hypot((c.lng + 4.2243) * 0.54) * 111.;
+                km > 0.65 && km < 85.
+            });
+        let walk = planner::walk_request(&from, &to).map(|url| {
+            thread::spawn(move || {
+                thread::sleep(delay);
+                let pool = objc_autoreleasePoolPush();
+                let result =
+                    download(&url).and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+                objc_autoreleasePoolPop(pool);
+                result
+            })
+        });
+        let (start, end) = (fetch(&from, at), fetch(&to, at));
+        let bus_available = start.is_some() && end.is_some();
+        let changes = if via && bus_available {
+            fetch(&hub, at)
+        } else {
+            None
+        };
+        let walking = walk.and_then(|job| job.join().ok()).flatten();
+        let answer = planner::search(
+            &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"hub":changes,"walking":walking,"busAvailable":bus_available}),
+        );
+        let _ = tx.send(json!({"request":request,"plan":answer}));
+        objc_autoreleasePoolPop(pool);
+    });
+}
+pub(super) unsafe fn receive(s: &mut State, data: &Value) {
+    let a = &mut s.app;
+    if data["request"] != a.request {
+        return;
+    }
+    if let Some(items) = data.get("addresses") {
+        a.addresses = items.as_array().cloned().unwrap_or_default();
+        a.note = if items.is_null() {
+            "Address lookup unavailable. Try again."
+        } else if a.addresses.is_empty() {
+            "No address found. Try a street and town or postcode."
+        } else {
+            "Check the house number and town before choosing."
+        }
+        .into();
+    } else if let Some(p) = data.get("postcode") {
+        a.note.clear();
+        if p.is_null() {
+            a.note = "Postcode not found.".into()
+        } else {
+            a.addresses = vec![p.clone()]
+        }
+    } else {
+        a.results = data["plan"].clone();
+        a.note = if a.results.is_null() {
+            "Timetable unavailable. Try again."
+        } else if a.results["routes"] == json!([]) {
+            "No matching journeys. Try another stop or time."
+        } else if a.results["busAvailable"] == false {
+            "Bus timetables unavailable · Walking times are approximate."
+        } else if a.results["walkingAvailable"] == false {
+            "Walking route unavailable · Scheduled UK times."
+        } else {
+            "Scheduled UK times · Walking times are approximate."
+        }
+        .into();
+    }
+    render_inner(s, (4..=6).contains(&s.app.screen));
+}
+pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
+    let tag = msg!(b,"tag"=>usize);
+    state(|s| {
+        let a = &mut s.app;
+        a.capture();
+        a.note.clear();
+        a.request += 1;
+        a.filter.clear();
+        a.addresses.clear();
+        a.search_due = None;
+        if !a.search_task.is_null() {
+            msg!(a.search_task,"cancel"=>());
+            release(a.search_task);
+            a.search_task = null_mut();
+        }
+        if (4..=6).contains(&tag) {
+            a.screen = tag;
+            choose(a, s.origin.clone());
+            render(s);
+            return;
+        }
+        let action = if tag < 4 || tag == 8 {
+            json!(["screen", tag])
+        } else {
+            a.actions
+                .get(tag.saturating_sub(10))
+                .cloned()
+                .unwrap_or_default()
+        };
+        let text = if a.field.is_null() {
+            String::new()
+        } else {
+            string(msg!(a.field,"text"=>Id)).trim().to_string()
+        };
+        match action[0].as_str().unwrap_or("") {
+            "nearby" => {
+                if let Some(p) = s.markers.values().find(|p| p["id"] == action[1]).cloned() {
+                    a.screen = 0;
+                    s.selected = action[1].as_str().unwrap_or("").into();
+                    s.origin = Value::Null;
+                    s.focus = true;
+                    s.last_shape.clear();
+                    clear_route(s.map);
+                    msg!(s.map,"setCenterCoordinate:animated:"=>(),pos(&p)=>Coord,true=>bool);
+                    show(s, &p);
+                }
+            }
+            "screen" => a.screen = action[1].as_u64().unwrap_or_default() as usize,
+            "swap" => {
+                if a.points[0].is_null() {
+                    if let Some(p) = location(s) {
+                        s.app.points[0] = p
+                    }
+                }
+                let a = &mut s.app;
+                a.points.swap(0, 1);
+                a.results = Value::Null
+            }
+            "choose" => choose(a, action[1].clone()),
+            "current" => {
+                if let Some(p) = location(s) {
+                    choose(&mut s.app, p)
+                } else {
+                    s.app.note = "Waiting for location. Try again or select a stop.".into()
+                }
+            }
+            "centre" => {
+                let p = msg!(s.map,"centerCoordinate"=>Coord);
+                choose(a, json!({"title":"Map centre","lat":p.lat,"lng":p.lng}))
+            }
+            "to" => {
+                a.points[1] = action[1].clone();
+                a.points[0] = Value::Null;
+                a.results = Value::Null;
+                a.screen = 1
+            }
+            "fixMap" => {
+                let url = msg!(class("NSURL"),"URLWithString:"=>Id,ns("https://www.openstreetmap.org/")=>Id);
+                let application = msg!(class("UIApplication"),"sharedApplication"=>Id);
+                let options = msg!(class("NSDictionary"),"dictionary"=>Id);
+                msg!(application,"openURL:options:completionHandler:"=>(),url=>Id,options=>Id,null_mut()=>Id);
+            }
+            "map" => {
+                a.screen = 0;
+                s.locating = false;
+                msg!(s.map,"setCenterCoordinate:animated:"=>(),pos(&action[1])=>Coord,true=>bool);
+                s.selected.clear();
+                msg!(s.sheet.view,"setHidden:"=>(),true=>bool);
+                s.last_shape.clear();
+                clear_route(s.map);
+                msg!(s.board,"setHidden:"=>(),true=>bool);
+                msg!(s.panel,"setHidden:"=>(),true=>bool)
+            }
+            "savePlace" => {
+                if !text.is_empty() {
+                    let mut p = a.points[2].clone();
+                    p["title"] = json!(text);
+                    let list = a.prefs["places"].as_array_mut().unwrap();
+                    if !list.contains(&p) {
+                        list.push(p)
+                    }
+                    a.persist();
+                    a.screen = 2
+                }
+            }
+            "saveTrip" => {
+                if a.points[0].is_null() || a.points[1].is_null() {
+                    a.note = "Choose both places or find journeys first.".into()
+                } else {
+                    let trip = json!([a.points[0], a.points[1]]);
+                    let list = a.prefs["trips"].as_array_mut().unwrap();
+                    if !list.contains(&trip) {
+                        list.push(trip)
+                    }
+                    a.persist();
+                    a.note = "Journey saved.".into()
+                }
+            }
+            "trip" => {
+                a.points[0] = action[1][0].clone();
+                a.points[1] = action[1][1].clone();
+                a.at = 0;
+                a.screen = 1;
+                search(s)
+            }
+            "remove" => {
+                let key = action[1].as_str().unwrap();
+                let i = action[2].as_u64().unwrap() as usize;
+                if let Some(list) = a.prefs[key].as_array_mut() {
+                    if i < list.len() {
+                        list.remove(i);
+                    }
+                }
+                a.persist()
+            }
+            "set" => {
+                let key = action[1].as_str().unwrap();
+                a.prefs[key] = action[2].clone();
+                a.persist();
+                a.results = Value::Null;
+                if key == "stale" {
+                    for (&ptr, p) in &s.markers {
+                        if p["stale"] == true {
+                            let v = msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);
+                            msg!(v,"setHidden:"=>(),!a.stale()=>bool)
+                        }
+                    }
+                }
+            }
+            "departurePicker" => {
+                let t = now();
+                a.draft_at = if a.at != 0 && planner::valid_departure(a.at, t) {
+                    a.at
+                } else {
+                    ((t + 899999) / 900000) * 900000
+                };
+                a.screen = 9;
+            }
+            "departureNow" => {
+                a.at = 0;
+                a.results = Value::Null;
+                a.screen = 1;
+            }
+            "departureDone" => {
+                if planner::valid_departure(a.draft_at, now()) {
+                    a.at = a.draft_at;
+                    a.results = Value::Null;
+                    a.screen = 1;
+                } else {
+                    a.note = "Choose a valid future time.".into();
+                }
+            }
+            "departureCancel" => a.screen = 1,
+            "search" => search(s),
+            _ => {}
+        }
+        render(s);
+    });
+}
+
+// MKLocalSearch's completion block captures only plain values; MapKit copies it
+// for the lifetime of its asynchronous request.
+#[repr(C)]
+struct SearchBlock {
+    isa: Id,
+    flags: i32,
+    reserved: i32,
+    invoke: unsafe extern "C" fn(*const SearchBlock, Id, Id),
+    descriptor: *const BlockDescriptor,
+    request: u64,
+    lat: f64,
+    lng: f64,
+}
+#[repr(C)]
+struct BlockDescriptor {
+    reserved: usize,
+    size: usize,
+}
+static SEARCH_DESCRIPTOR: BlockDescriptor = BlockDescriptor {
+    reserved: 0,
+    size: std::mem::size_of::<SearchBlock>(),
+};
+extern "C" {
+    static _NSConcreteStackBlock: c_void;
+}
+unsafe extern "C" fn search_finished(block: *const SearchBlock, response: Id, error: Id) {
+    let block = &*block;
+    state(|s| {
+        if s.app.request != block.request || !(4..=6).contains(&s.app.screen) {
+            return;
+        }
+        let actual = string(msg!(s.app.field,"text"=>Id)).trim().to_owned();
+        if actual != s.app.filter {
+            return;
+        }
+        let mut items = Vec::new();
+        if error.is_null() && !response.is_null() {
+            let results = msg!(response,"mapItems"=>Id);
+            for i in 0..msg!(results,"count"=>usize) {
+                let item = msg!(results,"objectAtIndex:"=>Id,i=>usize);
+                let placemark = msg!(item,"placemark"=>Id);
+                if string(msg!(placemark,"ISOcountryCode"=>Id)) != "GB" {
+                    continue;
+                }
+                let pos = msg!(placemark,"coordinate"=>Coord);
+                let name = string(msg!(item,"name"=>Id));
+                let address = string(msg!(placemark,"title"=>Id));
+                let title = if address.starts_with(&name) || name.is_empty() {
+                    address
+                } else if address.is_empty() {
+                    name
+                } else {
+                    format!("{name}, {address}")
+                };
+                if !title.is_empty() {
+                    items.push(json!({"title":title,"lat":pos.lat,"lng":pos.lng}));
+                }
+            }
+            crate::address::nearby_first(&mut items, block.lat, block.lng);
+        }
+        let result = if error.is_null() {
+            json!(items)
+        } else {
+            Value::Null
+        };
+        receive(s, &json!({"request":block.request,"addresses":result}));
+    });
+}
+pub(super) unsafe fn poll_search(s: &mut State) {
+    let a = &mut s.app;
+    if !(4..=6).contains(&a.screen) || a.field.is_null() {
+        return;
+    }
+    let query = string(msg!(a.field,"text"=>Id)).trim().to_owned();
+    if query != a.filter {
+        a.filter = query;
+        a.request += 1;
+        a.addresses.clear();
+        if !a.search_task.is_null() {
+            msg!(a.search_task,"cancel"=>());
+            release(a.search_task);
+            a.search_task = null_mut();
+        }
+        a.note.clear();
+        a.search_due = Some(Instant::now() + Duration::from_millis(400));
+        render_inner(s, true);
+        return;
+    }
+    if !a.search_due.is_some_and(|due| due <= Instant::now()) {
+        return;
+    }
+    a.search_due = None;
+    let lookup = crate::address::lookup(&a.filter);
+    if lookup.is_null() {
+        return;
+    }
+    let request = a.request;
+    a.note = "Searching…".into();
+    if let Some(path) = lookup["path"].as_str() {
+        let path = path.to_owned();
+        let tx = s.tx.clone();
+        thread::spawn(move || {
+            let pool = objc_autoreleasePoolPush();
+            let p = get(&path)
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .filter(|v| v["lat"].is_number());
+            let _ = tx.send(json!({"request":request,"postcode":p}));
+            objc_autoreleasePoolPop(pool);
+        });
+    } else {
+        let center = msg!(s.map,"centerCoordinate"=>Coord);
+        let location = last_location(s.map);
+        let lat = location
+            .as_ref()
+            .and_then(|p| p["lat"].as_f64())
+            .unwrap_or(center.lat);
+        let lng = location
+            .as_ref()
+            .and_then(|p| p["lng"].as_f64())
+            .unwrap_or(center.lng);
+        let req = new("MKLocalSearchRequest");
+        msg!(req,"setNaturalLanguageQuery:"=>(),ns(&a.filter)=>Id);
+        msg!(req,"setRegion:"=>(),Region{center:Coord{lat,lng},span:Coord{lat:0.45,lng:0.7}}=>Region);
+        let search = msg!(msg!(class("MKLocalSearch"),"alloc"=>Id),"initWithRequest:"=>Id,req=>Id);
+        release(req);
+        a.search_task = search;
+        let block = SearchBlock {
+            isa: std::ptr::addr_of!(_NSConcreteStackBlock) as Id,
+            flags: 0,
+            reserved: 0,
+            invoke: search_finished,
+            descriptor: &SEARCH_DESCRIPTOR,
+            request,
+            lat,
+            lng,
+        };
+        msg!(search,"startWithCompletionHandler:"=>(),&block as *const SearchBlock=>*const SearchBlock);
+    }
+    render_inner(s, true);
+}

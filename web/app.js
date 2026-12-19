@@ -1,0 +1,450 @@
+const preferences={auto:true,stale:true,direct:false,style:'simple',accent:'ocean'};
+function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopSelection,cancelLocate,apply}){
+ const $=s=>document.querySelector(s),page=$('#page'),tabs=$('#tabs');
+ const winuiHost=new URLSearchParams(location.search).get('host')==='winui'&&!!window.chrome?.webview;
+ if(winuiHost)document.body.classList.add('winui-host');
+ const el=(tag,cls='',text='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;return n};
+ const btn=(label,fn,symbol,cls='')=>{
+  const b=el('button',cls,label);b.type='button';b.onclick=fn;
+  if(symbol)b.prepend(icon(symbol));return b;
+ };
+ const get=(k,def)=>{try{return JSON.parse(storage.getItem('busmap-'+k))??def}catch{return def}};
+ const put=(k,v)=>{try{storage.setItem('busmap-'+k,JSON.stringify(v))}catch{toast('Storage unavailable on this device')}};
+ let toastTimer;
+ function toast(text){const n=$('#toast');n.textContent=text;n.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.hidden=true,3400)}
+ Object.assign(preferences,get('settings',{}));
+ const places=get('places',[]),journeys=get('journeys',[]);
+ let planInfo=null,lastWalkRequest=0;
+ let presets=[],tab='Map',from=null,to=null,when='',run=0,shown=[],expanded=-1;
+ const id=p=>p.lat.toFixed(5)+','+p.lng.toFixed(5);
+ const clean=p=>({lat:p.lat,lng:p.lng,title:p.title});
+ const current=()=>new Promise((resolve,reject)=>{
+  if(!navigator.geolocation)return reject();
+  navigator.geolocation.getCurrentPosition(({coords:c})=>resolve({title:'Current location',lat:c.latitude,lng:c.longitude}),reject,{timeout:9000,maximumAge:30000});
+ });
+ function style(){
+  document.body.dataset.accent=preferences.accent;
+  map.setStyle(preferences.style);
+ }
+ style();
+ fetch('/places.json').then(r=>r.json()).then(v=>presets=v).catch(()=>{});
+ function centre(){return {...map.getCenter(),title:'Map centre'}}
+ function move(p){
+  show('Map');cancelLocate();map.setView([p.lat,p.lng],17);toast(p.title);
+ }
+ const compactLayout=matchMedia('(max-width: 600px)');
+ function syncLayout(){
+  const sidebar=!page.hidden;
+  const modal=compactLayout.matches&&sidebar;
+  document.body.classList.toggle('sidebar-open',sidebar);
+  $('#map').inert=modal||document.body.classList.contains('fullscreen');
+  $('#panel').hidden=modal;
+ }
+ compactLayout.addEventListener('change',syncLayout);
+ function show(name){
+  tab=name;run++;stopSelection();if(name!=='Map')cancelLocate();
+  document.body.classList.remove('picking');$('#pick').hidden=true;
+  page.hidden=name==='Map';syncLayout();
+  for(const b of tabs.children)b.setAttribute('aria-current',b.textContent===name?'page':'false');
+  if(winuiHost)window.chrome.webview.postMessage('busmap-tab:'+name);
+  if(name==='Plan')plan();else if(name==='Saved')saved();else if(name==='Settings')settings();
+ }
+ for(const [name,symbol] of [['Map','map'],['Plan','route'],['Saved','heart'],['Settings','settings']])
+  tabs.append(btn(name,()=>show(name),symbol));
+ tabs.firstChild.setAttribute('aria-current','page');
+ if(winuiHost){
+  window.busmapNavigate=name=>{if(['Map','Plan','Saved','Settings'].includes(name))show(name)};
+  window.chrome.webview.postMessage('busmap-tab:Map');
+ }
+ function header(title,back){
+  const top=el('header','pagehead');
+  if(back){const b=btn('',back,'back','round');b.ariaLabel='Go back';top.append(b)}
+  const heading=el('h1','',title);heading.id='pageTitle';heading.tabIndex=-1;
+  top.append(heading);page.replaceChildren(top);page.scrollTop=0;heading.focus({preventScroll:true});
+  return top;
+ }
+ $('#nearby').onclick=()=>{
+  show('Nearby');header('Nearby',()=>{show('Map');$('#nearby').focus()});
+  const field=el('input','placeSearch');field.type='search';field.placeholder='Search services and stops';field.ariaLabel=field.placeholder;
+  const list=el('div','nearbyList');page.append(field,list);
+  function update(){
+   list.replaceChildren();
+   const pins=nearby();
+   for(const bus of [false,true]){
+    const entries=pins.filter(p=>!!p.line===bus&&[p.line,p.title].join(' ').toLowerCase().includes(field.value.toLowerCase())).slice(0,40);
+    if(!entries.length)continue;
+    list.append(el('h2','',bus?'Buses':'Stops'));
+    const box=el('div','options');
+    for(const p of entries){
+     const label=el('span','', (bus?p.line+' · ':'')+p.title);
+     label.append(el('small','summary',(p.distance<1000?p.distance+' m':(p.distance/1000).toFixed(1)+' km')+' from map centre'+(p.stale?' · Last known position':'')));
+     const row=btn('',()=>{show('Map');openPin(p)},bus?'bus':'stop','option');
+     row.append(label);box.append(row);
+    }
+    list.append(box);
+   }
+   if(!list.children.length)list.append(el('p','hint','No matches. Check your map filters or try a different area.'));
+  }
+  field.oninput=update;update();
+ };
+ function section(text){page.append(el('h2','',text))}
+ function pick(done,back){
+  page.hidden=true;syncLayout();$('#pick').hidden=false;document.body.classList.add('picking');
+  const finish=()=>{page.hidden=false;syncLayout();$('#pick').hidden=true;document.body.classList.remove('picking')};
+  $('#cancelPick').onclick=()=>{finish();back()};
+  $('#confirmPick').onclick=()=>{finish();done(centre())};
+ }
+ function choose(title,done,back){
+  const serial=++run;
+  header(title,back);
+  const field=el('input','placeSearch');field.placeholder='Address, postcode, stop or saved place';field.type='search';field.ariaLabel=title;
+  const list=el('div','options'),hints=el('div','options');
+  const chooseLocation=btn('Use current location',async()=>{
+   chooseLocation.disabled=true;
+   try{const p=await current();if(serial===run)done(p)}catch{toast('Location unavailable. Choose a point on the map.')}
+   finally{chooseLocation.disabled=false}
+  },'location','option');
+  hints.append(chooseLocation,btn('Choose on map',()=>pick(done,back),'map','option'));
+  page.append(field,hints,list);
+  let revision=0,timer,session;
+  field.maxLength=160;field.enterKeyHint='search';
+  const results=()=>{
+   clearTimeout(timer);
+   const token=++revision,query=field.value.trim().toLowerCase();
+   list.replaceChildren();
+   const {lat,lng}=searchLocation(),lookup=process('lookup',{q:field.value});
+   const active=()=>run===serial&&token===revision&&field.isConnected;
+   if(lookup){
+    const output=el('div','options'),status=el('p','hint','Searching…');
+    status.setAttribute('role','status');output.append(status);list.append(output);
+    timer=setTimeout(async()=>{
+     if(!active())return;
+     try{
+      if(lookup.postcode){
+       const r=await fetch('/api/'+lookup.path,{signal:AbortSignal.timeout(8000)});
+       if(!r.ok)throw Error('Postcode unavailable');
+       const p=await r.json();if(!active())return;
+       output.replaceChildren(btn(p.title,()=>done(p),'pin','option'));return;
+      }
+      if(!window.google?.maps?.importLibrary)throw Error('Google Maps unavailable');
+      const {AutocompleteSuggestion,AutocompleteSessionToken}=await google.maps.importLibrary('places');
+      if(!active())return;
+      session ||= new AutocompleteSessionToken();
+      const origin={lat,lng};
+      const {suggestions}=await AutocompleteSuggestion.fetchAutocompleteSuggestions({
+       input:lookup.query,sessionToken:session,origin,locationBias:{center:origin,radius:30000},
+       includedRegionCodes:['gb'],language:'en-GB',region:'gb'
+      });
+      if(!active())return;
+      const predictions=suggestions.map(s=>s.placePrediction).filter(Boolean);
+      const ranked=process('rankPredictions',predictions.map((p,index)=>({index,distance:p.distanceMeters??null})));
+      status.textContent=ranked.length?'':'No matches. Try adding a town or postcode.';
+      for(const {index} of ranked){
+       const prediction=predictions[index];
+       const choice=btn(prediction.text.toString(),async()=>{
+        choice.disabled=true;
+        const place=prediction.toPlace();session=null;
+        try{
+         await place.fetchFields({fields:['location','formattedAddress']});
+         if(!active())return;
+         if(!place.location)throw Error('Missing coordinates');
+         done({title:prediction.text.toString(),lat:place.location.lat(),lng:place.location.lng()});
+        }catch{if(active())status.textContent='Could not retrieve this address. Try again.'}
+        finally{choice.disabled=false}
+       },'pin','option');
+       output.append(choice);
+      }
+      if(ranked.length)output.append(el('p','hint','Google Maps'));
+     }catch{if(active())status.textContent=lookup.postcode?'Postcode unavailable. Check it or choose on the map.':'Address search unavailable. Try a full postcode or choose on the map.'}
+    },450);
+   }else{session=null}
+   const searchRow=list.firstChild;
+   const seen=new Set();
+   for(const [section,items,symbol] of [['Saved places',places,'heart'],['Inverness & nearby',presets,'pin'],['Stops on your map',[...cache.stops.values()].reverse(),'stop']]){
+    const entries=process('placeMatches',{q:query,items}).filter(p=>!seen.has(id(p))).slice(0,query?18:8);
+    if(!entries.length)continue;
+    const heading=el('h2','',section);
+    const box=el('div','options');
+    for(const p of entries){seen.add(id(p));box.append(btn(p.title,()=>done(clean(p)),symbol,'option'))}
+    if(query&&section!=='Stops on your map'){list.insertBefore(heading,searchRow);list.insertBefore(box,searchRow)}else{list.append(heading,box)}
+   }
+   if(!list.children.length)list.append(el('p','hint','Try a full postcode or choose a point on the map.'));
+  };
+  field.oninput=results;field.onkeydown=e=>{if(e.key==='Enter')list.querySelector('button')?.click()};results();
+ }
+ function storePlace(p,back){
+  header('Save a place',back);
+  const name=el('input','placeSearch');name.placeholder='Name this place';name.maxLength=55;name.ariaLabel='Name this place';
+  name.value=['Map centre','Current location'].includes(p.title)?'':p.title;
+  const quick=el('div','chips');
+  for(const v of ['Home','Work','School'])quick.append(btn(v,()=>name.value=v));
+  const save=btn('Save place',()=>{
+   if(!name.value.trim()){name.focus();return}
+   const item={...clean(p),title:name.value.trim()};
+   const i=places.findIndex(v=>id(v)===id(p));
+   if(i>=0)places.splice(i,1);
+   places.unshift(item);put('places',places);show('Saved');
+  },'heart','primary');
+  page.append(name,quick,el('p','hint',p.title+' · '+id(p)),save);
+ }
+ function saved(){
+  header('Saved');
+  page.append(btn('Add a place',()=>choose('Add a place',p=>storePlace(p,saved),saved),'plus','primary'));
+  for(const [key,items,title] of [['places',places,'Places'],['journeys',journeys,'Journeys']]){
+   section(title);
+   const box=el('div','options');
+   if(!items.length)box.append(el('p','hint',key==='places'?'Save home, work or a favourite stop to find it quickly.':'Save a journey in Plan to check its next departures here.'));
+   items.forEach((p,i)=>{
+    const row=el('div','savedRow');
+    const open=btn(key==='places'?p.title:p.from.title+' → '+p.to.title,()=>{
+     if(key==='places')move(p);
+     else{from=p.from;to=p.to;when='';shown=[];show('Plan');search()}
+    },key==='places'?'pin':'route','option');
+    row.append(open);
+    if(key==='places'){
+     const go=btn('Plan',()=>{to=p;from=null;shown=[];show('Plan')},null,'minor');row.append(go);
+    }
+    const remove=btn('',()=>{items.splice(i,1);put(key,items);saved();toast('Removed from saved '+key)},'bin','round');remove.ariaLabel='Remove '+open.textContent;
+    row.append(remove);box.append(row);
+   });page.append(box);
+  }
+  page.append(el('p','hint','Stored only on this device.'));
+ }
+ function settings(){
+  header('Settings');
+  function options(title,key,values){
+   section(title);
+   const box=el('div','choices');
+   for(const [value,label] of values){
+    const b=btn(label,()=>{preferences[key]=value;put('settings',preferences);style();settings();page.querySelector('[data-value="'+value+'"]').focus()},null,'choice');
+    b.dataset.value=value;b.setAttribute('aria-pressed',preferences[key]===value);box.append(b);
+   }
+   page.append(box);
+  }
+  if($('#map').dataset.provider==='google')options('Map style','style',[['simple','Calm'],['detailed','Detailed'],['satellite','Satellite']]);
+  else page.append(el('p','hint','OpenStreetMap is in use. More styles are available when Google Maps loads.'));
+  options('Accent colour','accent',[['ocean','Ocean'],['plum','Plum'],['forest','Forest']]);
+  section('Preferences');
+  const box=el('div','options');
+  for(const [key,text] of [['auto','Find my location on launch'],['stale','Show last known buses'],['direct','Direct journeys only']]){
+   const line=el('label','toggle',text),input=el('input');input.type='checkbox';input.checked=preferences[key];input.setAttribute('role','switch');
+   input.onchange=()=>{preferences[key]=input.checked;put('settings',preferences);apply();if(key==='direct')shown=[]};
+   line.append(input);box.append(line);
+  }
+  page.append(box,el('p','hint','Grey markers show last known positions. Times use the UK local time zone.'));
+ }
+ const dateValue=ms=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(ms).replace(' ','T');
+ function departurePicker(value,done){
+  const initial=Date.now(),bounds=process('departureWindow',{now:initial});
+  const min=dateValue(bounds.min).slice(0,10),max=dateValue(bounds.max).slice(0,10);
+  const savedTime=value&&process('london',value);
+  const starting=savedTime&&process('departureWindow',{now:initial,at:savedTime}).valid?value:dateValue(Math.ceil(initial/900000)*900000);
+  let day=starting.slice(0,10),month=day.slice(0,7);
+  const formatDay=new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+  const formatMonth=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
+  const dateKey=d=>d.toISOString().slice(0,10);
+  const dateOnly=s=>new Date(s+'T00:00:00Z');
+  const dialog=el('dialog','departureDialog'),title=el('h2','','Departure time');
+  title.id='departure-title';dialog.setAttribute('aria-labelledby',title.id);
+  const head=el('div','departureHead'),close=btn('',()=>dialog.close(),'close','round');
+  close.ariaLabel='Cancel departure selection';head.append(title,close);dialog.append(head);
+  const quick=el('div','departureQuick');
+  const selectDay=key=>{day=key;month=day.slice(0,7);renderCalendar();validate()};
+  const today=btn('Today',()=>selectDay(min),null,'minor');
+  const tomorrowDate=dateOnly(min);tomorrowDate.setUTCDate(tomorrowDate.getUTCDate()+1);
+  const tomorrow=btn('Tomorrow',()=>selectDay(dateKey(tomorrowDate)),null,'minor');
+  quick.append(today,tomorrow);dialog.append(quick);
+  const monthRow=el('div','calendarHeader'),monthLabel=el('strong','','');
+  const moveMonth=delta=>{
+   const d=dateOnly(month+'-01');d.setUTCMonth(d.getUTCMonth()+delta);month=dateKey(d).slice(0,7);renderCalendar();
+  };
+  const prev=btn('',()=>moveMonth(-1),'back','round'),next=btn('',()=>moveMonth(1),'arrow','round');
+  prev.ariaLabel='Previous month';next.ariaLabel='Next month';monthLabel.setAttribute('aria-live','polite');
+  monthRow.append(prev,monthLabel,next);dialog.append(monthRow);
+  const grid=el('div','calendarGrid');grid.setAttribute('role','group');grid.setAttribute('aria-label','Departure date');
+  dialog.append(grid);
+  const timeRow=el('div','departureTime');
+  function timePart(label,initialValue,maximum){
+   const group=el('div','timePart'),input=el('input','timeValue');
+   input.type='text';input.inputMode='numeric';input.maxLength=2;input.value=initialValue;input.ariaLabel=label;
+   const change=delta=>{
+    const n=Number(input.value);
+    input.value=String(((Number.isFinite(n)?n:0)+delta+maximum+1)%(maximum+1)).padStart(2,'0');validate();
+   };
+   const minus=btn('−',()=>change(-1),null,'timeAdjust'),plus=btn('+',()=>change(1),null,'timeAdjust');
+   minus.ariaLabel='Decrease '+label.toLowerCase();plus.ariaLabel='Increase '+label.toLowerCase();
+   input.oninput=()=>{input.value=input.value.replace(/\D/g,'');validate()};
+   input.onblur=()=>{if(input.value)input.value=input.value.padStart(2,'0')};
+   input.onkeydown=e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();change(e.key==='ArrowUp'?1:-1)}};
+   const controls=el('div','timeControls');controls.append(minus,input,plus);
+   group.append(el('small','',label),controls);timeRow.append(group);return input;
+  }
+  const hour=timePart('Hour',starting.slice(11,13),23);
+  const minute=timePart('Minute',starting.slice(14,16),59);
+  dialog.append(el('p','departureLabel','Time · 24-hour UK time'),timeRow);
+  const status=el('p','departureStatus');status.setAttribute('role','status');
+  const confirm=btn('Set departure time',()=>{const selected=validate();if(selected){dialog.close();done(selected)}},'check','primary');
+  dialog.append(status,confirm);
+  function validate(){
+   const h=Number(hour.value),m=Number(minute.value);
+   const selected=day+'T'+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+   const at=hour.value&&minute.value&&h<=23&&m<=59?process('london',selected):null;
+   const valid=at!=null&&process('departureWindow',{now:Date.now(),at}).valid;
+   confirm.disabled=!valid;
+   status.textContent=valid?formatDay.format(dateOnly(day))+' · '+selected.slice(11):'Choose a valid time within the next 28 days.';
+   today.setAttribute('aria-pressed',String(day===min));tomorrow.setAttribute('aria-pressed',String(day===dateKey(tomorrowDate)));
+   return valid?selected:null;
+  }
+  function renderCalendar(){
+   const first=dateOnly(month+'-01'),offset=(first.getUTCDay()+6)%7;
+   monthLabel.textContent=formatMonth.format(first);
+   prev.disabled=month<=min.slice(0,7);next.disabled=month>=max.slice(0,7);
+   grid.replaceChildren();
+   for(const label of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])grid.append(el('span','weekday',label));
+   for(let i=0;i<offset;i++)grid.append(el('span',''));
+   const count=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();
+   for(let n=1;n<=count;n++){
+    const key=month+'-'+String(n).padStart(2,'0');
+    const cell=btn(String(n),()=>{selectDay(key);grid.querySelector('[data-day="'+key+'"]').focus({preventScroll:true})},null,'calendarDay');
+    cell.dataset.day=key;cell.ariaLabel=formatDay.format(dateOnly(key));cell.disabled=key<min||key>max;cell.setAttribute('aria-pressed',String(key===day));
+    if(key===min)cell.setAttribute('aria-current','date');
+    grid.append(cell);
+   }
+  }
+  renderCalendar();validate();
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  page.append(dialog);dialog.showModal();
+  grid.querySelector('[data-day="'+day+'"]')?.focus({preventScroll:true});
+ }
+ function plan(){
+  run++;
+  const top=header('Plan a journey');
+  const favourite=btn('',()=>{
+   if(!from||!to){toast('Choose a start and destination first.');return}
+   const i=journeys.findIndex(j=>id(j.from)===id(from)&&id(j.to)===id(to));
+   if(i<0)journeys.unshift({from:clean(from),to:clean(to)});else journeys.splice(i,1);
+   put('journeys',journeys);plan();toast(i<0?'Journey saved':'Journey removed');
+  },'heart','round favourite');
+  favourite.ariaLabel='Save journey';favourite.setAttribute('aria-pressed',!!(from&&to&&journeys.some(j=>id(j.from)===id(from)&&id(j.to)===id(to))));top.append(favourite);
+  const pair=el('div','pair');
+  for(const [key,p,label] of [['from',from,'From'],['to',to,'To']]){
+   const b=btn('',()=>choose(label==='From'?'Start from':'Travel to',v=>{if(key==='from')from=v;else to=v;shown=[];plan()},plan),null,'endpoint');
+   b.id=key;b.append(el('small','',label),el('span','',p?.title||(key==='from'?'Current location':'Where to?')));pair.append(b);
+  }
+  const swap=btn('',async()=>{
+   if(!to&&!from)return;
+   const ticket=++run;
+   if(!from){
+    try{const p=await current();if(ticket!==run)return;from=p}
+    catch{toast('Choose your start point before swapping.');return}
+   }
+   [from,to]=[to,from];shown=[];plan()
+  },'swap','round swap');swap.ariaLabel='Swap start and destination';pair.append(swap);
+  page.append(pair);
+  const timing=el('div','timing');
+  const now=btn('Now',()=>{when='';shown=[];plan()},'clock','minor');now.setAttribute('aria-pressed',!when);
+  const later=btn(when?process('departureLabel',process('london',when)):'Leave later',()=>departurePicker(when,selected=>{when=selected;shown=[];plan();$('#later').focus({preventScroll:true})}),'clock','later');
+  later.id='later';later.setAttribute('aria-pressed',String(!!when));later.setAttribute('aria-haspopup','dialog');
+  timing.append(now,later);page.append(timing);
+  const submit=btn('Find journeys',search,'search','primary');submit.id='find';page.append(submit,el('div','results'));
+  page.lastChild.id='results';page.lastChild.setAttribute('role','status');
+  if(shown.length)results();
+  if(!shown.length&&places.length){
+   section('Saved destinations');const quick=el('div','options');for(const p of places.slice(0,4))quick.append(btn(p.title,()=>{to=p;plan()},'heart','option'));page.append(quick);
+  }
+  if(!shown.length&&!places.length&&presets.length){
+   section('Popular in Inverness');const quick=el('div','options');
+   for(const p of presets.slice(0,5))quick.append(btn(p.title,()=>{to=p;plan()},'pin','option'));page.append(quick);
+  }
+ }
+ async function search(){
+  if(!to){$('#to').click();return}
+  const ticket=++run;
+  const submit=$('#find'),result=$('#results');
+  const at=when?process('london',when):Date.now();
+  if(!at||!process('departureWindow',{now:Date.now(),at}).valid){toast('Choose a valid UK time in the next 28 days.');return}
+  submit.disabled=true;result.textContent='Checking timetables…';
+  try{
+   if(!from||from.title==='Current location'){
+    const p=await current().catch(()=>{throw Error('Choose a starting point or allow location access.')});
+    if(ticket!==run)return;from=p;
+   }
+   if(to.title==='Current location'){
+    const p=await current().catch(()=>{throw Error('Choose a destination or allow location access.')});
+    if(ticket!==run)return;to=p;
+   }
+   if(id(from)===id(to))throw Error('Choose two different places.');
+   const hub={lat:57.4796,lng:-4.2243};
+   const nearby=p=>Math.hypot(p.lat-hub.lat,(p.lng-hub.lng)*.54)*111;
+   const query=async p=>{
+    const r=await fetch('/api/stops?lat='+p.lat.toFixed(5)+'&lng='+p.lng.toFixed(5)+'&at='+Math.floor(at/60000)*60000);
+    if(!r.ok)throw Error('Timetable unavailable. Try again shortly.');
+    return r.json();
+   };
+   const via=!preferences.direct&&[from,to].every(p=>nearby(p)>.65&&nearby(p)<85);
+   const route=process('walkRequest',{from,to});
+   const walking=async()=>{
+    if(!route)return null;
+    const wait=Math.max(0,1000-(Date.now()-lastWalkRequest));
+    if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
+    if(ticket!==run)return null;
+    lastWalkRequest=Date.now();
+    const r=await fetch(route,{signal:AbortSignal.timeout(8000),cache:'no-store'});
+    if(!r.ok)throw Error('Walking route unavailable');
+    return r.json();
+   };
+   const [a,b,c,w]=await Promise.allSettled([query(from),query(to),via?query(hub):null,walking()]);
+   const busAvailable=a.status==='fulfilled'&&b.status==='fulfilled';
+   const value=r=>r.status==='fulfilled'?r.value:null;
+   if(ticket!==run)return;
+   const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hub:busAvailable?value(c):null,at,walking:value(w),busAvailable});
+   planInfo=answer;shown=answer.routes;expanded=0;
+   if(!shown.length)throw Error(busAvailable?'No matching journeys found. Try a different departure time or nearby stop.':'Bus timetable and walking route unavailable. Try again shortly.');
+   plan();
+  }catch(e){if(ticket===run)result.textContent=e.message}
+  finally{submit.disabled=false}
+ }
+ function results(){
+  const out=$('#results');out.replaceChildren(el('h2','',when?'Scheduled · '+when.slice(0,10):'Upcoming journeys'));
+  shown.forEach((r,i)=>{
+   const card=el('article','itinerary'),b=btn('',()=>{expanded=expanded===i?-1:i;results();document.querySelectorAll('.tripSummary')[i].focus({preventScroll:true})},null,'tripSummary');
+   b.setAttribute('aria-expanded',i===expanded);
+   const walk=r.mode==='walk';
+   const title=el('span','');title.append(el('strong','',r.leave+' → '+r.finish),el('small','',r.duration+' min · '+(walk?(r.fastest?'Walk · Fastest':'Walk'):(r.change?'1 change':'Direct'))));
+   b.append(title);
+   if(walk){const badge=el('span','walkBadge');badge.append(icon('walk'));b.append(badge)}
+   for(const l of r.legs){const badge=el('span','badge',l.line);badge.style.background=colour(l.line);b.append(badge)}
+   b.append(icon('arrow'));card.append(b);
+   if(i===expanded){
+    const trip=el('div','steps');
+    const step=(sym,text,p)=>{
+     const n=p?btn(text,()=>move(p),sym,'step'):el('div','step',text);
+     if(!p)n.prepend(icon(sym));else n.append(icon('arrow'));trip.append(n);
+    };
+    if(walk)step('walk','Walk '+(r.distanceMetres<1000?Math.round(r.distanceMetres)+' m':(r.distanceMetres/1000).toFixed(1)+' km')+' · about '+r.duration+' min',to);
+    if(r.walkIn)step('walk','Walk about '+r.walkIn+' min');
+    r.legs.forEach((l,j)=>{
+     if(j)step('clock',r.change+' min to change buses');
+     step('bus',l.depart+' · '+l.from.title,l.from);
+     trip.append(el('small','toward',l.line+' towards '+l.destination));
+     step('stop',l.arrive+' · '+l.to.title,l.to);
+    });
+    if(r.walkOut)step('walk','Walk about '+r.walkOut+' min');
+    card.append(trip);
+   }
+   out.append(card);
+  });
+  if(planInfo&&!planInfo.busAvailable)out.append(el('p','hint','Bus timetables unavailable. Walking can still be planned.'));
+  if(planInfo&&!planInfo.walkingAvailable)out.append(el('p','hint','Walking route unavailable for this journey.'));
+  out.append(el('p','hint','Scheduled UK times. Walking times are approximate. Some bus trips may be missing.'));
+  if(shown.some(r=>r.mode==='walk')){
+   const credit=el('p','hint','Walking routes · OSRM · © OpenStreetMap contributors. ');
+   const fix=el('a','','Fix the map');fix.href='https://www.openstreetmap.org/';fix.target='_blank';fix.rel='noreferrer';credit.append(fix);out.append(credit);
+  }
+ }
+ const actions=el('div','stopActions');$('#detail').append(actions);
+ return p=>{
+  actions.hidden=!!p.line;actions.replaceChildren();if(p.line)return;
+  actions.append(btn('From here',()=>{from=clean(p);shown=[];show('Plan')},'route'),btn('To here',()=>{to=clean(p);shown=[];show('Plan')},'pin'),btn('Save',()=>{show('Saved');storePlace(p,saved)},'heart'));
+ };
+}

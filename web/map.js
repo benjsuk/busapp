@@ -1,0 +1,339 @@
+window.mountMap = async (load,bearing,process) => {
+ const $=s=>document.querySelector(s);
+ const {map,api:L}=await createWebMap();
+ mapGestures(map);
+ const group=L.layerGroup().addTo(map);
+ let storage;try{storage=window.localStorage}catch{}
+ const cache=new MapCache(storage),markers=new Map();
+ function direction(m,angle){
+  const node=m?.getElement();if(!node)return;
+  let pointer=node.querySelector('.pointer');
+  if(!Number.isFinite(angle)){pointer?.remove();return}
+  if(!pointer){pointer=document.createElement('i');pointer.className='pointer';node.append(pointer)}
+  const theta=angle*Math.PI/180;
+  const edge=Math.min((node.offsetWidth||parseFloat(node.style.width))/2/Math.abs(Math.sin(theta)),(node.offsetHeight||parseFloat(node.style.height))/2/Math.abs(Math.cos(theta)));
+  pointer.style.setProperty('--edge',edge+'px');
+  pointer.style.transform='rotate('+angle+'deg)';
+  pointer.style.color=node.style.backgroundColor;
+ }
+ async function refreshBoard(stop){
+  try{
+   const data=await load('stops',stop.lat,stop.lng);
+   const updated=data.pins.find(p=>p.id===stop.id);
+   if(selected!==stop.id||!updated)return;
+   Object.assign(stop,updated,{cached:false,fetched:Date.now()});render();
+  }catch{}
+ }
+ const kinds=['stops','buses'],models={},seq={stops:0,buses:0},pending={},inFlight={};
+ for(const [id,name] of [['buses','bus'],['stops','stop']])$('#'+id).prepend(icon(name));
+ $('#locate').replaceChildren(icon('location'));$('#close').replaceChildren(icon('close'));
+ const back=document.createElement('button');back.id='back';back.append(icon('back'));back.setAttribute('aria-label','Back to departures');$('#grip').after(back);
+ const sheet=setupSheet();
+ $('#nearby').prepend(icon('list'));
+ let lastLocation;
+ let request=0,selected,timeout,locationDot,origin,departure,focus=true;
+ models.stops={pins:[...cache.stops.values()],message:'Loading stops'};
+ const route=L.layerGroup().addTo(map),patterns=new Map();
+ let revision=0,routeId;
+ function age(p){
+  const stamp=Number(p.trip?.lastSeenAtTelemetrySource||p.trip?.updateTime);
+  if(!stamp)return '';
+  const minutes=Math.max(0,Math.floor((Date.now()-stamp)/60000));
+  return minutes?minutes+'m ago':'just now';
+ }
+ const element=(tag,cls,txt)=>{const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el};
+ const badge=line=>{const el=element('span','badge',line);el.style.background=colour(line);return el};
+ function match(d){
+  return models.buses?.pins.find(p=>d.tripId&&d.serviceId&&p.trip.tripId===d.tripId&&p.trip.serviceId===d.serviceId);
+ }
+ function selectDeparture(d,p){
+  departure=d;origin=p;focus=true;
+  $('#filters input').value='';$('#buses').setAttribute('aria-pressed',true);
+  const bus=match(d);selected=bus?.id;
+  render();
+  if(bus)map.panTo([bus.lat,bus.lng],{animate:false});
+ }
+ back.onclick=()=>{
+  const p=origin;selected=p.id;departure=null;origin=null;focus=true;
+  map.panTo([p.lat,p.lng],{animate:false});render();
+ };
+ // Keep the row being read anchored even when earlier departures expire.
+ function reconcile(parent,fresh){
+  const viewport=$('#rows'),y=viewport.getBoundingClientRect().top;
+  const old=new Map([...parent.children].map(n=>[n.dataset.key,n]));
+  const anchor=[...old.values()].find(n=>n.getBoundingClientRect().bottom>y);
+  const before=anchor?.getBoundingClientRect().top;
+  if(!parent.childElementCount)parent.textContent='';
+  for(const [i,row] of [...fresh.children].entries()){
+   const key=row.dataset.key||String(i);
+   row.dataset.key=key;
+   const current=old.get(key);
+   const keep=current?.outerHTML===row.outerHTML;
+   const node=keep?current:row;
+   if(keep)node.onclick=row.onclick;
+   const refocus=current===document.activeElement;
+   if(current&&!keep)current.replaceWith(row);
+   if(parent.children[i]!==node)parent.insertBefore(node,parent.children[i]||null);
+   if(refocus&&!keep)node.focus({preventScroll:true});
+   old.delete(key);
+  }
+  for(const n of old.values())n.remove();
+  if(!focus&&anchor&&viewport.scrollTop>0){
+   const moved=[...parent.children].find(n=>n.dataset.key===anchor.dataset.key);
+   if(moved)viewport.scrollTop+=moved.getBoundingClientRect().top-before;
+  }
+ }
+ let strokes=[],dots=[],geometry='',lastSplit=-1;
+ function resetPath(){
+  route.clearLayers();strokes=[];dots=[];geometry='';lastSplit=-1;
+ }
+ function trace(line,split,ink,dashed){
+  const shape=JSON.stringify(line);
+  if(!strokes.length){
+   strokes=['#98a6b5',ink].map(color=>L.polyline([],{color,weight:5,opacity:.92,interactive:false}).addTo(route));
+  }
+  if(shape===geometry&&lastSplit===split)return;
+  geometry=shape;lastSplit=split;
+  strokes[0].setLatLngs(split?line.slice(0,split+1):[]);
+  strokes[1].setStyle({color:ink,dashArray:dashed?'6 7':null}).setLatLngs(line.slice(split));
+ }
+ function board(p,board){
+  if(p.cached){
+   board.append(element('small','summary',p.departures?.length?'Saved times · checking for updates':'Checking departures…'));
+   if(!p.departures?.length)return;
+  }
+  const vehicles=(models.buses?.pins||[]).filter(b=>!b.stale).map(b=>b.trip);
+  const {departures}=process('board',{id:p.id,departures:p.departures,vehicles,now:Date.now()});
+  if(!departures.length){board.append(element('small','summary','No upcoming departures'));return}
+  for(const d of departures){
+   const live=match(d),row=element('button','departure','');
+   const body=element('span','destination',d.destination||'Bus service');
+   const status=element('small',live&&!live.stale?'tracked':'',live?(live.stale?'Last seen · ':'Bus · ')+(age(live)||'unknown'):'Scheduled');
+   if(d.status){status.textContent=d.status+' · scheduled '+d.time.split(' ')[0];status.className='overdue'}
+   status.prepend(icon(live?'bus':'route'));body.append(status);
+   row.append(badge(d.line||'–'),body,element('strong',d.status?'overdue':d.time.includes('scheduled')?'scheduled':'confirmed',d.status?(d.status==='At stop'?'Here':d.status==='Due'?'Due':'Late'):d.time.split(' ')[0]),icon('arrow'));
+   row.dataset.key=[d.serviceId,d.tripId,d.time].join('/');
+   row.onclick=()=>selectDeparture(d,p);
+   board.append(row);
+  }
+ }
+ async function draw(p,version){
+  const info=element('section','timeline','');
+  const planned=!!p.planned;
+  const key=p.trip?.kmlUrl?.match(/([a-f0-9-]{36})[.]kml/)?.[1];
+  let j;
+  if(key)try{j=await load('journey',p.trip,key)}catch{}
+  if(version!==revision)return;
+  if(!planned&&Number.isFinite(j?.bearing)){p.routeBearing=j.bearing;direction(markers.get(p.id),j.bearing)}
+  const atOrigin=r=>origin?L.latLng(origin.lat,origin.lng).distanceTo(r.point):Infinity;
+  if(planned){
+   if(j?.rows?.some(r=>atOrigin(r)<60)){
+    j.rows.forEach(r=>{r.time=departure.calls.find(c=>L.latLng(c.point).distanceTo(r.point)<12)?.time||''});
+    info.textContent='Typical route · No live position';
+   }else{
+    j={rows:departure.calls,line:[]};
+    info.textContent=j.rows.length>1?'Nearby scheduled stops only':'No route geometry available';
+   }
+  }else info.textContent='';
+  const timeline=$('#rows .timeline');
+  if(!timeline)return;
+  if(!j?.rows?.length){
+   if(!timeline.childElementCount)timeline.textContent='Full route unavailable';
+   return;
+  }
+  if(info.textContent)info.replaceChildren(element('small','summary',info.textContent));
+  const line=j.line.length?j.line:j.rows.map(r=>r.point);
+  let split=0,best=Infinity,target=j.next??0,nearest=70;
+  const ink=colour(p.line);
+  if(!planned){
+   const pos=L.latLng(p.lat,p.lng);
+   line.forEach((point,i)=>{const d=pos.distanceTo(point);if(d<best){best=d;split=i}});
+  }
+  j.rows.forEach((r,i)=>{const d=atOrigin(r);if(d<nearest){nearest=d;target=i}});
+  trace(line,split,ink,!j.line.length);
+  while(dots.length>j.rows.length)route.removeLayer(dots.pop());
+  let focusRow;
+  j.rows.forEach((r,i)=>{
+   const past=!planned&&i<j.next,here=i===target;
+   const dot=dots[i]??=L.circleMarker(r.point,{fillColor:'#fff',fillOpacity:1,weight:2}).addTo(route);
+   if(!dot.getLatLng().equals(r.point))dot.setLatLng(r.point);
+   dot.setRadius(here?7:4).setStyle({color:past?'#798795':ink});
+   const tip=element('span','',r.name+' · '+r.time);
+   if(dot.getTooltip())dot.setTooltipContent(tip);else dot.bindTooltip(tip);
+   const item=element('button','call '+(past?'past ':'')+(here?'next':''),'');
+   item.dataset.key=String(i);
+   item.style.setProperty('--ink',ink);
+   const tag=here&&nearest<70?'Selected stop':i===j.next?'Next stop':i===j.due?'Due here now':past?'Passed':'';
+   const text=element('span','',r.name);
+   if(tag)text.prepend(element('small','',tag));
+   let time=r.time.replace(' interpolated','').replace(' scheduled','').replace(' · delay unknown','');
+   if(here&&nearest<70&&departure&&(!time||time.startsWith('~')))time=departure.time.split(' ')[0]+(time.includes(' · ')?time.slice(time.indexOf(' · ')):'');
+   const parts=time.split(' · ');
+   const clock=element('span','when',parts[1]?.replace('est. ','~')||parts[0]);
+   if(parts[1])clock.setAttribute('aria-label','Estimated '+parts[1].slice(5));
+   if(parts[2])clock.append(element('small','',parts[2]));
+   item.append(text,clock);item.title=r.time;
+   item.onclick=()=>{sheet.collapse();map.panTo(r.point)};info.append(item);
+   if(here)focusRow=item;
+  });
+  const rows=$('#rows');
+  timeline.classList.remove('loading');
+  reconcile(timeline,info);
+  focusRow=timeline.querySelector('.next');
+  if(focus&&focusRow){
+   rows.scrollTop+=focusRow.getBoundingClientRect().top-rows.getBoundingClientRect().top-46;
+   focus=false;
+  }
+ }
+ function render(){
+  revision++;const visible=new Set();
+  const search=$('#filters input').value.trim().toLowerCase();
+  const status=kinds.map(k=>models[k]?.message||'Loading '+k).join('  ·  ');
+  if($('#status').textContent!==status)$('#status').textContent=status;
+  if(departure)selected=match(departure)?.id;
+  let active;
+  for(const k of kinds){
+   if($('#'+k).getAttribute('aria-pressed')==='false')continue;
+   for(const p of models[k]?.pins||[]){
+    if(k==='buses'&&p.stale&&!preferences.stale&&p.id!==selected)continue;
+    if(![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search))continue;
+    const bus=k==='buses',chosen=p.id===selected;
+    if(chosen)active=p;
+    visible.add(p.id);
+    let m=markers.get(p.id);
+    if(!m){
+     const el=document.createElement('span');
+     if(bus){el.textContent=p.line||'Bus';el.prepend(icon('bus'))}
+     const marker=L.divIcon({html:el,className:bus?'bus':'stop',iconSize:bus?[Math.max(48,27+p.line.length*9),31]:[19,19]});
+     m=L.marker([p.lat,p.lng],{icon:marker,title:p.line+' '+p.title}).addTo(group);
+     const id=p.id;
+     m.on('click',()=>{
+      selected=id;origin=null;departure=null;focus=true;render();
+      const stop=cache.stops.get(id);
+      if(stop?.cached)refreshBoard(stop);
+     });
+     markers.set(id,m);
+    }
+    const pos=m.getLatLng();
+    if(pos.lat!==p.lat||pos.lng!==p.lng)m.setLatLng([p.lat,p.lng]);
+    m.setZIndexOffset(chosen?5000:bus?500:0);
+    const node=m.getElement();
+    node.classList.toggle('chosen',chosen);
+    node.tabIndex=-1;
+    node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(p.stale?', last known position':''));
+    if(!node.hasAttribute('aria-pressed')||node.ariaPressed!==String(chosen))node.setAttribute('aria-pressed',String(chosen));
+    if(bus){
+     node.style.background=colour(p.line);
+     node.classList.toggle('stale',!!p.stale);
+     node.title=p.line+' '+p.title+(p.stale?' · Last known position':'');
+     direction(m,p.routeBearing??p.bearing);
+    }
+   }
+  }
+  for(const [id,m] of markers)if(!visible.has(id)){group.removeLayer(m);markers.delete(id)}
+  if(departure&&!active)active={planned:true,trip:patterns.get(departure.serviceId),line:departure.line,title:departure.destination};
+  const detail=$('#detail'),rows=$('#rows');
+  if(!active&&!detail.hidden)sheet.close();
+  detail.hidden=!active;back.hidden=!origin;
+  $('#panel').classList.toggle('open',!!active);
+  const nextRoute=departure?'departure-'+departure.serviceId+'-'+departure.tripId:active?.id;
+  const changed=routeId!==nextRoute;
+  if(changed){
+   resetPath();routeId=nextRoute;focus=true;
+   rows.replaceChildren();rows.scrollTop=0;
+  }
+  if(!active)return;
+  if(changed){appActions(active);sheet.open()}
+  rows.ariaLabel=active.line?'Journey stops':'Departures';
+  const h=$('#detail h2'),heading=element('div','','');
+  if(active.line){
+   heading.append(badge(active.line),element('span','heading',active.title));
+   const summary=element('small','summary',active.planned?departure.time:active.stale?'Last known position · '+(age(active)||'offline'):[active.rows[0].replace('At least · ','At least '),age(active)].filter(Boolean).join(' · '));
+   summary.prepend(icon('clock'));heading.lastElementChild.append(summary);
+   if(changed)rows.append(element('section','timeline loading','Loading journey…'));
+   draw(active,revision);
+  }else{
+   heading.append(icon('stop'),element('span','heading',active.title));
+   const list=document.createElement('div');
+   board(active,list);
+   reconcile(rows,list);focus=false;
+  }
+  if(h.innerHTML!==heading.innerHTML)h.replaceChildren(...heading.childNodes);
+ }
+ async function update(k){
+  if(document.hidden)return;
+  if(inFlight[k]){pending[k]=true;return}
+  inFlight[k]=true;pending[k]=false;
+  const {lat,lng}=map.getCenter(),n=++seq[k];
+  try{
+   let result;
+   try{result=await load(k,lat,lng)}catch{result={pins:[],message:k+' unavailable'}}
+   if(seq[k]!==n)return;
+   const pins=cache.merge(k,result.pins,Date.now(),[selected,origin?.id],bearing);
+   models[k]={message:result.message,pins};
+   if(k==='buses')for(const p of result.pins)if(p.trip?.kmlUrl)patterns.set(p.trip.serviceId,{kmlUrl:p.trip.kmlUrl});
+   render();
+  }finally{
+   inFlight[k]=false;
+   if(pending[k]&&!document.hidden)update(k);
+  }
+ }
+ const appActions=setupApp({map,cache,process,storage,searchLocation:()=>lastLocation||map.getCenter(),nearby:()=>{
+  const c=map.getCenter(),pos=L.latLng(c.lat,c.lng);
+  return [...markers.keys()].map(id=>cache.stops.get(id)||cache.buses.get(id)).filter(Boolean)
+   .map(p=>({...p,distance:Math.round(pos.distanceTo([p.lat,p.lng]))})).sort((a,b)=>a.distance-b.distance);
+ },openPin:p=>{
+   const node=markers.get(p.id)?.getElement();
+   if(node){map.panTo([p.lat,p.lng]);node.click()}
+ },stopSelection:()=>$('#close').click(),cancelLocate,apply:()=>render()});
+ render();
+ setInterval(()=>{
+  const now=Date.now();let changed=false;
+  for(const p of cache.buses.values()){
+   const stamp=Number(p.trip.lastSeenAtTelemetrySource||p.trip.updateTime)||p.fetched;
+   if(!p.stale&&(now-stamp>90000||now-p.fetched>45000)){p.stale=true;changed=true}
+  }
+  if(changed)render();
+ },10000);
+ map.on('movestart',()=>{for(const k of kinds)seq[k]++});
+ map.on('moveend',()=>{clearTimeout(timeout);timeout=setTimeout(()=>kinds.forEach(update),350)});
+ map.on('click',()=>$('#close').click());
+ $('#close').onclick=()=>{selected=null;origin=null;departure=null;render()};
+ $('#filters input').oninput=render;
+ for(const k of kinds){
+  $('#'+k).onclick=e=>{const b=e.currentTarget;b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')==='false');render()};
+  update(k);setInterval(()=>update(k),k==='buses'?15000:30000);
+ }
+ const refreshVisible=()=>{if(!document.hidden)kinds.forEach(update)};
+ document.addEventListener('visibilitychange',refreshVisible);
+ window.addEventListener('focus',refreshVisible);
+ window.addEventListener('online',refreshVisible);
+ // A delayed permission prompt must never override a user-initiated pan or selection.
+ request=0;
+ function locate(automatic){
+  const id=++request;
+  const button=$('#locate');
+  function done(){if(request===id)button.removeAttribute('aria-busy')}
+  function unavailable(){
+   done();
+   if(!automatic&&id===request)$('#status').textContent='Location unavailable · Drag the map to your area';
+  }
+  if(!navigator.geolocation)return unavailable();
+  button.setAttribute('aria-busy','true');
+  navigator.geolocation.getCurrentPosition(({coords})=>{
+   if(id!==request)return;
+   done();
+   const {latitude:lat,longitude:lng}=coords;
+   if(lat<49||lat>61||lng< -9||lng>2)return unavailable();
+   lastLocation={lat,lng};
+   locationDot?.remove();
+   locationDot=L.circleMarker([lat,lng],{radius:7,color:'white',fillColor:'#2785ff',fillOpacity:1,interactive:false}).addTo(map);
+   if(!automatic||!selected&&!departure)map.setView([lat,lng],document.getElementById('map').dataset.provider==='google'?17:16,{animate:!automatic});
+  },unavailable,{maximumAge:60000,timeout:10000,enableHighAccuracy:false});
+ }
+ function cancelLocate(){request++;$('#locate').removeAttribute('aria-busy')}
+ map.on('dragstart zoomstart',cancelLocate);
+ map.getContainer().addEventListener('pointerdown',cancelLocate,{passive:true});
+ $('#locate').onclick=()=>locate(false);
+ if(preferences.auto)locate(true);
+};

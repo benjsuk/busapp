@@ -1,0 +1,169 @@
+import worker from './worker.mjs';
+import assert from 'node:assert/strict';
+const fetchLocal=p=>worker.fetch(new Request('https://busapp.benjs.uk'+p));
+const {instance:{exports:w}}=await WebAssembly.instantiateStreaming(fetchLocal('/bus.wasm'));
+function parse(kind,data){
+ const bytes=new TextEncoder().encode(JSON.stringify({kind,data}));
+ const p=w.input(bytes.length);
+ new Uint8Array(w.memory.buffer,p,bytes.length).set(bytes);
+ const n=w.process();
+ return JSON.parse(new TextDecoder().decode(new Uint8Array(w.memory.buffer,w.output(),n)));
+}
+assert.equal(parse('buses',{services:[{latitude:53,longitude:-2,serviceNumber:'42',delaySeconds:180}]}).pins[0].rows[0],'Reported · 3 min late');
+const event={Stop:{Name:'Exchange',Geocode:{Latitude:53,Longitude:-2}},DepartureTime:'2026-12-01T13:35:00Z',Trip:{Service:{ServiceNumber:'12'},DestinationBoard:'Stadium'}};
+assert.match(parse('stops',{Events:{Event:[event]}}).pins[0].rows[0],/13:35 scheduled/);
+assert.equal((await fetchLocal('/api/buses?lat=0&lng=0')).status,400);
+console.log('Worker and WASM checks passed');
+const trip={latitude:'57.48',longitude:'-4.22',nextStopName:'Inverness: Falcon Sq',aimedOriginStopDepartureTime:'1797696000000',aimedNextStopArrivalTime:'1797696300000',aimedNextStopDepartureTime:'1797696300000',lastSeenAtTelemetrySource:'1797696420000',aimedFinalStopArrivalTime:'1797696900000'};
+const xml='<Placemark><LineString><coordinates>-4.23,57.48 -4.22,57.48</coordinates></LineString></Placemark>'+['Station','Falcon Sq','Airport','Nairn'].map((n,i)=>'<Placemark><name>'+n+'</name><Point><coordinates>'+(-4.23+i/100)+',57.48</coordinates></Point></Placemark>').join('');
+const route=parse('journey',{trip,xml});
+assert.equal(route.next,1);
+assert.equal(route.line.length,2);
+assert.match(route.rows[2].time,/interpolated.*2 min late/);
+assert.match(route.rows[3].time,/scheduled.*2 min late/);
+const realStop={StopLabel:'6700600044A',Name:'Falcon Sq',Geocode:{Latitude:57.479,Longitude:-4.222}};
+const data={Stops:{Stop:[realStop]},Events:{Event:[{StopLabel:realStop.StopLabel,Trip:event.Trip,ScheduledDepartureTime:{value:'2026-12-19T16:11:00.000Z'}}]}};
+assert.match(parse('stops',data).pins[0].rows[0],/16:11 scheduled/);
+console.log('Route and stop joins passed');
+const {readFileSync}=await import('node:fs');
+const {runInNewContext}=await import('node:vm');
+const Cache=runInNewContext(readFileSync('web/cache.js','utf8')+';MapCache');
+const storage={getItem(){return this.data},setItem(_,v){this.data=v}};
+const cache=new Cache(storage,2);
+const stop=id=>({id,title:id,lat:57.48,lng:-4.22,rows:['16:00'],departures:[{}]});
+cache.merge('stops',[stop('a'),stop('b')],1);
+cache.merge('stops',[stop('c')],2,['a']);
+assert.deepEqual([...cache.stops.keys()],['a','c']);
+const restored=new Cache(storage);
+assert.equal(restored.stops.get('a').departures.length,0);
+assert.equal(restored.stops.get('a').cached,true);
+const vehicle={id:'bus-1',trip:{tripId:'a',latitude:'57.48',longitude:'-4.22',heading:'125'}};
+cache.merge('buses',[vehicle],100);
+cache.merge('buses',[],200);
+assert.equal(cache.buses.get(vehicle.id).stale,true);
+cache.merge('buses',[{...vehicle,trip:{...vehicle.trip,longitude:'-4.219'}}],300,[],(from,to)=>parse('bearing',{from,to}).bearing);
+assert.equal(cache.buses.get(vehicle.id).stale,false);
+assert.equal(cache.buses.get(vehicle.id).bearing,90);
+assert.equal(cache.buses.size,1);
+console.log('Cache retention, stale recovery, local storage and heading passed');
+const sdkRequest=new Request('https://busapp.benjs.uk/api/maps-sdk');
+assert.equal((await worker.fetch(sdkRequest,{})).status,503);
+const sdk=await worker.fetch(sdkRequest,{GAPI:'browser-test',SC_KEY:'server-test'});
+assert.equal(sdk.status,302);
+assert.equal(sdk.headers.get('cache-control'),'no-store');
+const url=new URL(sdk.headers.get('location'));
+assert.equal(url.origin,'https://maps.googleapis.com');
+assert.equal(url.searchParams.get('key'),'browser-test');
+assert.equal(url.searchParams.get('callback'),'busmapReady');
+assert(!url.href.includes('server-test'));
+console.log('Google Maps SDK configuration passed');
+
+// Check the native adapter contract without requesting billable map loads.
+const hooks={},nodes=new Set(),lines=[];
+const native={
+ addListener(name,fn){hooks[name]=fn},
+ getCenter:()=>({toJSON:()=>({lat:57.48,lng:-4.22})}),
+ panTo(p){this.last=p},setCenter(p){this.last=p}
+};
+class Overlay {
+ static preventMapHitsAndGesturesFrom(){}
+ setMap(map){this.map=map;if(map){this.onAdd();this.draw()}else this.onRemove()}
+ getMap(){return this.map}
+ getPanes(){return {overlayMouseTarget:{append:n=>nodes.add(n)}}}
+ getProjection(){return {fromLatLngToDivPixel:()=>({x:12,y:34})}}
+}
+class Line {
+ constructor(){lines.push(this)}
+ setMap(map){this.map=map}
+ setPath(path){this.path=path}
+ setOptions(o){this.options=o}
+}
+const adapter=runInNewContext(readFileSync('web/google.js','utf8')+';googleLayers',{
+ google:{maps:{OverlayView:Overlay,Polyline:Line,LatLng:class{}}},
+ L:{latLng:([lat,lng])=>({lat,lng})},
+ document:{createElement:()=>({style:{},setAttribute(){},append(){},remove(){nodes.delete(this)}})}
+})(native,{});
+const layer=adapter.api.layerGroup().addTo(adapter.map);
+const pin=adapter.api.marker([57,-4],{icon:{iconSize:[42,31],className:'bus'}}).addTo(layer);
+assert.equal(nodes.size,1);
+assert.match(pin.getElement().style.transform,/12px,34px/);
+pin.setLatLng([58,-4]);assert.equal(pin.getLatLng().lat,58);
+const line=adapter.api.polyline([],{color:'red',weight:4}).addTo(layer);
+line.setStyle({color:'blue'}).setLatLngs([[57,-4],[58,-4]]);
+assert.equal(lines[0].path[1].lat,58);
+let changes=0;
+adapter.map.on('moveend',()=>changes++);
+hooks.center_changed();hooks.center_changed();hooks.idle();
+assert.equal(changes,1);
+layer.clearLayers();assert.equal(nodes.size,0);assert.equal(lines[0].map,null);
+console.log('Map marker, route and pan adapter checks passed');
+const at=parse('london','2026-12-21T09:00');
+assert.equal(at,Date.parse('2026-12-21T09:00:00Z'));
+assert.equal(parse('london','2026-07-21T09:00'),Date.parse('2026-07-21T08:00:00Z'));
+function board(label,minute,activity){
+ const t={value:'2026-12-21T09:'+minute+':00Z',StopActivity:activity};
+ return {Stops:{Stop:[{...realStop,StopLabel:label,WalkLeg:{LegPath:{TotalDistance:75}}}]},Events:{Event:[{StopLabel:label,Trip:{TripId:'2183',DestinationBoard:'City',Service:{ServiceId:'XAPO003.O',ServiceNumber:'3'}},ScheduledArrivalTime:t,ScheduledDepartureTime:t}]}};
+}
+const query={from:board('origin','05','pickUpOnly'),to:board('end','25','setDownOnly'),at};
+const plans=parse('plan',query).routes;
+assert.equal(plans[0].leave,'09:04');
+assert.equal(plans[0].finish,'09:26');
+assert.equal(plans[0].legs[0].line,'3');
+query.to=board('end','25','pickUpOnly');
+assert.equal(parse('plan',query).routes.length,0);
+assert.equal((await fetchLocal('/api/stops?lat=57&lng=-4&at=invalid')).status,400);
+assert.equal((await fetchLocal('/api/postcode?q=invalid')).status,400);
+console.log('Future journeys, UK time, boarding and request validation passed');
+const past=parse('stops',board('origin','05','pickUpOnly')).pins[0];
+const oneMinuteLate={id:past.id,departures:past.departures,now:at+360000,vehicles:[{
+ tripId:'2183',serviceId:'XAPO003.O',nextStopReference:'origin',lastSeenAtTelemetrySource:String(at+355000)
+}]};
+assert.equal(parse('board',oneMinuteLate).departures[0].status,'1 min overdue');
+Object.assign(oneMinuteLate.vehicles[0],{nextStopReference:'end',previousStopOnRoute:'origin'});
+assert.equal(parse('board',oneMinuteLate).departures.length,0);
+console.log('WASM stop board retention and departure passed');
+
+// Exercise both map-only drag zoom and pinches starting on a control.
+const listeners={},zoomLevels=[];
+const gestures=runInNewContext(readFileSync('web/gestures.js','utf8')+';mapGestures',{
+ performance,Event,document:{body:{classList:{contains:()=>false}},dispatchEvent(){},addEventListener(type,fn){listeners[type]=fn}}
+});
+const surface={closest:()=>null,contains:t=>t===surface,getBoundingClientRect:()=>({left:0,top:0})};
+gestures({getContainer:()=>surface,getZoom:()=>16,zoomAround:(_,z)=>zoomLevels.push(z)});
+const finger=(identifier,clientY,target=surface)=>({identifier,clientY,clientX:80,target});
+function touch(type,touches,changedTouches=touches){
+ let blocked=false;
+ listeners['touch'+type]({type:'touch'+type,touches,changedTouches,cancelable:true,preventDefault(){blocked=true},stopPropagation(){}});
+ return blocked;
+}
+const control={closest:()=>true},a=finger(1,100,control),b=finger(2,200);
+touch('start',[a]);touch('start',[a,b],[b]);
+assert(touch('move',[a,finger(2,300)]));touch('end',[],[a,b]);
+assert.equal(zoomLevels.pop(),17);
+touch('start',[b]);touch('end',[],[b]);touch('start',[b]);touch('move',[finger(2,95)]);touch('end',[],[b]);
+assert.equal(zoomLevels.pop(),15);
+const other=finger(3,300,control);
+touch('start',[a]);touch('start',[a,other],[other]);
+assert.equal(touch('move',[a,other]),false);
+console.log('Map pinch, drag zoom and document zoom checks passed');
+assert.equal(parse('lookup',{q:'iv1 1pg'}).path,'postcode?q=IV11PG');
+assert.equal(parse('lookup',{q:'A9 road'}).query,'A9 road');
+assert.equal(parse('lookup',{q:'King & Queen'}).query,'King & Queen');
+assert.deepEqual(parse('rankPredictions',[{index:0,distance:450000},{index:1,distance:2200}]).map(p=>p.index),[1,0]);
+const localPlaces=JSON.parse(await (await fetchLocal('/places.json')).text());
+assert.match(parse('placeMatches',{q:'Cowan House Inverness',items:localPlaces})[0].title,/Cowan House/);
+const walkResponse=(seconds)=>({code:'Ok',routes:[{duration:seconds,distance:seconds*1.25}],waypoints:[{distance:0},{distance:0}]});
+const walkingQuery={...query,to:board('end','25','setDownOnly'),walking:walkResponse(600)};
+assert.equal(parse('plan',walkingQuery).routes[0].mode,'walk');
+assert.equal(parse('plan',walkingQuery).routes[0].fastest,true);
+assert.equal(parse('plan',walkingQuery).routes[0].finish,'09:10');
+assert.equal(parse('plan',{...walkingQuery,walking:walkResponse(2700)}).routes[0].legs[0].line,'3');
+assert.equal(parse('plan',{at,walking:walkResponse(600),busAvailable:false}).routes[0].mode,'walk');
+assert.equal(parse('plan',{at,walking:{code:'NoRoute'}}).routes.length,0);
+assert.match(parse('walkRequest',{from:{lat:57.48084,lng:-4.22526},to:{lat:57.47975,lng:-4.22353}}),/routed-foot/);
+const windowStart=Date.parse('2026-12-21T09:00:00Z');
+assert.equal(parse('departureWindow',{now:windowStart,at:windowStart}).valid,true);
+assert.equal(parse('departureWindow',{now:windowStart,at:windowStart+28*86400000}).valid,true);
+assert.equal(parse('departureWindow',{now:windowStart,at:windowStart+28*86400000+1}).valid,false);
+assert.equal(parse('departureWindow',{now:windowStart,at:windowStart-60001}).valid,false);
+assert.equal(parse('london','2026-03-29T01:30'),null);

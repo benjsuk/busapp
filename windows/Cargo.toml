@@ -1,0 +1,23 @@
+[package]
+name = "busmap-windows"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+build = "build.rs"
+
+[[bin]]
+name = "Busmap"
+path = "src/main.rs"
+
+[dependencies]
+windows-reactor = "=0.101.0"
+windows-webview = { version = "=0.101.0", default-features = false, features = ["reactor"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+windows-reactor-setup = "=0.101.0"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = "debuginfo"
