@@ -108,11 +108,16 @@ async function emberRealtime(){
  return {vehicles,updates};
 }
 const distanceMeters=(lat,lng,a,b)=>111195*Math.hypot(lat-a,(lng-b)*Math.cos(lat*Math.PI/180));
+const emberDates=new Map();
+const londonOffset=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',timeZoneName:'shortOffset'});
 function emberTime(day,seconds){
- const midnight=Date.UTC(+day.slice(0,4),+day.slice(4,6)-1,+day.slice(6,8));
- const tz=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',timeZoneName:'shortOffset'}).formatToParts(midnight+12*3600000).find(p=>p.type==='timeZoneName')?.value;
- const offset=Number(tz?.replace('GMT','')||0);
- return midnight+seconds*1000-offset*3600000;
+ if(!emberDates.has(day)){
+  const midnight=Date.UTC(+day.slice(0,4),+day.slice(4,6)-1,+day.slice(6,8));
+  const tz=londonOffset.formatToParts(midnight+12*3600000).find(p=>p.type==='timeZoneName')?.value;
+  if(emberDates.size>64)emberDates.clear();
+  emberDates.set(day,midnight-Number(tz?.replace('GMT','')||0)*3600000);
+ }
+ return emberDates.get(day)+seconds*1000;
 }
 const iso=time=>({value:new Date(time).toISOString()});
 const emberKey=(id,day)=>'ember-'+id+'-'+day;
@@ -173,7 +178,7 @@ async function emberJourney(id){
  if(!trip||!stops)return new Response('Trip unavailable',{status:404});
  const shape=await emberIndex('shape/'+trip[3]);
  const points=(shape||trip[4].map(c=>stops[c[0]].slice(1))).map(p=>p[1]+','+p[0]).join(' ');
- const calls=trip[4].map(c=>{const s=stops[c[0]];return '<Placemark><name>'+escapeXml(s[0])+'</name><Point><coordinates>'+s[2]+','+s[1]+'</coordinates></Point></Placemark>'}).join('');
+ const calls=trip[4].map(c=>{const s=stops[c[0]];return '<Placemark><name>'+escapeXml(s[0])+'</name><description>'+emberTime(match[2],c[2])+'</description><Point><coordinates>'+s[2]+','+s[1]+'</coordinates></Point></Placemark>'}).join('');
  return new Response('<kml><Document><Placemark><LineString><coordinates>'+points+'</coordinates></LineString></Placemark>'+calls+'</Document></kml>',{headers:{'Content-Type':'application/vnd.google-earth.kml+xml','Cache-Control':'public, max-age=300'}});
 }
 
@@ -226,7 +231,7 @@ export default {
    Departure:{TargetDepartureTime:{value:new Date(at??(Date.now()-45*60000)).toISOString()},EarliestDepartureLeeway:'PT0M',LatestDepartureLeeway:'PT480M'},
    ResponseCharacteristics:{MaxLaterEvents:{value:300},StopCoordinates:true,GenerateKML:!at},RequestId:'bus-stop-query-stagecoach'
   };
-  const ember=emberRealtime().catch(()=>null).then(live=>stops?emberStops(lat,lng,at,live):emberBuses(lat,lng,live)).catch(()=>null);
+  const ember=emberRealtime().catch(()=>null).then(live=>stops?emberStops(lat,lng,at,live):emberBuses(lat,lng,live)).catch(error=>{console.warn('Ember feed',error.message);return null});
   try{
    const response=await fetch(stops?'https://api.stagecoachbus.com/tis/v3/stop-event-query':
     'https://api.stagecoach-technology.net/vehicle-tracking/v1/vehicles?client_version=UKBUS_APP&descriptive_fields=1&lat='+lat+'&lng='+lng+'&radius=20000',

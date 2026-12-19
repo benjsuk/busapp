@@ -13,6 +13,7 @@ function icon(name){
  return svg;
 }
 function colour(line){
+ if(/^E\d/.test(line))return "#087c78";
  let n=0;for(const c of line)n=n*31+c.charCodeAt(0);
  return ['#095f9f','#a03e80','#04776f','#6b4ab1','#be4818','#2556b6','#a62d4b'][n%7];
 }

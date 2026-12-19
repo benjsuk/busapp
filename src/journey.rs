@@ -155,6 +155,11 @@ pub fn plan(data: &Value) -> Value {
             }
         }
     }
+    for (i, stop) in stops.iter().enumerate() {
+        if let Some(scheduled) = stop["scheduled"].as_i64() {
+            anchors[i] = Some(scheduled);
+        }
+    }
     let ember_calls = v["emberCalls"]
         .as_array()
         .filter(|calls| calls.len() == stops.len());
@@ -247,9 +252,10 @@ pub fn route(data: &Value) -> Value {
         if placemark.contains("<LineString>") {
             line.extend(coords.split_whitespace().filter_map(point))
         } else if let Some(pt) = point(coords.trim()) {
-            stops.push(json!({"point":pt,"name":tag(placemark,"name").unwrap_or("Stop").replace("&amp;","&").replace("&apos;","'")}));
+            stops.push(json!({"point":pt,"name":tag(placemark,"name").unwrap_or("Stop").replace("&amp;","&").replace("&apos;","'"),"scheduled":tag(placemark,"description").and_then(|s|s.parse::<i64>().ok())}));
         }
     }
+    let exact_schedule = !stops.is_empty() && stops.iter().all(|stop| stop["scheduled"].is_i64());
     let mut result =
         plan(&json!({"trip":data["trip"],"stops":stops,"timetable":data["timetable"]}));
     let number = |key: &str| {
@@ -267,6 +273,7 @@ pub fn route(data: &Value) -> Value {
     }
     result["bearing"] = json!(crate::direction::route(&data["trip"], &line));
     result["line"] = json!(line);
+    result["exactSchedule"] = json!(exact_schedule);
     result
 }
 
@@ -287,13 +294,23 @@ pub fn scheduled(data: &Value) -> Value {
                     .iter()
                     .find(|call| distance(xy(&row["point"]), xy(&call["point"])) < 0.000108)
                     .map(|call| call["time"].clone())
-                    .unwrap_or(json!(""));
+                    .unwrap_or_else(|| {
+                        if route["exactSchedule"] == true {
+                            row["time"].clone()
+                        } else {
+                            json!("")
+                        }
+                    });
             }
         }
         result["next"] = Value::Null;
         result["due"] = Value::Null;
         result["progress"] = Value::Null;
-        result["summary"] = json!("Typical route · No live position");
+        result["summary"] = json!(if route["exactSchedule"] == true {
+            "Scheduled route · No live position"
+        } else {
+            "Typical route · No live position"
+        });
         result
     } else {
         let summary = if calls.len() > 1 {

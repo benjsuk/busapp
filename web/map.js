@@ -228,7 +228,7 @@ window.mountMap = async (load,bearing,process) => {
     if(bus){
      node.style.background=colour(p.line);
      node.classList.toggle('stale',!!p.stale);
-     node.title=p.line+' '+p.title+(p.stale?' · Last known position':'');
+     node.title=(p.trip?.operator?p.trip.operator+' ':'')+p.line+' '+p.title+(p.stale?' · Last known position':'');
      direction(m,p.routeBearing??p.bearing);
     }
    }

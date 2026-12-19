@@ -42,8 +42,13 @@ else:
 from datetime import datetime, timedelta, timezone
 future=(datetime.now(timezone.utc)+timedelta(days=1)).replace(hour=9,minute=0,second=0,microsecond=0)
 def api(path):
-    with urllib.request.urlopen("https://busapp.benjs.uk/api/"+path,timeout=35) as response:
-        return response.read()
+    request=urllib.request.Request("https://busapp.benjs.uk/api/"+path,headers={"User-Agent":"Busmap CI/0.2.0","Accept":"application/json"})
+    try:
+        with urllib.request.urlopen(request,timeout=35) as response:
+            return response.read()
+    except urllib.error.HTTPError as error:
+        print("Gateway response",error.code,error.read(250))
+        raise
 data=json.loads(api(f"stops?lat=57.47843&lng=-4.22586&at={int(future.timestamp()*1000)}"))
 ember=[event for event in data["Events"]["Event"] if event["Trip"].get("Operator")=="Ember"]
 assert ember, "Ember Inverness departures missing"
