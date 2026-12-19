@@ -337,7 +337,16 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 );
                 for (i, l) in r["legs"].as_array().into_iter().flatten().enumerate() {
                     if i > 0 {
-                        a.label(&format!("{} min to change", r["change"]), 14., 24.)
+                        a.label(
+                            &format!(
+                                "{} min to change",
+                                r["changes"][i - 1]
+                                    .as_i64()
+                                    .unwrap_or_else(|| r["change"].as_i64().unwrap_or_default())
+                            ),
+                            14.,
+                            24.,
+                        )
                     }
                     a.row(
                         &format!(
@@ -631,7 +640,7 @@ unsafe fn search(s: &mut State) {
             .collect();
         let walking = walk.and_then(|job| job.join().ok()).flatten();
         let answer = planner::search(
-            &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"hubs":changes,"walking":walking,"busAvailable":bus_available}),
+            &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"hubs":changes,"direct":direct,"walking":walking,"busAvailable":bus_available}),
         );
         let _ = tx.send(json!({"request":request,"plan":answer}));
         objc_autoreleasePoolPop(pool);

@@ -413,7 +413,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const busAvailable=a.status==='fulfilled'&&b.status==='fulfilled';
    const value=r=>r.status==='fulfilled'?r.value:null;
    if(ticket!==run)return;
-   const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],at,walking:value(w),busAvailable});
+   const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],direct:preferences.direct,at,walking:value(w),busAvailable});
    planInfo=answer;shown=answer.routes;expanded=0;
    if(!shown.length)throw Error(busAvailable?'No matching journeys found. Try a different departure time or nearby stop.':'Bus timetable and walking route unavailable. Try again shortly.');
    plan();
@@ -426,7 +426,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const card=el('article','itinerary'),b=btn('',()=>{expanded=expanded===i?-1:i;results();document.querySelectorAll('.tripSummary')[i].focus({preventScroll:true})},null,'tripSummary');
    b.setAttribute('aria-expanded',i===expanded);
    const walk=r.mode==='walk';
-   const title=el('span','');title.append(el('strong','',r.leave+' → '+r.finish),el('small','',r.duration+' min · '+(walk?(r.fastest?'Walk · Fastest':'Walk'):(r.change?'1 change':'Direct'))));
+   const title=el('span','');title.append(el('strong','',r.leave+' → '+r.finish),el('small','',r.duration+' min · '+(walk?(r.fastest?'Walk · Fastest':'Walk'):(r.legs.length>1?(r.legs.length-1)+' change'+(r.legs.length>2?'s':''):'Direct'))));
    b.append(title);
    if(walk){const badge=el('span','walkBadge');badge.append(icon('walk'));b.append(badge)}
    for(const l of r.legs){const badge=el('span','badge',l.line);badge.style.background=colour(l.line);b.append(badge)}
@@ -440,9 +440,9 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     if(walk)step('walk','Walk '+(r.distanceMetres<1000?Math.round(r.distanceMetres)+' m':(r.distanceMetres/1000).toFixed(1)+' km')+' · about '+r.duration+' min',to);
     if(r.walkIn)step('walk','Walk about '+r.walkIn+' min');
     r.legs.forEach((l,j)=>{
-     if(j)step('clock',r.change+' min to change buses');
+     if(j)step('clock',(r.changes?.[j-1]??r.change)+' min to change buses');
      step('bus',l.depart+' · '+l.from.title,l.from);
-     trip.append(el('small','toward',(l.operator||'Bus')+' '+l.line+' towards '+l.destination));
+     trip.append(el('small','toward',(l.operator||'Bus')+' '+l.line+' towards '+l.destination+(l.operator==='Ember'?' · Check booking at ember.to':'')));
      step('stop',l.arrive+' · '+l.to.title,l.to);
     });
     if(r.walkOut)step('walk','Walk about '+r.walkOut+' min');

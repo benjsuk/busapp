@@ -63,3 +63,17 @@ for lat,lng in [(57.48,-4.22),(55.95,-3.19),(55.86,-4.25)]:
         assert all("lastSeenAtTelemetrySource" in bus and "emberCalls" in bus for bus in buses)
         print("Ember live vehicle and journey data passed.")
         break
+
+# Compare deployed SDK key fingerprint without logging credentials.
+import hashlib
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+try:
+    urllib.request.build_opener(NoRedirect()).open(urllib.request.Request("https://busapp.benjs.uk/api/maps-sdk",headers={"User-Agent":"Busmap CI/0.2.0"}),timeout=15)
+except urllib.error.HTTPError as error:
+    if error.code==302:
+        key=urllib.parse.parse_qs(urllib.parse.urlparse(error.headers["Location"]).query)["key"][0]
+        print("SDK key fingerprint",hashlib.sha256(key.encode()).hexdigest()[:12])
+    else:
+        print("SDK redirect status",error.code)

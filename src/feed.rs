@@ -178,7 +178,7 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
                         ],
                     ))
                     .map(|t| t.timestamp_millis());
-                    departures.push(serde_json::json!({"scheduled":scheduled,"expected":expected,"tripId":trip["TripId"],"serviceId":trip["Service"]["ServiceId"],"line":trip["Service"]["ServiceNumber"],"destination":trip["DestinationBoard"],"time":info.text,"calls":calls}));
+                    departures.push(serde_json::json!({"scheduled":scheduled,"expected":expected,"tripId":trip["TripId"],"serviceId":trip["Service"]["ServiceId"],"line":trip["Service"]["ServiceNumber"],"operator":trip["Operator"].as_str().unwrap_or("Stagecoach"),"destination":trip["DestinationBoard"],"time":info.text,"calls":calls}));
                     rows.push(format!(
                         "{}   {}   ·   {}",
                         field(e, &["/Trip/Service/ServiceNumber"]),

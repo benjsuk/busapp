@@ -194,68 +194,96 @@ pub fn search(d: &Value) -> Value {
     for feed in d["hubs"].as_array().into_iter().flatten() {
         hub.extend(calls(feed));
     }
-    type OptionRow<'a> = (i64, i64, String, i64, i64, Leg<'a>, Option<Leg<'a>>);
+    if d["direct"] == false {
+        hub.extend(from.iter().cloned());
+        hub.extend(to.iter().cloned());
+    }
+    type OptionRow<'a> = (i64, i64, String, i64, Vec<i64>, Vec<Leg<'a>>);
     let mut options = vec![];
-    fn add<'a>(options: &mut Vec<OptionRow<'a>>, first: Leg<'a>, second: Option<Leg<'a>>, at: i64) {
-        let last = second.unwrap_or(first);
+    fn transfer(first: Leg<'_>, next: Leg<'_>) -> Option<i64> {
+        let change = (next.start - first.end) / 60000;
+        if next.a.key == first.a.key || !(4..=90).contains(&change) {
+            return None;
+        }
+        let metres = distance(&first.b.stop, &next.a.stop);
+        let allowance = if first.b.stop["id"] == next.a.stop["id"] {
+            0
+        } else {
+            (metres / 75.).ceil() as i64
+        };
+        (metres <= 550. && change >= allowance + 4).then_some(change)
+    }
+    fn window<'a, 'b>(from: Leg<'a>, onward: &'b [Leg<'a>]) -> &'b [Leg<'a>] {
+        let start = onward.partition_point(|leg| leg.start < from.end + 240000);
+        let end = onward.partition_point(|leg| leg.start <= from.end + 5400000);
+        &onward[start..end]
+    }
+    fn add<'a>(options: &mut Vec<OptionRow<'a>>, legs: &[Leg<'a>], changes: Vec<i64>, at: i64) {
+        let first = legs[0];
+        let last = *legs.last().unwrap();
         let leave = first.start - first.a.walk * 60000;
         if leave < at {
             return;
         }
         let reach = last.end + last.b.walk * 60000;
-        let mut change = 0;
-        if let Some(next) = second {
-            change = (next.start - first.end) / 60000;
-            if next.a.key == first.a.key || !(4..=90).contains(&change) {
-                return;
-            }
-            // Walking via the interchange centre gives a conservative transfer allowance.
-            let allowance = if first.b.stop["id"] == next.a.stop["id"] {
-                0
-            } else {
-                first.b.walk + next.a.walk
-            };
-            if change < allowance + 4 || distance(&first.b.stop, &next.a.stop) > 550. {
-                return;
-            }
-        }
-        let key = format!("{}-{}", first.a.key, last.a.key);
-        let score = reach
-            + (first.a.walk + last.b.walk) * 30000
-            + if second.is_some() { 600000 } else { 0 };
-        options.push((reach, score, key, leave, change, first, second));
+        let score = reach + (first.a.walk + last.b.walk) * 30000 + changes.len() as i64 * 600000;
+        let key = legs
+            .iter()
+            .map(|leg| leg.a.key.as_str())
+            .collect::<Vec<_>>()
+            .join("/");
+        options.push((reach, score, key, leave, changes, legs.to_vec()));
     }
     for leg in legs(&from, &to) {
-        add(&mut options, leg, None, at)
+        add(&mut options, &[leg], vec![], at);
     }
     let mut onward = legs(&hub, &to);
     onward.sort_by_key(|leg| leg.start);
-    for first in legs(&from, &hub) {
-        // Only visit onward vehicles within the permitted transfer window.
-        let start = onward.partition_point(|leg| leg.start < first.end + 240000);
-        let end = onward.partition_point(|leg| leg.start <= first.end + 5400000);
-        for second in &onward[start..end] {
-            add(&mut options, first, Some(*second), at)
+    let firsts = legs(&from, &hub);
+    for &first in &firsts {
+        for &second in window(first, &onward) {
+            if let Some(change) = transfer(first, second) {
+                add(&mut options, &[first, second], vec![change], at);
+            }
+        }
+    }
+    // Search a second interchange if no direct or single-transfer itinerary exists.
+    if options.is_empty() && d["direct"] != true {
+        let mut middle = legs(&hub, &hub);
+        middle.sort_by_key(|leg| leg.start);
+        for &first in &firsts {
+            if first.start - first.a.walk * 60000 < at {
+                continue;
+            }
+            for &second in window(first, &middle) {
+                let Some(change) = transfer(first, second) else {
+                    continue;
+                };
+                for &third in window(second, &onward) {
+                    if third.a.key == first.a.key {
+                        continue;
+                    }
+                    if let Some(change2) = transfer(second, third) {
+                        add(
+                            &mut options,
+                            &[first, second, third],
+                            vec![change, change2],
+                            at,
+                        );
+                    }
+                }
+            }
         }
     }
     options.sort_by_key(|x| (x.0, x.1));
     let mut seen = HashSet::new();
-    let mut routes: Vec<Value> = options
-        .into_iter()
-        .filter(|x| seen.insert(x.2.clone()))
-        .take(12)
-        // Format times and allocate itinerary JSON only for the displayed options.
-        .map(|(reach, _, _, leave, change, first, second)| {
-            let last = second.unwrap_or(first);
-            let mut legs = vec![first.data()];
-            if let Some(next) = second {
-                legs.push(next.data())
-            }
+    let mut routes:Vec<Value>=options.into_iter().filter(|x|seen.insert(x.2.clone())).take(12)
+        .map(|(reach,_,_,leave,changes,legs)| {
+            let first=legs[0];let last=*legs.last().unwrap();
             json!({"leave":clock(leave),"finish":clock(reach),"at":leave,"end":reach,
                 "walkIn":first.a.walk,"walkOut":last.b.walk,"duration":(reach-leave+59999)/60000,
-                "change":change,"legs":legs})
-        })
-        .collect();
+                "change":changes.first().copied().unwrap_or_default(),"changes":changes,"legs":legs.iter().map(Leg::data).collect::<Vec<_>>()})
+        }).collect();
     let walk = walking_option(&d["walking"], at);
     let walking_available = walk.is_some();
     if let Some(mut walking) = walk {
@@ -297,5 +325,28 @@ mod tests {
         d["at"] = json!(london("2026-12-21T09:04"));
         assert_eq!(search(&d)["routes"], json!([]));
         assert!(london("2026-03-29T01:30").is_none());
+    }
+    #[test]
+    fn three_bus_connections() {
+        let mut first_hub = feed("hub-a", 10, "1");
+        first_hub["Events"]["Event"]
+            .as_array_mut()
+            .unwrap()
+            .push(feed("hub-a", 17, "2")["Events"]["Event"][0].clone());
+        let mut second_hub = feed("hub-b", 27, "2");
+        second_hub["Events"]["Event"]
+            .as_array_mut()
+            .unwrap()
+            .push(feed("hub-b", 35, "3")["Events"]["Event"][0].clone());
+        // The interchanges are too far apart to walk between.
+        second_hub["Stops"]["Stop"][0]["Geocode"]["Longitude"] = json!(-4.30);
+        let query = json!({
+            "at":london("2026-12-21T09:00"),
+            "from":feed("a",5,"1"),"to":feed("b",50,"3"),
+            "hubs":[first_hub,second_hub]
+        });
+        let route = &search(&query)["routes"][0];
+        assert_eq!(route["legs"].as_array().unwrap().len(), 3);
+        assert_eq!(route["changes"], json!([7, 8]));
     }
 }

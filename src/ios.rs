@@ -146,6 +146,11 @@ unsafe fn board(s: &mut State, p: &Value) {
         } else {
             row["time"].as_str().unwrap_or("").to_owned()
         };
+        let subtitle = if row["operator"] == "Ember" {
+            format!("Ember · {subtitle}")
+        } else {
+            subtitle
+        };
         let config = msg!(class("UIButtonConfiguration"),"plainButtonConfiguration"=>Id);
         msg!(config,"setTitle:"=>(),ns(&title)=>Id);
         msg!(config,"setSubtitle:"=>(),ns(&subtitle)=>Id);

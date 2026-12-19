@@ -113,6 +113,7 @@ window.mountMap = async (load,bearing,process) => {
    const body=element('span','destination',d.destination||'Bus service');
    const status=element('small',live&&!live.stale?'tracked':'',live?(live.stale?'Last seen · ':'Bus · ')+(age(live)||'unknown'):'Scheduled');
    if(d.status){status.textContent=d.status+' · scheduled '+d.time.split(' ')[0];status.className='overdue'}
+   if(d.operator==='Ember')status.textContent='Ember · '+status.textContent;
    status.prepend(icon(live?'bus':'route'));body.append(status);
    row.append(badge(d.line||'–'),body,element('strong',d.status?'overdue':d.time.includes('scheduled')?'scheduled':'confirmed',d.status?(d.status==='At stop'?'Here':d.status==='Due'?'Due':'Late'):d.time.split(' ')[0]),icon('arrow'));
    row.dataset.key=[d.serviceId,d.tripId,d.scheduled].join('/');
