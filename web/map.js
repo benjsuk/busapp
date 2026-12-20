@@ -242,7 +242,25 @@ window.mountMap = async (load,bearing,process) => {
    focus=false;
   }
  }
- let goBusId=null;let followedBus=null;document.addEventListener('followbus',e=>{followedBus=e.detail});document.addEventListener('gofocus',e=>{const p=e.detail;goBusId=p.id;if(Number.isFinite(p.lat)&&Number.isFinite(p.lng)){const node=markers.get(p.id)?.getElement();for(const m of markers.values())m.getElement()?.classList.remove('go-bus');node?.classList.add('go-bus');map.panTo([p.lat,p.lng]);}});
+ let goBusId=null, goFocus=null, goManualUntil=0;
+ let followedBus=null;
+ document.addEventListener('followbus',e=>{followedBus=e.detail});
+ document.addEventListener('gofocus',e=>{
+  const p=e.detail, id=p?.id??null;
+  if(id!==goBusId){
+   goBusId=id;goFocus=null;
+   render();
+  }
+  if(!p){goManualUntil=0;return}
+  if(Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Date.now()>goManualUntil){
+   if(!goFocus||goFocus.distanceTo([p.lat,p.lng])>50){
+    goFocus=L.latLng(p.lat,p.lng);
+    map.panTo([p.lat,p.lng],{animate:true,duration:.45});
+   }
+  }
+ });
+ map.on('dragstart zoomstart',()=>{goManualUntil=Date.now()+15000;});
+
  function render(){
   revision++;const visible=new Set(),bounds=map.visibleBounds?.();
   const search=$('#filters input').value.trim().toLowerCase();
@@ -280,10 +298,11 @@ window.mountMap = async (load,bearing,process) => {
     }
     moveMarker(m,p,bus);if(followedBus===p.id)map.panTo([p.lat,p.lng],{animate:false});
     const node=m.getElement();
-    const signature=JSON.stringify([chosen,p.line,p.title,p.stale,p.estimated,p.routeBearing??p.bearing]);
+    node.classList.toggle('go-bus',bus&&p.id===goBusId);
+    const signature=JSON.stringify([p.id===goBusId,chosen,p.line,p.title,p.stale,p.estimated,p.routeBearing??p.bearing]);
     if(node.dataset.signature===signature)continue;
     node.dataset.signature=signature;
-    m.setZIndexOffset(chosen?5000:bus?500:0);
+    m.setZIndexOffset(p.id===goBusId?9000:chosen?5000:bus?500:0);
     node.classList.toggle('chosen',chosen);
     node.classList.toggle('estimated',!!p.estimated);
     node.tabIndex=-1;

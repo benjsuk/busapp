@@ -146,7 +146,7 @@ function googleLayers(native,host){
   onAdd(){this.getPanes().overlayMouseTarget.append(this.node)}
   draw(){
    const pixel=this.getProjection()?.fromLatLngToDivPixel(new g.LatLng(point(this.pos)));
-   if(pixel)this.node.style.transform='translate3d('+pixel.x+'px,'+pixel.y+'px,0) translate(-50%,-50%)';
+   if(pixel)this.node.style.transform='translate3d('+pixel.x+'px,'+pixel.y+'px,0) translate(-50%,-50%) scale(var(--go-scale,1))';
   }
   onRemove(){this.node.remove()}
   remove(){this.setMap(null)}

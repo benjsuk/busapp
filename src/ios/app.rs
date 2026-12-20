@@ -80,6 +80,7 @@ pub(super) struct App {
     results: Value,
     guide: Value,
     guide_index: usize,
+    guide_expanded: bool,
     note: String,
 }
 impl App {
@@ -88,7 +89,7 @@ impl App {
         let view = new("UIScrollView");
         msg!(view,"setContentInsetAdjustmentBehavior:"=>(),2=>isize);
         msg!(view,"setFrame:"=>(),Rect{x:0.,y:0.,w:b.w,h:b.h-92.}=>Rect);
-        msg!(view,"setBackgroundColor:"=>(),color("systemGroupedBackgroundColor")=>Id);
+        msg!(view,"setBackgroundColor:"=>(),colour_ink("#f1f3f8")=>Id);
         msg!(view,"setHidden:"=>(),true=>bool);
         msg!(root,"addSubview:"=>(),view=>Id);
         let bar = new("UIView");
@@ -146,6 +147,7 @@ impl App {
             draft_at: 0,
             results: Value::Null,
             guide: saved_go["steps"].clone(),
+            guide_expanded: false,
             guide_index: saved_go["index"].as_u64().unwrap_or_default() as usize,
             note: String::new(),
         }
@@ -160,15 +162,10 @@ impl App {
         msg!(defaults(),"setObject:forKey:"=>(),ns(&self.prefs.to_string())=>Id,ns(KEY)=>Id)
     }
     pub(super) unsafe fn apply(&self, map: Id) {
-        let accent = match self.prefs["accent"].as_u64() {
-            Some(3) => colour_ink("#a63b20"),
-            Some(4) => colour_ink("#45566d"),
-            _ => color(match self.prefs["accent"].as_u64() {
-            Some(1) => "systemPurpleColor",
-            Some(2) => "systemTealColor",
-                        _ => "systemBlueColor",
-        }),
-        };
+        let accent=colour_ink(match self.prefs["accent"].as_u64(){
+            Some(1)=>"#813a87",Some(2)=>"#007363",Some(3)=>"#a63b20",Some(4)=>"#45566d",_=>"#1456ac"
+        });
+        msg!(self.root,"setOverrideUserInterfaceStyle:"=>(),1=>isize);
         msg!(self.root,"setTintColor:"=>(),accent=>Id);
         let mode = self.prefs["style"].as_u64().unwrap_or_default();
         msg!(map,"setMapType:"=>(),if mode==2{2}else{0}=>usize);
@@ -207,6 +204,8 @@ impl App {
             else if size <= 14. { "UICTFontTextStyleFootnote" }
             else { "UICTFontTextStyleBody" },
         );
+        msg!(v,"setTextColor:"=>(),colour_ink("#192d43")=>Id);
+        if size >= 26. {msg!(v,"setFont:"=>(),msg!(class("UIFont"),"systemFontOfSize:weight:"=>Id,27.=>f64,0.56=>f64)=>Id);}
         if size > 18. {
             msg!(v,"setAccessibilityTraits:"=>(),65536=>u64)
         }
@@ -226,7 +225,7 @@ impl App {
                 "set"=>if title.starts_with('✓'){"checkmark.circle.fill"}else{"circle"},"toggle"=>"slider.horizontal.3",_=>""
             };
             let primary=matches!(kind,"search"|"goStart"|"goNext"|"journeyMap"|"departureDone"|"savePlace");
-            let data=json!({"title":title,"icon":icon,"index":index,"primary":primary,"width":self.w-32.});
+            let data=json!({"title":title,"icon":icon,"index":index,"primary":primary,"kind":kind,"width":self.w-32.});
             self.actions.push(action);
             let text=CString::new(data.to_string()).unwrap();let tint=msg!(self.root,"tintColor"=>Id);
             let view=busmap_native_card(text.as_ptr(),tint);
@@ -309,8 +308,9 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
     }
     let bounds=msg!(a.root,"bounds"=>Rect);
     let go=a.screen==11;
-    msg!(a.view,"setFrame:"=>(),Rect{x:0.,y:if go{bounds.h*0.5}else{0.},w:bounds.w,h:if go{bounds.h*0.5}else{bounds.h-92.}}=>Rect);
-    msg!(s.map,"setFrame:"=>(),Rect{x:0.,y:0.,w:bounds.w,h:if go{bounds.h*0.5}else{bounds.h}}=>Rect);
+    let go_top=if a.guide_expanded{bounds.h*0.12}else{bounds.h*0.5};
+    msg!(a.view,"setFrame:"=>(),Rect{x:0.,y:if go{go_top}else{0.},w:bounds.w,h:if go{bounds.h-go_top}else{bounds.h-92.}}=>Rect);
+    msg!(s.map,"setFrame:"=>(),Rect{x:0.,y:0.,w:bounds.w,h:if go{go_top}else{bounds.h}}=>Rect);
     if let Some(button)=a.buttons.first(){let bar=msg!(*button,"superview"=>Id);msg!(bar,"setHidden:"=>(),go=>bool);}
     msg!(s.map,"setAccessibilityElementsHidden:"=>(),a.screen!=0&&!go=>bool);
     msg!(s.sheet.view,"setAccessibilityElementsHidden:"=>(),a.screen!=0=>bool);
@@ -371,6 +371,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
     }
     match a.screen {
         11 => {
+            a.row(if a.guide_expanded {"Collapse journey"} else {"Expand journey"},json!(["goExpand"]));
             let steps=a.guide.as_array().cloned().unwrap_or_default();
             if let Some(step)=steps.get(a.guide_index){
                 a.label(&format!("GO · Step {} of {}",a.guide_index+1,steps.len()),17.,32.);
@@ -393,6 +394,13 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 a.row("View this stop on map",json!(["map",step["point"]]));
                 if a.guide_index>0{a.row("Previous step",json!(["goBack"]));}
             }else{a.label("You've arrived",26.,80.);}
+            if a.guide_expanded {
+                a.label("Journey timeline",19.,36.);
+                for (i, step) in steps.iter().enumerate(){
+                    let status=if i<a.guide_index{"✓ Completed"}else if i==a.guide_index{"● Current step"}else{"○ Upcoming"};
+                    a.label(&format!("{status}  ·  {}\n{}",step["title"].as_str().unwrap_or(""),step["detail"].as_str().unwrap_or("")),17.,56.);
+                }
+            }
             a.row("End journey",json!(["goEnd"]));
         }
         1 => {
@@ -402,6 +410,22 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             } else {
                 name(&a.points[0])
             };
+            #[cfg(target_os="ios")]
+            {
+                let from=from.to_owned();
+                let to=if a.points[1].is_null(){"Where to?".to_owned()}else{name(&a.points[1]).to_owned()};
+                let index=a.actions.len();
+                let places=a.prefs["places"].as_array().cloned().unwrap_or_default();
+                a.actions.extend([json!(["screen",4]),json!(["screen",5]),json!(["swap"]),json!(["timeMode",false]),json!(["timeMode",true]),json!(["departureNow"]),json!(["departurePicker"]),json!(["search"]),json!(["saveTrip"])]);
+                for place in &places {a.actions.push(json!(["to",place]));}
+                let data=json!({"kind":"planner","index":index,"width":a.w-32.,"from":from,"to":to,"arriveBy":a.arrive_by,"now":a.at==0,"time":planner::departure_label(a.at),"places":places});
+                let text=CString::new(data.to_string()).unwrap();
+                let view=busmap_native_card(text.as_ptr(),msg!(a.root,"tintColor"=>Id));
+                a.add(view,msg!(view,"frame"=>Rect).h);
+                release(view);
+            }
+            #[cfg(not(target_os="ios"))]
+            {
             a.row(&format!("From   {from}"), json!(["screen", 4]));
             a.row(
                 &format!("To   {}", name(&a.points[1])),
@@ -434,6 +458,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             );
             a.row("Find journeys", json!(["search"]));
             a.row("♡   Save this journey", json!(["saveTrip"]));
+            }
             for r in a.results["routes"].as_array().cloned().unwrap_or_default() {
                 a.label(
                     &format!(
@@ -962,7 +987,8 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                 let options = msg!(class("NSDictionary"),"dictionary"=>Id);
                 msg!(application,"openURL:options:completionHandler:"=>(),url=>Id,options=>Id,null_mut()=>Id);
             }
-            "goStart" => {
+            "goExpand" => {a.guide_expanded=!a.guide_expanded;}
+            "goStart" => {a.guide_expanded=false;
                 a.guide=crate::guide::steps(&json!({"route":action[1],"to":a.points[1]}));
                 a.guide_index=0;a.screen=11;
                 super::sync_go(&json!({"steps":a.guide,"index":a.guide_index}));
@@ -971,7 +997,7 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
             }
             "goNext" => {a.guide_index+=1;a.screen=11;super::sync_go(&json!({"steps":a.guide,"index":a.guide_index}));}
             "goBack" => {a.guide_index=a.guide_index.saturating_sub(1);a.screen=11;super::sync_go(&json!({"steps":a.guide,"index":a.guide_index}));}
-            "goEnd" => {super::sync_go(&Value::Null);a.guide=Value::Null;a.guide_index=0;a.screen=1;
+            "goEnd" => {super::sync_go(&Value::Null);a.guide=Value::Null;a.guide_index=0;a.guide_expanded=false;a.screen=1;
                 s.route_version+=1;s.selected.clear();s.departure=Value::Null;s.origin=Value::Null;s.last_shape.clear();super::clear_route(s);
                 msg!(s.panel,"setHidden:"=>(),true=>bool);msg!(s.sheet.view,"setHidden:"=>(),true=>bool);
             }
