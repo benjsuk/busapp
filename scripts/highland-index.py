@@ -58,6 +58,17 @@ for filename, raw in files:
     except ET.ParseError: continue
     for el in root.iter(): el.tag = el.tag.rsplit("}",1)[-1]
     names, locations, links = {}, {}, {}
+    # Full StopPoint definitions carry the coordinates; the annotations used in
+    # journey links usually contain only names and references to these records.
+    for stop in root.findall(".//StopPoint"):
+        ident=stop.get("id") or text(stop,"AtcoCode") or text(stop,"StopPointRef")
+        lat=text(stop,"Place/Location/Latitude") or text(stop,"Location/Latitude") or text(stop,"Latitude")
+        lng=text(stop,"Place/Location/Longitude") or text(stop,"Location/Longitude") or text(stop,"Longitude")
+        try:
+            point=[round(float(lat),6),round(float(lng),6)]
+            for key in {ident,text(stop,"AtcoCode"),text(stop,"StopPointRef")}:
+                if key: locations[key]=point
+        except ValueError: pass
     for stop in root.findall(".//AnnotatedStopPointRef"):
         ident = text(stop,"StopPointRef")
         name, locality = text(stop,"CommonName",ident), text(stop,"LocalityName")

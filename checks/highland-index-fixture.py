@@ -6,8 +6,10 @@ import zipfile
 from pathlib import Path
 
 xml = '''<TransXChange><StopPoints>
-<AnnotatedStopPointRef><StopPointRef>A</StopPointRef><CommonName>Start</CommonName><Location><Latitude>57.477</Latitude><Longitude>-4.225</Longitude></Location></AnnotatedStopPointRef>
-<AnnotatedStopPointRef><StopPointRef>B</StopPointRef><CommonName>End</CommonName><Location><Latitude>57.480</Latitude><Longitude>-4.220</Longitude></Location></AnnotatedStopPointRef></StopPoints>
+<StopPoint id="A"><AtcoCode>A</AtcoCode><Place><Location><Latitude>57.477</Latitude><Longitude>-4.225</Longitude></Location></Place></StopPoint>
+<StopPoint id="B"><AtcoCode>B</AtcoCode><Place><Location><Latitude>57.480</Latitude><Longitude>-4.220</Longitude></Location></Place></StopPoint>
+<AnnotatedStopPointRef><StopPointRef>A</StopPointRef><CommonName>Start</CommonName></AnnotatedStopPointRef>
+<AnnotatedStopPointRef><StopPointRef>B</StopPointRef><CommonName>End</CommonName></AnnotatedStopPointRef></StopPoints>
 <Services><Service id="svc"><OperatingPeriod><StartDate>2026-01-01</StartDate><EndDate>2027-01-01</EndDate></OperatingPeriod><Lines><Line><LineName>HC1</LineName></Line></Lines>
 <JourneyPattern id="jp"><Direction>outbound</Direction><DestinationDisplay>End</DestinationDisplay><JourneyPatternSectionRefs>sec</JourneyPatternSectionRefs></JourneyPattern>
 <JourneyPatternSection id="sec"><JourneyPatternTimingLink id="link"><From><StopPointRef>A</StopPointRef></From><To><StopPointRef>B</StopPointRef></To><RouteLinkRef>r</RouteLinkRef><RunTime>PT10M</RunTime></JourneyPatternTimingLink></JourneyPatternSection>
