@@ -16,7 +16,7 @@
 @media(max-width:600px){#panel{padding:10px 12px}#panel.open #filters,#panel.open #status{display:none}#panel.open header>svg{width:32px;height:32px}#panel.open header b{font-size:20px}#panel.open{width:fit-content}#panel.open #locate{margin-left:12px}#rows{max-height:min(25dvh,208px)}#detail{padding:12px 14px;bottom:calc(20px + env(safe-area-inset-bottom))}#filters button{font-size:13px}#filters{gap:5px}#panel #filters svg{width:15px;height:15px}.leaflet-control-zoom{display:none}}
 .scheduled{color:#586a7a}.confirmed{color:#047653}.when small{font-size:11px}.heading{min-width:0}.summary{white-space:normal}
 .bus.stale{background:#68727c!important;color:#fff;filter:grayscale(1)}.bus.stale.chosen{outline-color:#344355}.pointer{position:absolute;inset:0;pointer-events:none}.pointer:before{content:"";position:absolute;left:50%;top:-11px;width:13px;height:10px;background:currentColor;clip-path:polygon(50% 0,100% 100%,0 100%);transform:translateX(-50%)}
-.pointer:before{top:calc(50% - var(--edge) - 9px)}.stale .pointer{color:#68727c!important}
+.pointer:before{top:calc(50% - var(--edge) - 13px)}.stale .pointer{color:#68727c!important}
 #panel{box-shadow:0 2px 5px #0c29450b,0 8px 30px #0c29451c;border:1px solid #fff9}
 #rows{overflow-anchor:none;scrollbar-width:thin;scrollbar-color:#c5d0da transparent;scroll-padding-block:16px}
 #rows .timeline{position:relative;display:block}
@@ -88,7 +88,7 @@ body.fullscreen #panel #status{display:none}
 .bus.estimated{opacity:.76;border-style:dashed;border-color:#fff}
 .bus.estimated.chosen{opacity:.9}
 .bus.estimated:after{content:"≈";position:absolute;right:-6px;top:-7px;width:15px;height:15px;display:grid;place-items:center;border:1px solid #cbd5e0;border-radius:50%;background:#fff;color:#526b80;font:700 11px/1 system-ui;box-shadow:0 1px 3px #102d4835}
-.pointer:before{width:15px;height:12px;top:-13px;filter:drop-shadow(0 1px 2px #102d4840)}
+.pointer:before{width:16px;height:13px;filter:drop-shadow(0 -2px 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(2px 0 0 #fff) drop-shadow(-1.4px -1.4px 0 #fff) drop-shadow(1.4px -1.4px 0 #fff) drop-shadow(-1.4px 1.4px 0 #fff) drop-shadow(1.4px 1.4px 0 #fff) drop-shadow(0 1px 2px #102d4840)}
 .bus{box-shadow:0 2px 5px #15355135,0 5px 12px #15355118}
 .bus.chosen{outline:3px solid white;box-shadow:0 0 0 6px #1456ac65,0 5px 14px #102d4840}
 .stop.chosen{outline:3px solid white;box-shadow:0 0 0 5px #1456ac50,0 4px 12px #102d4835}
