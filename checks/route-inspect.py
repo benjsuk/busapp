@@ -30,3 +30,17 @@ for key in sorted(keys)[:3]:
     print(f"Scheduled route retrieved: {points} stops, {lines} line strings")
 assert b"busmap-41" in get("/sw.js")
 print("Live version bundle verified")
+import io, zipfile
+url="https://opendata.stagecoachbus.com/stagecoach-sblb-route-schedule-data-transxchange_2_4.zip"
+with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Busmap CI"}),timeout=90) as r:
+    z=zipfile.ZipFile(io.BytesIO(r.read()))
+print("TXC files",len(z.namelist()),z.namelist()[:10])
+for filename in z.namelist():
+    if "26" in filename and filename.endswith(".xml"):
+        root=ET.fromstring(z.read(filename))
+        print("TXC example",filename)
+        for name in ("Service","VehicleJourney","JourneyPattern","JourneyPatternTimingLink","RouteLink","StopPoint","AnnotatedStopPointRef"):
+            x=root.find(".//{*}"+name)
+            if x is not None:
+                print(name,ET.tostring(x,encoding="unicode")[:4500])
+        break
