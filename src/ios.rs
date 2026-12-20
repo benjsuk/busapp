@@ -355,7 +355,7 @@ struct State {
     tx: mpsc::Sender<Value>,
     rx: mpsc::Receiver<Value>,
 }
-thread_local! {static STATE:RefCell<Option<State>>=const{RefCell::new(None)};static SCENE_WINDOW:Cell<Id>=const{Cell::new(null_mut())}; static ROUTE_FOCUSED:Cell<bool>=const{Cell::new(false)}; static ROUTE_STOP_LINES:RefCell<HashMap<usize,String>>=RefCell::new(HashMap::new());}
+thread_local! {static STATE:RefCell<Option<State>>=const{RefCell::new(None)};static SCENE_WINDOW:Cell<Id>=const{Cell::new(null_mut())}; static ROUTE_FOCUSED:Cell<bool>=const{Cell::new(false)}; static ROUTE_PREVIEW_LINES:RefCell<Option<std::collections::HashSet<String>>>=const{RefCell::new(None)}; static ROUTE_STOP_LINES:RefCell<HashMap<usize,String>>=RefCell::new(HashMap::new());}
 fn state(f: impl FnOnce(&mut State)) {
     STATE.with(|s| {
         if let Ok(mut slot) = s.try_borrow_mut() {
@@ -377,6 +377,17 @@ unsafe fn set_route_focus(s: &State, focused: bool) {
         }
     }
 }
+fn route_preview_hides_bus(line: &str) -> bool {
+    ROUTE_PREVIEW_LINES.with(|services| services.borrow().as_ref().is_some_and(|lines| !lines.contains(&line.trim().to_lowercase())))
+}
+unsafe fn refresh_route_preview_buses(s: &State) {
+    for (&ptr, p) in &s.markers {
+        if p["trip"].is_null() { continue; }
+        let hidden=route_preview_hides_bus(p["line"].as_str().unwrap_or("")) || p["stale"]==true&&!s.app.stale()&&p["id"]!=s.selected;
+        let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);
+        if !view.is_null() && msg!(view,"isHidden"=>bool)!=hidden { msg!(view,"setHidden:"=>(),hidden=>bool); }
+    }
+}
 unsafe fn clear_route_geometry(s: &mut State) {
     let lines = msg!(s.map,"overlays"=>Id);
     msg!(s.map,"removeOverlays:"=>(),lines=>Id);
@@ -389,6 +400,8 @@ unsafe fn clear_route_geometry(s: &mut State) {
 unsafe fn clear_route(s: &mut State) {
     clear_route_geometry(s);
     s.follow_bus.clear();s.active_route=Value::Null;s.timeline_key=Value::Null;
+    ROUTE_PREVIEW_LINES.with(|lines| *lines.borrow_mut() = None);
+    refresh_route_preview_buses(s);
     s.sheet.set_bus_actions(false);
     set_route_focus(s, false);
 }
@@ -738,6 +751,9 @@ unsafe extern "C" fn marker(_: Id, _: Id, _: Id, pin: Id) -> Id {
             msg!(obj,"setHidden:"=>(),true=>bool);
         }
     }
+    if !text.is_empty() && route_preview_hides_bus(text.trim_start_matches(['·','≈']).trim_end_matches(|c| ['↑','↗','→','↘','↓','↙','←','↖'].contains(&c))) {
+        msg!(obj,"setHidden:"=>(),true=>bool);
+    }
     msg!(obj,"autorelease"=>Id)
 }
 unsafe fn timeline_text(panel: Id, text: &str) {
@@ -785,6 +801,9 @@ unsafe fn start_itinerary(s: &mut State, segments: Value) {
     s.route_version += 1;
     s.last_shape.clear();
     clear_route(s);
+    let preview_lines=segments.as_array().into_iter().flatten().filter(|seg|seg["mode"]=="bus").filter_map(|seg|seg["line"].as_str().map(|line|line.trim().to_lowercase())).collect();
+    ROUTE_PREVIEW_LINES.with(|lines| *lines.borrow_mut() = Some(preview_lines));
+    refresh_route_preview_buses(s);
     set_route_focus(s, true);
     s.sheet.set_heading("Journey preview","",false);
     s.sheet.layout(s.panel, s.board, false);
@@ -1148,7 +1167,8 @@ unsafe fn receive(s: &mut State, data: Value) {
                 style_bus(view, &glyph);
             }
             let view = msg!(s.map,"viewForAnnotation:"=>Id,annotation=>Id);
-            msg!(view,"setHidden:"=>(),stale&&!s.app.stale()&&p["id"]!=s.selected=>bool);
+            let irrelevant=route_preview_hides_bus(p["line"].as_str().unwrap_or(""));
+            msg!(view,"setHidden:"=>(),irrelevant||stale&&!s.app.stale()&&p["id"]!=s.selected=>bool);
         }
         if p["id"] == s.selected && (!bus || buses) {
             s.focused_update = Some(p.clone());

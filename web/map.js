@@ -54,11 +54,11 @@ window.mountMap = async (load,bearing,process) => {
  let request=0,selected,timeout,locationDot,origin,departure,focus=true;
  models.stops={pins:[...cache.stops.values()],message:'Loading stops'};
  const route=L.layerGroup().addTo(map),patterns=new Map();
- const itineraryLayer=L.layerGroup().addTo(map);let itineraryRequest;
+ const itineraryLayer=L.layerGroup().addTo(map);let itineraryRequest,itineraryServices=null;
  const itineraryStatus=document.createElement("div");itineraryStatus.className="itineraryMap";itineraryStatus.hidden=true;
  const itineraryText=document.createElement("span"),itineraryClose=document.createElement("button");itineraryClose.textContent="Close";itineraryClose.type="button";
  itineraryStatus.append(itineraryText,itineraryClose);$("#panel").append(itineraryStatus);
- function clearItinerary(){itineraryRequest?.abort();itineraryRequest=null;itineraryLayer.clearLayers();itineraryStatus.hidden=true;}
+ function clearItinerary(){itineraryRequest?.abort();itineraryRequest=null;itineraryServices=null;itineraryLayer.clearLayers();itineraryStatus.hidden=true;}
  itineraryClose.onclick=()=>{clearItinerary();render()};
  let revision=0,routeId;
  function age(p){
@@ -323,6 +323,7 @@ window.mountMap = async (load,bearing,process) => {
    const enabled=$('#'+k).getAttribute('aria-pressed')!=='false';
    for(const p of models[k]?.pins||[]){
     if(k==='stops'&&(routeFocused||!stopLimit.has(p.id)))continue;
+    if(k==='buses'&&itineraryServices&& !itineraryServices.some(service=>service.line===String(p.line||'').toLowerCase()&&(!service.operator||service.operator===String(p.trip?.operator||'').toLowerCase())))continue;
     if(k==='buses'&&document.body.classList.contains('go-active')&&goBusId&&p.id!==goBusId)continue;
     if(k==='buses'&&p.stale&&!preferences.stale&&p.id!==selected)continue;
     if(p.id!==selected&&(!enabled||search&&![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search)))continue;
@@ -419,6 +420,7 @@ window.mountMap = async (load,bearing,process) => {
  }
  async function showJourney(segments,follow){
   clearItinerary();
+  itineraryServices=segments.filter(s=>s.mode==='bus').map(s=>({line:String(s.line||'').toLowerCase(),operator:String(s.operator||'').toLowerCase()}));
   if(follow){goLines=[];goWalkLines=[];goWalkFitted=false;}
   const controller=new AbortController();itineraryRequest=controller;
   itineraryStatus.hidden=false;itineraryText.textContent='Loading journey…';render();
