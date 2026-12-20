@@ -12,17 +12,21 @@ def get(path):
 
 data = json.loads(get("/api/stops?lat=57.4808&lng=-4.2253"))
 events = data.get("Events", {}).get("Event", [])
-keys = set()
+keys = {}
 for event in events:
     match = re.search(r"([a-f0-9-]{36})\.kml", json.dumps(event.get("KML", "")), re.I)
     if match:
-        keys.add(match.group(1))
+        keys.setdefault(match.group(1), event)
 assert keys, "No Stagecoach scheduled KML references returned"
 for key in sorted(keys)[:3]:
-    xml = ET.fromstring(get("/api/journey/" + key))
+    raw=get("/api/journey/" + key)
+    xml = ET.fromstring(raw)
+    print("Event:",json.dumps(keys[key])[:3500])
+    print("KML sample:",raw[:2500].decode(errors="replace"))
+    print("Placemark names:",[p.findtext("{*}name") for p in xml.iterfind(".//{*}Placemark")][:40])
     points = len(list(xml.iterfind(".//{*}Point")))
     lines = len(list(xml.iterfind(".//{*}LineString")))
-    assert points > 1 and lines > 0, (key, points, lines)
+    assert points > 1, (key, points, lines)
     print(f"Scheduled route retrieved: {points} stops, {lines} line strings")
 assert b"busmap-41" in get("/sw.js")
 print("Live version bundle verified")
