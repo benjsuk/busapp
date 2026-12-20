@@ -424,7 +424,10 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],direct:preferences.direct,at,now:Date.now(),arriveBy,walking:value(w),busAvailable});
    planInfo=answer;shown=answer.routes;expanded=0;
    if(!shown.length)throw Error(busAvailable?'No matching journeys found. Try a different departure time or nearby stop.':'Bus timetable and walking route unavailable. Try again shortly.');
-   plan();requestAnimationFrame(()=>$('#results')?.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));
+   plan();requestAnimationFrame(()=>{
+    const results=$('#results'),head=$('#page .pagehead');
+    if(results&&head)page.scrollTo({top:results.offsetTop-head.offsetHeight,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+   });
   }catch(e){if(ticket===run)result.textContent=e.message}
   finally{submit.disabled=false}
  }

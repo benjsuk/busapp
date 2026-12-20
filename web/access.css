@@ -33,7 +33,7 @@
 #page .steps .step,#page .step{min-height:44px}
 #page input::placeholder,#filters input::placeholder{color:#536779;opacity:1}
 #page .choice{flex-wrap:wrap}
-body.fullscreen #panel{position:fixed;inset:0;width:100%;height:100dvh;max-height:none;z-index:2200;overflow:visible;border:none;padding:0;border-radius:0}
+body.fullscreen #panel{background:transparent;position:fixed;inset:0;width:100%;height:100dvh;max-height:none;z-index:2200;overflow:visible;border:none;padding:0;border-radius:0}
 .fullscreen #panel>header,.fullscreen #filters,.fullscreen #status,.fullscreen .skip{display:none}
 body.fullscreen #app #panel #detail{
  position:absolute;inset:0;width:100%;max-height:none;margin:0;border:none;border-radius:0;

@@ -43,6 +43,7 @@ try {
   await page.locator('#find').click();
   await page.locator('#results .itinerary').first().waitFor({timeout:35000});
   assert.ok((await page.locator('#results').textContent()).includes('Walk'));
+  await page.waitForTimeout(400);
   await page.screenshot({path:artifacts+'/desktop-plan.png'});
   await page.getByRole('button',{name:'Show journey on map',exact:true}).click();
   await page.locator('.itineraryMap').filter({hasText:'Journey · Bus and walking routes'}).waitFor({timeout:20000});
@@ -108,6 +109,7 @@ try {
   if(choseCluster){
     await page.getByRole('heading',{name:'Choose a bus or stop'}).waitFor();
     assert.ok(await page.locator('.clusterOption').count()>1);
+    await page.waitForTimeout(350);
     await page.screenshot({path:artifacts+'/overlapping-targets.png'});
     await page.locator('.clusterOption').first().click();
     await page.locator('#detail').waitFor();
@@ -125,6 +127,7 @@ try {
   assert.equal(await mobile.page.locator('dialog[open]').count(),0);
   await mobile.page.locator('#tabs').getByRole('button',{name:'Map',exact:true}).click();
   assert.equal(await mobile.page.locator('#map').evaluate(el=>el.inert),false);
+  await mobile.page.waitForTimeout(350);
   await mobile.page.screenshot({path:artifacts+'/mobile-map.png'});
   await mobile.page.locator('#status').filter({hasText:/[1-9]\d* stops/}).waitFor({timeout:30000});
   await mobile.page.locator('#nearby').click();
@@ -134,6 +137,7 @@ try {
   await mobile.page.locator('#grip').click();
   assert.equal(await mobile.page.locator('#detail').getAttribute('aria-modal'),'true');
   assert.equal(await mobile.page.locator('#map').evaluate(el=>el.inert),true);
+  await mobile.page.waitForTimeout(400);
   await mobile.page.screenshot({path:artifacts+'/mobile-expanded.png'});
   await mobile.page.keyboard.press('Escape');
   assert.equal(await mobile.page.locator('#grip').getAttribute('aria-expanded'),'false');
