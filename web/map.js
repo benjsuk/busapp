@@ -283,7 +283,7 @@ window.mountMap = async (load,bearing,process) => {
     node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(p.estimated?', estimated from timetable':p.stale?', last known position':''));
     if(!node.hasAttribute('aria-pressed')||node.ariaPressed!==String(chosen))node.setAttribute('aria-pressed',String(chosen));
     if(bus){
-     node.style.background=p.stale?routePalette.stale:colour(p.line);node.style.color=p.stale?'#fff':colourText(p.line);
+     node.style.background=p.stale?routePalette.stale:(p.trip?.operator==='Highland Council'?'#fff':colour(p.line));node.style.color=p.stale?'#fff':(p.trip?.operator==='Highland Council'?'#000':colourText(p.line));
      node.classList.toggle('stale',!!p.stale);
      node.title=(p.trip?.operator?p.trip.operator+' ':'')+p.line+' '+p.title+(p.stale?' · Last known position':'');
      direction(m,p.routeBearing??p.bearing);

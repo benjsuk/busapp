@@ -7,6 +7,7 @@ pub const STALE: &str = "#68727c";
 pub const DARK_TEXT: &str = "#172c42";
 pub const LIGHT_TEXT: &str = "#ffffff";
 pub const AMBER_OUTLINE: &str = "#805000";
+pub const HIGHLAND: &str = "#ffffff";
 
 pub fn service_colour(line: &str) -> &'static str {
     let line = line.trim();
@@ -17,6 +18,12 @@ pub fn service_colour(line: &str) -> &'static str {
         1 | 2 => LOCAL,
         _ => EXPRESS,
     }
+}
+pub fn operator_colour(operator: &str, line: &str) -> &'static str {
+    if operator == "Highland Council" { HIGHLAND } else { service_colour(line) }
+}
+pub fn operator_foreground(operator: &str, line: &str) -> &'static str {
+    if operator == "Highland Council" { DARK_TEXT } else { service_foreground(line) }
 }
 
 pub fn service_foreground(line: &str) -> &'static str {

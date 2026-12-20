@@ -6,6 +6,7 @@ vehicle positions. Positions from this index are deliberately labelled estimates
 import hashlib
 import io
 import json
+import csv
 import re
 import sys
 import urllib.request
@@ -23,6 +24,16 @@ else:
         payload = response.read()
 archive = zipfile.ZipFile(io.BytesIO(payload)) if payload[:2] == b"PK" else None
 files = [(name, archive.read(name)) for name in archive.namelist() if name.lower().endswith(".xml")] if archive else [("network.xml", payload)]
+
+# TransXChange carries route stop references; current Highland files include
+# unsuitable local mapping coordinates. Resolve those ATCO references against
+# the DfT NaPTAN WGS84 feed before publishing the map index.
+naptan={}
+if len(sys.argv)==2:
+    naptan_url="https://naptan.api.dft.gov.uk/v1/access-nodes?dataFormat=csv&atcoAreaCodes=670"
+    with urllib.request.urlopen(urllib.request.Request(naptan_url,headers={"User-Agent":"Busmap stop index"}),timeout=60) as response:
+        rows=csv.DictReader(io.TextIOWrapper(response,encoding="utf-8-sig"))
+        naptan={r.get("ATCOCode",""):(float(r["Latitude"]),float(r["Longitude"])) for r in rows if r.get("ATCOCode") and r.get("Latitude") and r.get("Longitude")}
 
 def text(node, path, default=""):
     item = node.find(path) if node is not None else None
@@ -73,6 +84,7 @@ for filename, raw in files:
         ident = text(stop,"StopPointRef")
         name, locality = text(stop,"CommonName",ident), text(stop,"LocalityName")
         names[ident] = f"{locality}, {name}" if locality and locality not in name else name
+        if ident in naptan: locations[ident]=list(naptan[ident])
         lat = text(stop,"Latitude") or text(stop,"Location/Latitude")
         lng = text(stop,"Longitude") or text(stop,"Location/Longitude")
         try: locations[ident] = [round(float(lat),6),round(float(lng),6)]
