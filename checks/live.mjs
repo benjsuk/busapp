@@ -196,7 +196,26 @@ try {
   assert.equal(await mobile.page.locator('#map').getAttribute('data-provider'),'google');
   assert.deepEqual(mobile.errors,[]);
   await mobile.context.close();
-  console.log('Desktop and mobile live checks passed');
+  const demo=await session({width:1280,height:1100});
+  await demo.context.setGeolocation({latitude:57.479,longitude:-4.224});
+  await demo.page.goto(base+'/?demo');
+  const bus=demo.page.locator('.bus').filter({hasText:'DEMO'}).first();
+  await bus.waitFor({state:'visible',timeout:30000});
+  await bus.evaluate(node=>node.click());
+  const cluster=demo.page.locator('.clusterOption').filter({hasText:'DEMO'}).first();
+  if(await cluster.isVisible())await cluster.click();
+  await demo.page.getByRole('button',{name:'GO',exact:true}).waitFor({state:'visible'});
+  await demo.page.locator('#rows .call').filter({hasText:'Inverness Castle'}).waitFor({state:'visible',timeout:20000});
+  await demo.page.getByRole('button',{name:'GO',exact:true}).click();
+  await demo.page.getByRole('button',{name:'Inverness Castle · Demo',exact:true}).click();
+  await demo.page.locator('.goCard:not([hidden])').waitFor({state:'visible'});
+  await demo.context.clearPermissions();
+  await demo.page.waitForTimeout(6000);
+  assert.match(await demo.page.locator('.goHint').textContent(),/Live bus|alighting stop|Schedule|unavailable/i);
+  assert.deepEqual(demo.errors,[]);
+  await demo.page.screenshot({path:artifacts+'/go-demo.png'});
+  await demo.context.close();
+  console.log('Desktop, mobile and demo GO live checks passed');
 } finally {
   await browser.close();
 }
