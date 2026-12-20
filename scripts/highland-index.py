@@ -103,15 +103,15 @@ for filename, raw in files:
             calls=[]; path=[]; elapsed=0
             for link in timing:
                 a=text(link,"From/StopPointRef"); b=text(link,"To/StopPointRef")
+                segment=links.get(text(link,"RouteLinkRef"),[])
                 if not calls:
-                    point=locations.get(a)
+                    point=locations.get(a) or (segment[0] if segment else None)
                     if not point: break
                     calls.append([a,names.get(a,a),*point,0])
                 elapsed += seconds(text(link,"From/WaitTime"))+seconds(text(link,"RunTime"))
-                point=locations.get(b)
+                point=locations.get(b) or (segment[-1] if segment else None)
                 if not point: break
                 calls.append([b,names.get(b,b),*point,elapsed])
-                segment=links.get(text(link,"RouteLinkRef"),[])
                 if segment: path.extend(segment if not path or path[-1]!=segment[0] else segment[1:])
             if len(calls)<2: continue
             if len(path)<2: path=[[c[2],c[3]] for c in calls]
