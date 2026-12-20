@@ -12,14 +12,15 @@ function icon(name){
  svg.innerHTML='<path d="'+symbols[name]+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
  return svg;
 }
-const serviceColours=new Map();
-let resolveColour=()=> '#195aab';
-let routePalette={walk:'#526b80',stale:'#68727c'};
-function configureColours(resolve,palette){resolveColour=resolve;routePalette=palette;serviceColours.clear()}
+const serviceColours=new Map(),serviceText=new Map();
+let resolveColour=()=> '#c92b38',resolveText=()=> '#fff';
+let routePalette={walk:'#526b80',stale:'#68727c',local:'#ffae00',localText:'#172c42',outline:'#805000'};
+function configureColours(resolve,palette,foreground){resolveColour=resolve;resolveText=foreground;routePalette=palette;serviceColours.clear();serviceText.clear()}
 function colour(line){
  if(!serviceColours.has(line))serviceColours.set(line,resolveColour(line));
  return serviceColours.get(line);
 }
+function colourText(line){if(!serviceText.has(line))serviceText.set(line,resolveText(line));return serviceText.get(line)}
 Object.assign(symbols,{
  list:'M4 6H5M9 6H21M4 12H5M9 12H21M4 18H5M9 18H21',
  map:'M3 5L9 3L15 5L21 3V19L15 21L9 19L3 21ZM9 3V19M15 5V21',

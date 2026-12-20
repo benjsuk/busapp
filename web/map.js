@@ -68,7 +68,7 @@ window.mountMap = async (load,bearing,process) => {
   return minutes?minutes+'m ago':'just now';
  }
  const element=(tag,cls,txt)=>{const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el};
- const badge=line=>{const el=element('span','badge',line);el.style.background=colour(line);return el};
+ const badge=line=>{const el=element('span','badge',line);el.style.background=colour(line);el.style.color=colourText(line);return el};
  function match(d){
   return models.buses?.pins.find(p=>d.tripId&&d.serviceId&&p.trip.tripId===d.tripId&&p.trip.serviceId===d.serviceId);
  }
@@ -137,13 +137,14 @@ window.mountMap = async (load,bearing,process) => {
  function trace(line,split,ink,dashed){
   const shape=JSON.stringify(line);
   if(!strokes.length){
-   strokes=['#98a6b5',ink].map(color=>L.polyline([],{color,weight:5,opacity:.92,interactive:false}).addTo(route));
+   strokes=['#98a6b5',routePalette.outline,ink].map((color,i)=>L.polyline([],{color,weight:i===1?8:5,opacity:.92,interactive:false}).addTo(route));
   }
   const style=ink+'/'+dashed;
   if(shape===geometry&&lastSplit===split&&style===lastStyle)return;
   geometry=shape;lastSplit=split;lastStyle=style;
   strokes[0].setLatLngs(split?line.slice(0,split+1):[]);
-  strokes[1].setStyle({color:ink,dashArray:dashed?'6 7':null}).setLatLngs(line.slice(split));
+  strokes[1].setLatLngs(ink===routePalette.local?line.slice(split):[]);
+  strokes[2].setStyle({color:ink,dashArray:dashed?'6 7':null}).setLatLngs(line.slice(split));
  }
  function board(p,board){
   if(p.cached){
@@ -211,7 +212,7 @@ window.mountMap = async (load,bearing,process) => {
    if(dot.getTooltip())dot.setTooltipContent(tip);else dot.bindTooltip(tip);
    const item=element('button','call '+(past?'past ':'')+(here?'next':''),'');
    item.dataset.key="call-"+i;
-   item.style.setProperty('--ink',ink);
+   item.style.setProperty('--ink',ink);item.style.setProperty('--ink-text',ink===routePalette.local?routePalette.outline:ink);
    const tag=here&&nearest<70?'Selected stop':i===j.next?'Next stop':i===j.due?'Due here now':past?'Passed':'';
    const text=element('span','',r.name);
    if(tag)text.prepend(element('small','',tag));
@@ -276,7 +277,7 @@ window.mountMap = async (load,bearing,process) => {
     node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(p.stale?', last known position':''));
     if(!node.hasAttribute('aria-pressed')||node.ariaPressed!==String(chosen))node.setAttribute('aria-pressed',String(chosen));
     if(bus){
-     node.style.background=p.stale?routePalette.stale:colour(p.line);
+     node.style.background=p.stale?routePalette.stale:colour(p.line);node.style.color=p.stale?'#fff':colourText(p.line);
      node.classList.toggle('stale',!!p.stale);
      node.title=(p.trip?.operator?p.trip.operator+' ':'')+p.line+' '+p.title+(p.stale?' · Last known position':'');
      direction(m,p.routeBearing??p.bearing);
@@ -367,6 +368,7 @@ window.mountMap = async (load,bearing,process) => {
     if(controller.signal.aborted)return;
     if(preview.line.length<2)throw Error();
     const ink=segment.mode==='walk'?routePalette.walk:colour(segment.line);
+    if(ink===routePalette.local)L.polyline(preview.line,{color:routePalette.outline,weight:9,opacity:.95,interactive:false}).addTo(itineraryLayer);
     L.polyline(preview.line,{color:ink,weight:segment.mode==='walk'?4:6,dashArray:segment.mode==='walk'?'5 6':null,opacity:.95,interactive:false}).addTo(itineraryLayer);
     for(const stop of preview.stops){
      const key=stop.point.map(v=>v.toFixed(5)).join(',');if(stopDots.has(key))continue;stopDots.add(key);

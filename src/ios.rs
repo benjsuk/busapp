@@ -172,6 +172,11 @@ unsafe fn board(s: &mut State, p: &Value) {
         let config = msg!(class("UIButtonConfiguration"),"plainButtonConfiguration"=>Id);
         msg!(config,"setTitle:"=>(),ns(&title)=>Id);
         msg!(config,"setSubtitle:"=>(),ns(&subtitle)=>Id);
+        let icon = msg!(class("UIImage"),"systemImageNamed:"=>Id,ns("bus.fill")=>Id);
+        let icon = msg!(icon,"imageWithTintColor:renderingMode:"=>Id,service_ink(row["line"].as_str().unwrap_or(""))=>Id,1=>isize);
+        msg!(config,"setImage:"=>(),icon=>Id);
+        msg!(config,"setImagePadding:"=>(),10.=>f64);
+
         msg!(config,"setTitleAlignment:"=>(),1=>isize);
         msg!(config,"setTitlePadding:"=>(),4.=>f64);
         msg!(config,"setBaseForegroundColor:"=>(),msg!(class("UIColor"),"labelColor"=>Id)=>Id);
@@ -293,7 +298,7 @@ struct State {
     tx: mpsc::Sender<Value>,
     rx: mpsc::Receiver<Value>,
 }
-thread_local! {static STATE:RefCell<Option<State>>=const{RefCell::new(None)}; static ROUTE_FOCUSED:Cell<bool>=const{Cell::new(false)};}
+thread_local! {static STATE:RefCell<Option<State>>=const{RefCell::new(None)}; static ROUTE_FOCUSED:Cell<bool>=const{Cell::new(false)}; static ROUTE_STOP_LINES:RefCell<HashMap<usize,String>>=RefCell::new(HashMap::new());}
 fn state(f: impl FnOnce(&mut State)) {
     STATE.with(|s| {
         if let Ok(mut slot) = s.try_borrow_mut() {
@@ -320,6 +325,7 @@ unsafe fn clear_route_geometry(s: &mut State) {
     msg!(s.map,"removeOverlays:"=>(),lines=>Id);
     for ptr in s.route_stops.drain(..) {
         msg!(s.map,"removeAnnotation:"=>(),ptr as Id=>Id);
+        ROUTE_STOP_LINES.with(|lines| lines.borrow_mut().remove(&ptr));
     }
     s.route_stop_key.clear();
 }
@@ -347,6 +353,7 @@ unsafe fn route_stops(s: &mut State, stops: Vec<Value>) {
     }
     for ptr in s.route_stops.drain(..) {
         msg!(s.map,"removeAnnotation:"=>(),ptr as Id=>Id);
+        ROUTE_STOP_LINES.with(|lines| lines.borrow_mut().remove(&ptr));
     }
     s.route_stop_key = key;
     for stop in stops {
@@ -357,7 +364,11 @@ unsafe fn route_stops(s: &mut State, stops: Vec<Value>) {
         };
         msg!(pin,"setCoordinate:"=>(),coord=>Coord);
         msg!(pin,"setTitle:"=>(),ns(stop["name"].as_str().unwrap_or("Stop"))=>Id);
-        msg!(pin,"setSubtitle:"=>(),ns(&format!("__route_stop__:{}",stop["line"].as_str().unwrap_or("")))=>Id);
+        ROUTE_STOP_LINES.with(|lines| {
+            lines
+                .borrow_mut()
+                .insert(pin as usize, stop["line"].as_str().unwrap_or("").to_owned())
+        });
         msg!(s.map,"addAnnotation:"=>(),pin=>Id);
         s.route_stops.push(pin as usize);
         release(pin);
@@ -593,7 +604,9 @@ unsafe extern "C" fn renderer(_: Id, _: Id, _: Id, line: Id) -> Id {
             .to_string_lossy()
             .into_owned()
     };
-    let color = if label == "passed" {
+    let color = if label == "outline" {
+        colour_ink(crate::appearance::AMBER_OUTLINE)
+    } else if label == "passed" {
         msg!(class("UIColor"),"systemGray2Color"=>Id)
     } else if label == "walk" {
         colour_ink(crate::appearance::WALK)
@@ -603,8 +616,25 @@ unsafe extern "C" fn renderer(_: Id, _: Id, _: Id, line: Id) -> Id {
     msg!(obj,"setStrokeColor:"=>(),color=>Id);
     msg!(obj,"setLineJoin:"=>(),1=>isize);
     msg!(obj,"setLineCap:"=>(),1=>isize);
-    msg!(obj,"setLineWidth:"=>(),5.0=>f64);
+    msg!(obj,"setLineWidth:"=>(),if label=="outline"{8.0}else{5.0}=>f64);
     msg!(obj,"autorelease"=>Id)
+}
+unsafe fn add_route_line(map: Id, coords: &[Coord], style: &str) {
+    if coords.len() < 2 {
+        return;
+    }
+    let add = |title: &str| {
+        let line = msg!(class("MKPolyline"),"polylineWithCoordinates:count:"=>Id,coords.as_ptr()=>*const Coord,coords.len()=>usize);
+        msg!(line,"setTitle:"=>(),ns(title)=>Id);
+        msg!(map,"addOverlay:"=>(),line=>Id);
+    };
+    if style
+        .strip_prefix("bus:")
+        .is_some_and(|line| crate::appearance::service_colour(line) == crate::appearance::LOCAL)
+    {
+        add("outline");
+    }
+    add(style);
 }
 unsafe extern "C" fn marker(_: Id, _: Id, _: Id, pin: Id) -> Id {
     if !msg!(pin,"isKindOfClass:"=>bool,class("MKPointAnnotation")=>Id) {
@@ -618,7 +648,8 @@ unsafe extern "C" fn marker(_: Id, _: Id, _: Id, pin: Id) -> Id {
             .to_string_lossy()
             .into_owned()
     };
-    if let Some(line) = text.strip_prefix("__route_stop__:") {
+    let route_line = ROUTE_STOP_LINES.with(|lines| lines.borrow().get(&(pin as usize)).cloned());
+    if let Some(line) = route_line.as_deref() {
         let obj = msg!(class("MKAnnotationView"),"alloc"=>Id);
         let obj = msg!(obj,"initWithAnnotation:reuseIdentifier:"=>Id,pin=>Id,null_mut()=>Id);
         let icon = msg!(class("UIImage"),"systemImageNamed:"=>Id,ns("circle.inset.filled")=>Id);
@@ -781,14 +812,12 @@ unsafe fn receive(s: &mut State, data: Value) {
             }
             let is_walk = segment["mode"] == "walk";
             walking |= is_walk;
-            let line = msg!(class("MKPolyline"),"polylineWithCoordinates:count:"=>Id,coords.as_ptr()=>*const Coord,coords.len()=>usize);
             let style = if is_walk {
                 "walk".to_owned()
             } else {
                 format!("bus:{}", segment["service"].as_str().unwrap_or(""))
             };
-            msg!(line,"setTitle:"=>(),ns(&style)=>Id);
-            msg!(s.map,"addOverlay:"=>(),line=>Id);
+            add_route_line(s.map, &coords, &style);
             for stop in segment["stops"].as_array().into_iter().flatten() {
                 stops.push(
                     json!({"name":stop["name"],"point":stop["point"],"line":segment["service"]}),
@@ -927,11 +956,7 @@ unsafe fn receive(s: &mut State, data: Value) {
             (&coords[..(split + 1).min(coords.len())], "passed"),
             (&coords[split..], upcoming.as_str()),
         ] {
-            if part.len() > 1 {
-                let line = msg!(class("MKPolyline"),"polylineWithCoordinates:count:"=>Id,part.as_ptr()=>*const Coord,part.len()=>usize);
-                msg!(line,"setTitle:"=>(),ns(title)=>Id);
-                msg!(s.map,"addOverlay:"=>(),line=>Id);
-            }
+            add_route_line(s.map, part, title);
         }
         msg!(s.map,"removeOverlays:"=>(),previous=>Id);
         return;
@@ -1089,6 +1114,7 @@ fn bus_glyph(p: &Value) -> String {
 unsafe fn style_bus(view: Id, label: &str) {
     let stale = label.starts_with('·');
     msg!(view,"setMarkerTintColor:"=>(),if stale{colour_ink(crate::appearance::STALE)}else{service_ink(label)}=>Id);
+    msg!(view,"setGlyphTintColor:"=>(),colour_ink(if stale{crate::appearance::LIGHT_TEXT}else{crate::appearance::service_foreground(label)})=>Id);
     msg!(view,"setGlyphText:"=>(),ns(label.trim_start_matches('·'))=>Id);
 }
 unsafe extern "C" fn low_memory(_: Id, _: Id, _: Id) {

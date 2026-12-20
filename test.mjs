@@ -252,7 +252,13 @@ const focusedXml='<Placemark><LineString><coordinates>-4.24,57.48 -4.23,57.48 -4
 const focusPreview=parse('segmentPreview',{segment:{mode:'bus',from:{lat:57.48,lng:-4.23},to:{lat:57.48,lng:-4.22}},xml:focusedXml});
 assert.deepEqual(focusPreview.stops.map(s=>s.name),['Board','Alight']);
 assert.equal(focusPreview.line.length,2);
-assert.equal(parse('serviceColour','3'),parse('serviceColour','M96'));
+assert.equal(parse('serviceColour','3'),'#ffae00');
+assert.equal(parse('serviceColour','5A'),'#ffae00');
+assert.equal(parse('serviceColour','M96'),'#c92b38');
+assert.equal(parse('serviceColour','100'),'#c92b38');
+assert.equal(parse('serviceColour','E8'),'#007f78');
+assert.equal(parse('serviceForeground','5A'),'#172c42');
+assert.equal(parse('serviceForeground','E8'),'#ffffff');
 assert.equal(parse('serviceColour','E8'),parse('serviceColour','E9'));
 assert.notEqual(parse('serviceColour','3'),parse('serviceColour','E8'));
-console.log('Route stop clipping, Stagecoach blue and Ember green passed');
+console.log('Route stop clipping and standardised route colours passed');
