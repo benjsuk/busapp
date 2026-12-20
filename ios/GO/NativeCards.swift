@@ -217,7 +217,7 @@ private struct GuideStatsCard: View {
                 }
                 HStack(spacing:8) {
                     stat("Stops left",(status["stopsLeft"] as? Int).map(String.init) ?? "—")
-                    stat("ETA",(status["etaMinutes"] as? Int).map { "\($0) min" } ?? "—")
+                    stat(status["etaSource"] as? String == "Scheduled" ? "Scheduled ETA" : "ETA",(status["etaMinutes"] as? Int).map { "\($0) min" } ?? "—")
                     stat("Delay",delay.map { $0 == 0 ? "On time" : "\(abs($0)) min \($0 > 0 ? "late" : "early")" } ?? "Unknown")
                 }
             }.padding(12).background(.white,in:RoundedRectangle(cornerRadius:16))
@@ -382,7 +382,7 @@ private struct GuideDashboard: View {
                     Text(step["detail"] as? String ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     HStack(spacing:8) {
                         metric("Stops left",(status["stopsLeft"] as? Int).map(String.init) ?? "—")
-                        metric("ETA",(status["etaMinutes"] as? Int).map{"\($0)m"} ?? "—")
+                        metric(status["etaSource"] as? String == "Scheduled" ? "Scheduled ETA" : "ETA",(status["etaMinutes"] as? Int).map{"\($0)m"} ?? "—")
                         metric("Delay",delay.map{$0==0 ? "On time":"\(abs($0))m \($0>0 ? "late":"early")"} ?? "—")
                     }
                     VStack(alignment:.leading,spacing:5) {

@@ -17,7 +17,7 @@ private struct JourneySummary: View {
             }
             HStack(spacing: 12) {
                 if let left = state.stopsLeft { Label("\(left) stops", systemImage: "mappin.circle") }
-                if let eta = state.etaMinutes { Label("\(eta) min", systemImage: "clock") }
+                if let eta = state.etaMinutes { Label("\(eta) min" + (state.etaSource == "Scheduled" ? " sched." : ""), systemImage: "clock") }
                 if let delay = state.delayMinutes {
                     Text(delay == 0 ? "On time" : "\(abs(delay)) min \(delay > 0 ? "late" : "early")")
                 }

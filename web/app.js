@@ -573,7 +573,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const hint=guideCard.querySelector('.goHint');if(hint&&hint.textContent!==status.hint)hint.textContent=status.hint;
    if(status.alert&&guideVoice&&!nativeGO&&window.speechSynthesis){const key=guide.index+':'+status.headline;if(key!==guideLastAlert){guideLastAlert=key;speechSynthesis.speak(new SpeechSynthesisUtterance((status.headline||'Your stop is close')+'. '+step.point.title));}}
    const title=guideCard.querySelector('.goTitle');if(title&&title.textContent!==(status.headline||step.title))title.textContent=status.headline||step.title;
-   for(const key of ['currentStop','nextStop','stopsLeft','etaMinutes','delayMinutes']){const node=guideCard.querySelector('.goStat-'+key);if(node){let value=status[key]??'—';if(key==='etaMinutes'&&value!=='—')value+=' min';if(key==='delayMinutes')value=value==='—'?'Unknown':value===0?'On time':Math.abs(value)+' min '+(value>0?'late':'early');if(node.textContent!==String(value))node.textContent=value;}}
+   for(const key of ['currentStop','nextStop','stopsLeft','etaMinutes','delayMinutes']){const node=guideCard.querySelector('.goStat-'+key);if(node){let value=status[key]??'—';if(key==='etaMinutes'&&value!=='—'){value+=' min';node.parentElement.querySelector('small').textContent=status.etaSource==='Scheduled'?'ETA · scheduled':'ETA';}if(key==='delayMinutes')value=value==='—'?'Unknown':value===0?'On time':Math.abs(value)+' min '+(value>0?'late':'early');if(node.textContent!==String(value))node.textContent=value;}}
    if(status.autoAdvance){if(!guideAutoSince)guideAutoSince=Date.now();if(Date.now()-guideAutoSince>6000){guide.index++;guideAutoSince=0;drawGuide();}}else guideAutoSince=0;
   };guideTimer=setInterval(refresh,3000);refresh();
   if(navigator.geolocation)guideWatch=navigator.geolocation.watchPosition(({coords:c})=>{guidePosition={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,speed:c.speed,time:Date.now()};refresh()},()=>{guidePosition=null;refresh()},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});
@@ -588,7 +588,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     for(const row of journey.rows.slice(journey.next??0)){
      choices.append(btn(row.name,()=>{
       const to={title:row.name,lat:row.point[0],lng:row.point[1]},from={title:'Current bus location',lat:current.lat,lng:current.lng};
-      const route={legs:[{line:current.line,tripId:current.trip.tripId,operator:current.trip.operator,destination:current.title,from,to,start:Date.now(),depart:'Now',arrive:row.time||'See timetable',routeRef:current.trip.kmlUrl?.split('/').pop()}]};
+      const route={legs:[{line:current.line,tripId:current.trip.tripId,operator:current.trip.operator,destination:current.title,from,to,start:Date.now(),end:row.scheduled,depart:'Now',arrive:row.time||'See timetable',routeRef:current.trip.kmlUrl?.split('/').pop()}]};
       startGuide(process('guideSteps',{route,to}).slice(2,3),process('mapSegments',{route,from,to}));
      },'stop','option'));
     }page.append(choices);

@@ -125,7 +125,7 @@ import os
         if let current = status["currentStop"] as? String { detail += "\nCurrent: " + current }
         if let next = status["nextStop"] as? String { detail += "\nNext: " + next }
         if let left = status["stopsLeft"] as? Int { detail += "\n\(left) stops left" }
-        if let eta = status["etaMinutes"] as? Int { detail += " · ETA \(eta) min" }
+        if let eta = status["etaMinutes"] as? Int { detail += " · ETA \(eta) min" + (status["etaSource"] as? String == "Scheduled" ? " scheduled" : "") }
         if let delay = status["delayMinutes"] as? Int { detail += delay == 0 ? " · On time" : " · \(abs(delay)) min \(delay > 0 ? "late" : "early")" }
         else { detail += " · Delay unknown" }
         if !webShellOwnsProgress && status["autoAdvance"] as? Bool == true {
@@ -148,7 +148,7 @@ import os
             if UserDefaults.standard.bool(forKey: "busmap-go-voice") { speech.speak(AVSpeechUtterance(string: content.title + ". " + title)) }
         }
         if #available(iOS 16.2, *) {
-            let content = ActivityContent(state: GOAttributes.ContentState(title: title, detail: detail, source: status["source"] as? String ?? "Schedule", step: index + 1, total: steps.count, nextStop: status["nextStop"] as? String, stopsLeft: status["stopsLeft"] as? Int, etaMinutes: status["etaMinutes"] as? Int, delayMinutes: status["delayMinutes"] as? Int), staleDate: Date().addingTimeInterval(90))
+            let content = ActivityContent(state: GOAttributes.ContentState(title: title, detail: detail, source: status["source"] as? String ?? "Schedule", step: index + 1, total: steps.count, nextStop: status["nextStop"] as? String, stopsLeft: status["stopsLeft"] as? Int, etaMinutes: status["etaMinutes"] as? Int, etaSource: status["etaSource"] as? String, delayMinutes: status["delayMinutes"] as? Int), staleDate: Date().addingTimeInterval(90))
             publish(content)
 
         }

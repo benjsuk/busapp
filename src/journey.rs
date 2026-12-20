@@ -16,7 +16,7 @@ fn clock(ms: i64) -> String {
         })
         .unwrap_or_default()
 }
-fn offset(v: &Value) -> Option<(i64, &'static str)> {
+pub(crate) fn offset(v: &Value) -> Option<(i64, &'static str)> {
     for (actual, planned) in [
         ("expectedNextStopArrivalTime", "aimedNextStopArrivalTime"),
         (

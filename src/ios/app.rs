@@ -1068,7 +1068,7 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                     let row=&action[1];
                     let to=json!({"title":row["name"],"lat":row["point"][0],"lng":row["point"][1]});
                     let from=json!({"title":"Current bus location","lat":bus["lat"],"lng":bus["lng"]});
-                    let route=json!({"legs":[{"line":bus["line"],"tripId":bus["trip"]["tripId"],"operator":bus["trip"]["operator"],"destination":bus["title"],"from":from,"to":to,"start":now(),"depart":"Now","arrive":row["time"],"routeRef":bus["trip"]["kmlUrl"].as_str().and_then(|v|v.rsplit('/').next())}]});
+                    let route=json!({"legs":[{"line":bus["line"],"tripId":bus["trip"]["tripId"],"operator":bus["trip"]["operator"],"destination":bus["title"],"from":from,"to":to,"start":now(),"end":row["scheduled"],"depart":"Now","arrive":row["time"],"routeRef":bus["trip"]["kmlUrl"].as_str().and_then(|v|v.rsplit('/').next())}]});
                     let steps=crate::guide::steps(&json!({"route":route,"to":to}));
                     a.guide=json!(steps.as_array().into_iter().flatten().skip(2).take(1).cloned().collect::<Vec<_>>());
                     a.guide_index=0;a.guide_expanded=false;a.screen=11;
