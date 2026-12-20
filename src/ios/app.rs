@@ -1073,15 +1073,15 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                     a.guide=json!(steps.as_array().into_iter().flatten().skip(2).take(1).cloned().collect::<Vec<_>>());
                     a.guide_index=0;a.guide_expanded=false;a.screen=11;
                     super::sync_go(&json!({"steps":a.guide,"index":0}));
-                    super::start_itinerary(s,planner::map_segments(&json!({"route":route,"from":from,"to":to})));
+                    super::start_itinerary(s,planner::map_segments(&json!({"route":route,"from":from,"to":to,"go":true})));
                 }
             }
             "goExpand" => {a.guide_expanded=!a.guide_expanded;}
             "goStart" => {a.guide_expanded=false;
-                a.guide=crate::guide::steps(&json!({"route":action[1],"to":a.points[1]}));
+                a.guide=crate::guide::steps(&json!({"route":action[1],"from":a.points[0],"to":a.points[1]}));
                 a.guide_index=0;a.screen=11;
                 super::sync_go(&json!({"steps":a.guide,"index":a.guide_index}));
-                let segments=planner::map_segments(&json!({"route":action[1],"from":a.points[0],"to":a.points[1]}));
+                let segments=planner::map_segments(&json!({"route":action[1],"from":a.points[0],"to":a.points[1],"go":true}));
                 super::start_itinerary(s,segments);
             }
             "goNext" => {a.guide_index+=1;a.screen=11;super::sync_go(&json!({"steps":a.guide,"index":a.guide_index}));}
@@ -1281,7 +1281,7 @@ pub(super) unsafe fn poll_search(s: &mut State) {
         let selected=p["id"]==s.selected;
         let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);
         if view.is_null(){continue}
-        let scale=if active{1.35}else{1.0};
+        let scale=if active{1.20}else{1.0};
         let current=msg!(view,"transform"=>Affine);
         if current.a!=scale||current.d!=scale{msg!(view,"setTransform:"=>(),Affine{a:scale,b:0.,c:0.,d:scale,tx:0.,ty:0.}=>Affine);}
         let filtered=!s.show_kinds[0]||(!query.is_empty()&&!format!("{} {}",p["line"],p["title"]).to_lowercase().contains(&query));

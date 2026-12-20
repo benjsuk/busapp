@@ -7,3 +7,9 @@
 /windows/target/
 /dist/
 *.pdb
+
+# local tooling and backups
+.wrangler/
+*.zip
+__pycache__/
+*.pyc

@@ -409,6 +409,7 @@ window.mountMap = async (load,bearing,process) => {
     if(controller.signal.aborted)return;
     if(preview.line.length<2)throw Error();
     const ink=segment.mode==='walk'?routePalette.walk:segment.operator==='Highland Council'?'#000000':colour(segment.line);
+    if(preview.approach?.length>1)L.polyline(preview.approach,{color:ink,weight:5,opacity:.30,interactive:false}).addTo(itineraryLayer);
     if(ink===routePalette.local)L.polyline(preview.line,{color:routePalette.outline,weight:9,opacity:.95,interactive:false}).addTo(itineraryLayer);
     L.polyline(preview.line,{color:ink,weight:segment.mode==='walk'?4:6,dashArray:segment.mode==='walk'?'5 6':null,opacity:.95,interactive:false}).addTo(itineraryLayer);
     for(const stop of preview.stops){

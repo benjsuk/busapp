@@ -441,7 +441,7 @@ pub fn map_segments(d: &Value) -> Value {
         let reference = leg["routeRef"]
             .as_str()
             .and_then(|r| r.strip_suffix(".kml"));
-        segments.push(json!({"mode":"bus","operator":leg["operator"],"line":leg["line"],"from":leg["from"],"to":leg["to"],"key":reference}));
+        segments.push(json!({"mode":"bus","operator":leg["operator"],"line":leg["line"],"from":leg["from"],"to":leg["to"],"key":reference,"showApproach":d["go"]==true}));
         previous = &leg["to"];
     }
     if let Some(url) = walk_request(previous, &d["to"]) {
@@ -518,5 +518,5 @@ pub fn segment_preview(d: &Value) -> Value {
             .map(|p| json!({"name":p["title"],"point":[p["lat"],p["lng"]]}))
             .collect(),
     };
-    json!({"line":points[start..=end],"stops":stops})
+    json!({"line":points[start..=end],"stops":stops,"approach":if seg["showApproach"]==true{points[..=start].to_vec()}else{vec![]}})
 }

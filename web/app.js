@@ -453,7 +453,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    {
     const body=el('div','tripBody');body.id='trip-body-'+i;body.inert=i!==expanded;body.setAttribute('aria-hidden',String(i!==expanded));
     const trip=el('div','steps');
-    trip.append(btn('GO · Start journey',()=>{const segments=process('mapSegments',{route:r,from,to});startGuide(process('guideSteps',{route:r,to}),segments)},'location','primary'));
+    trip.append(btn('GO · Start journey',()=>{const segments=process('mapSegments',{route:r,from,to,go:true});startGuide(process('guideSteps',{route:r,from,to}),segments)},'location','primary'));
     trip.append(btn('Show journey on map',()=>{const segments=process('mapSegments',{route:r,from,to});show('Map');cancelLocate();showJourney(segments)},'map','primary'));
     const step=(sym,text,p)=>{
      const n=p?btn(text,()=>move(p),sym,'step'):el('div','step',text);
@@ -589,7 +589,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
      choices.append(btn(row.name,()=>{
       const to={title:row.name,lat:row.point[0],lng:row.point[1]},from={title:'Current bus location',lat:current.lat,lng:current.lng};
       const route={legs:[{line:current.line,tripId:current.trip.tripId,operator:current.trip.operator,destination:current.title,from,to,start:Date.now(),end:row.scheduled,depart:'Now',arrive:row.time||'See timetable',routeRef:current.trip.kmlUrl?.split('/').pop()}]};
-      startGuide(process('guideSteps',{route,to}).slice(2,3),process('mapSegments',{route,from,to}));
+      startGuide(process('guideSteps',{route,to}).slice(2,3),process('mapSegments',{route,from,to,go:true}));
      },'stop','option'));
     }page.append(choices);
    },'route'));return;

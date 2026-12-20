@@ -675,6 +675,8 @@ unsafe extern "C" fn renderer(_: Id, _: Id, _: Id, line: Id) -> Id {
         colour_ink(crate::appearance::AMBER_OUTLINE)
     } else if label == "passed" {
         msg!(class("UIColor"),"systemGray2Color"=>Id)
+    } else if label == "approach" {
+        msg!(colour_ink("#526b80"),"colorWithAlphaComponent:"=>Id,0.30=>f64)
     } else if label == "walk" {
         colour_ink(crate::appearance::WALK)
     } else {
@@ -846,7 +848,7 @@ unsafe fn start_itinerary(s: &mut State, segments: Value) {
                     .map(|xml| crate::planner::segment_preview(&json!({"segment":seg,"xml":xml})))
             };
             if let Some(path) = path.filter(|p| p["line"].as_array().is_some_and(|a| a.len() > 1)) {
-                paths.push(json!({"mode":seg["mode"],"service":if seg["operator"]=="Highland Council"{json!("council-route")}else{seg["line"].clone()},"line":path["line"],"stops":path["stops"]}));
+                paths.push(json!({"mode":seg["mode"],"service":if seg["operator"]=="Highland Council"{json!("council-route")}else{seg["line"].clone()},"line":path["line"],"stops":path["stops"],"approach":path["approach"]}));
             } else {
                 missed += 1;
             }
@@ -885,6 +887,8 @@ unsafe fn receive(s: &mut State, data: Value) {
             } else {
                 format!("bus:{}", segment["service"].as_str().unwrap_or(""))
             };
+            let approach:Vec<Coord>=segment["approach"].as_array().into_iter().flatten().filter_map(|p|Some(Coord{lat:p[0].as_f64()?,lng:p[1].as_f64()?})).collect();
+            add_route_line(s.map,&approach,"approach");
             add_route_line(s.map, &coords, &style);
             for stop in segment["stops"].as_array().into_iter().flatten() {
                 stops.push(
