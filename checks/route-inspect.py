@@ -60,10 +60,11 @@ for query_at in [None, tomorrow]:
     board=json.loads(get(target))
     names={s["StopLabel"]:s.get("Name","") for s in board.get("Stops",{}).get("Stop",[])}
     events=board.get("Events",{}).get("Event",[])
-    count=0
+    count={"1":0,"5A":0}
     for e in events:
         trip=e.get("Trip",{}); service=trip.get("Service",{})
-        if service.get("ServiceNumber")!="1" or "falcon" not in names.get(e["StopLabel"],"").lower():
+        line=service.get("ServiceNumber")
+        if line not in count or count[line]>=5 or "falcon" not in names.get(e["StopLabel"],"").lower():
             continue
         at=int(datetime.fromisoformat(e["ScheduledDepartureTime"]["value"].replace("Z","+00:00")).timestamp()*1000)
         direction={"inbound":"I","outbound":"O"}.get(service.get("Direction"),"U")
@@ -78,15 +79,15 @@ for query_at in [None, tomorrow]:
                 if abs(stamp-at)<=3600000:
                     hints.append((abs(stamp-at),other["StopLabel"],stamp))
         hint=min(hints) if hints else None
-        path="/api/journey/sc-"+"~".join(["1",trip["TripId"],e["StopLabel"],str(at),direction,dest.encode().hex()])
+        path="/api/journey/sc-"+"~".join([line,trip["TripId"],e["StopLabel"],str(at),direction,dest.encode().hex()])
         if hint:path+="~"+hint[1]+"~"+str(hint[2])
         try:
             xml=ET.fromstring(get(path)); status=len(list(xml.iterfind(".//{*}Point")))
-            if status>3 and xml.find(".//{*}LineString") is not None: falcon_matches+=1
+            if line=="1" and status>3 and xml.find(".//{*}LineString") is not None: falcon_matches+=1
         except urllib.error.HTTPError as ex:
             status=ex.read().decode(errors="replace")
-        print("Falcon Square 1:",trip["TripId"],e["StopLabel"],e["ScheduledDepartureTime"]["value"],direction,dest,"hint",hint,"result",status)
-        count+=1
-        if count>=8:break
+        print("Falcon Square",line,trip["TripId"],e["StopLabel"],e["ScheduledDepartureTime"]["value"],direction,dest,"hint",hint,"result",status)
+        count[line]+=1
+        if all(n>=5 for n in count.values()):break
 
 assert falcon_matches>=2, "Falcon Square route 1 full tracks unavailable"
