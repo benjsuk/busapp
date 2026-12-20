@@ -344,7 +344,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 a.label(&format!("GO · Step {} of {}",a.guide_index+1,steps.len()),17.,32.);
                 a.label(step["title"].as_str().unwrap_or("Journey"),26.,70.);
                 a.label(step["detail"].as_str().unwrap_or(""),17.,60.);
-                a.label("Confirm each step as you travel. Use the map to check your stop.",14.,60.);
+                a.label("GO tracks your bus if phone location is unavailable. Check the Live Activity for current guidance.",14.,60.);
                 a.row(step["action"].as_str().unwrap_or("Continue"),json!(["goNext"]));
                 a.row("View this stop on map",json!(["map",step["point"]]));
                 if a.guide_index>0{a.row("Previous step",json!(["goBack"]));}
@@ -921,12 +921,13 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
             "goStart" => {
                 a.guide=crate::guide::steps(&json!({"route":action[1],"to":a.points[1]}));
                 a.guide_index=0;a.screen=11;
+                super::sync_go(&json!({"steps":a.guide,"index":a.guide_index}));
                 let segments=planner::map_segments(&json!({"route":action[1],"from":a.points[0],"to":a.points[1]}));
                 super::start_itinerary(s,segments);
             }
-            "goNext" => {a.guide_index+=1;a.screen=11;}
-            "goBack" => {a.guide_index=a.guide_index.saturating_sub(1);a.screen=11;}
-            "goEnd" => {a.guide=Value::Null;a.guide_index=0;a.screen=1;}
+            "goNext" => {a.guide_index+=1;a.screen=11;super::sync_go(&json!({"steps":a.guide,"index":a.guide_index}));}
+            "goBack" => {a.guide_index=a.guide_index.saturating_sub(1);a.screen=11;super::sync_go(&json!({"steps":a.guide,"index":a.guide_index}));}
+            "goEnd" => {super::sync_go(&Value::Null);a.guide=Value::Null;a.guide_index=0;a.screen=1;}
             "journeyMap" => {
                 let segments = planner::map_segments(
                     &json!({"route":action[1],"from":a.points[0],"to":a.points[1]}),

@@ -481,7 +481,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   }
  }
  const actions=el('div','stopActions');$('#detail').append(actions);
- let guide,guideWatch,guideTimer,wakeLock;
+ let guide,guideWatch,guideTimer,wakeLock,guidePosition;
  const guideCard=el('section','goCard');guideCard.hidden=true;guideCard.setAttribute('aria-label','Active journey');document.body.append(guideCard);
  function stopGuide(){guide=null;guideCard.hidden=true;if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{}}
  function drawGuide(){
@@ -489,29 +489,35 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   if(!step){guideCard.append(el('strong','','You’ve arrived'),btn('Finish journey',stopGuide,'check'));return}
   const top=el('div','goTop');top.append(el('small','','GO · Step '+(guide.index+1)+' of '+guide.steps.length),btn('End',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round'));guideCard.append(top);
   const title=el('strong','goTitle',step.title);title.setAttribute('aria-live','polite');guideCard.append(title,el('p','',step.detail));
-  const hint=el('p','goHint',guide.hint||'Keep Busmap open for location guidance. Confirm each step below.');guideCard.append(hint);
+  const hint=el('p','goHint',guide.hint||'Tracking your journey…');guideCard.append(hint);
   const actions=el('div','goActions');if(guide.index)actions.append(btn('Back',()=>{guide.index--;guide.hint='';drawGuide()},'back'));
   actions.append(btn(step.action,()=>{guide.index++;guide.hint='';drawGuide()},'check','primary'),btn('View map',()=>{show('Map');const p=step.point;if(p?.lat&&p?.lng)map.panTo([p.lat,p.lng])},'map'));guideCard.append(actions);
   try{storage?.setItem('active-guide',JSON.stringify(guide))}catch{}
  }
  function startGuide(steps,segments){stopGuide();guide={steps,index:0,hint:'',segments};show('Map');cancelLocate();showJourney(segments);guideCard.hidden=false;drawGuide();
   navigator.wakeLock?.request('screen').then(lock=>wakeLock=lock).catch(()=>{});
-  if(navigator.geolocation)guideWatch=navigator.geolocation.watchPosition(({coords:c})=>{
-   const step=guide?.steps[guide.index],p=step?.point;if(!p||c.accuracy>100)return;
-   const metres=111195*Math.hypot(c.latitude-p.lat,(c.longitude-p.lng)*Math.cos(c.latitude*Math.PI/180));
-   const hint=step.mode==='ride'?(metres<150?'Your stop is close. Check the stop name before getting off.':Math.round(metres)+' m from your alighting stop'):metres<80?'You are close to this stop or destination.':Math.round(metres)+' m to this step';
-   if(hint!==guide.hint){guide.hint=hint;drawGuide()}
-  },()=>{if(guide){guide.hint='Location unavailable. Use the map and confirm each step manually.';drawGuide()}},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});
+  const refresh=()=>{if(!guide)return;const step=guide.steps[guide.index];if(!step)return;
+   const status=process('guideStatus',{step,buses:[...cache.buses.values()],position:guidePosition,now:Date.now()});guide.hint=status.hint;
+   const hint=guideCard.querySelector('.goHint');if(hint&&hint.textContent!==status.hint)hint.textContent=status.hint;
+  };guideTimer=setInterval(refresh,3000);refresh();
+  if(navigator.geolocation)guideWatch=navigator.geolocation.watchPosition(({coords:c})=>{guidePosition={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,time:Date.now()};refresh()},()=>{guidePosition=null;refresh()},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});
  }
  try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps.slice(saved.index),saved.segments),0)}catch{}
  const selectActions=p=>{
-  actions.hidden=!!p.line&&!p.trip?.demo;actions.replaceChildren();if(p.trip?.demo){
-   actions.append(btn('Follow demo',()=>{show('Map');map.panTo([p.lat,p.lng]);document.dispatchEvent(new CustomEvent('followdemo',{detail:p.id}))},'location'),btn('GO demo',()=>{
-    const calls=p.trip.demoCalls,last=calls.at(-1),first=calls[0],to={title:last.name,lat:last.point[0],lng:last.point[1]},from={title:first.name,lat:first.point[0],lng:first.point[1]};
-    const route={legs:[{line:'DEMO',operator:'Demo simulation',destination:last.name,from,to,start:first.scheduled,end:last.scheduled,depart:'Now',arrive:'Demo arrival',routeRef:'00000000-0000-4000-8000-000000000001.kml'}],end:last.scheduled};
-    startGuide(process('guideSteps',{route,to}).slice(2),process('mapSegments',{route,from,to}));
+  actions.hidden=false;actions.replaceChildren();if(p.line){
+   actions.append(btn('Follow',()=>{show('Map');map.panTo([p.lat,p.lng]);document.dispatchEvent(new CustomEvent('followbus',{detail:p.id}))},'location'),btn('GO',()=>{
+    const current=cache.buses.get(p.id)||p,journey=current.guideRoute;
+    if(!journey?.rows?.length){toast('The route is still loading. Try again shortly.');return}
+    show('Cluster');header('Where are you getting off?',()=>show('Map'));const choices=el('div','options');
+    for(const row of journey.rows.slice(journey.next??0)){
+     choices.append(btn(row.name,()=>{
+      const to={title:row.name,lat:row.point[0],lng:row.point[1]},from={title:'Current bus location',lat:current.lat,lng:current.lng};
+      const route={legs:[{line:current.line,tripId:current.trip.tripId,operator:current.trip.operator,destination:current.title,from,to,start:Date.now(),depart:'Now',arrive:row.time||'See timetable',routeRef:current.trip.kmlUrl?.split('/').pop()}]};
+      startGuide(process('guideSteps',{route,to}).slice(2),process('mapSegments',{route,from,to}));
+     },'stop','option'));
+    }page.append(choices);
    },'route'));return;
-  }if(p.line)return;
+  }
   actions.append(btn('From here',()=>{from=clean(p);shown=[];show('Plan')},'route'),btn('To here',()=>{to=clean(p);shown=[];show('Plan')},'pin'),btn('Save',()=>{show('Saved');storePlace(p,saved)},'heart'));
  };
  selectActions.cluster=(items,choosePin)=>{

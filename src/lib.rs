@@ -19,6 +19,7 @@ pub fn model(input: &str) -> String {
 }
 
 pub fn model_value(kind: &str, d: &Value) -> Value {
+    if kind == "guideStatus" {return guide::status(d);}
     if kind == "guideSteps" { return guide::steps(d); }
     if kind == "version" {
         return json!(env!("CARGO_PKG_VERSION"));

@@ -140,7 +140,7 @@ impl Leg<'_> {
             let hint = self.b.stop["id"].as_str().zip(self.b.scheduled);
             crate::feed::route_reference(&self.a.trip, self.a.stop["id"].as_str()?, at, hint)
         });
-        json!({"routeRef":reference,"line":self.a.line,"operator":self.a.operator,"destination":self.a.dest,"from":self.a.stop,"to":self.b.stop,"start":self.start,"end":self.end,"depart":clock(self.start),"arrive":clock(self.end)})
+        json!({"tripId":self.a.trip["TripId"],"serviceId":self.a.trip["Service"]["ServiceId"],"routeRef":reference,"line":self.a.line,"operator":self.a.operator,"destination":self.a.dest,"from":self.a.stop,"to":self.b.stop,"start":self.start,"end":self.end,"depart":clock(self.start),"arrive":clock(self.end)})
     }
 }
 fn legs<'a>(a: &'a [Call], b: &'a [Call]) -> Vec<Leg<'a>> {
