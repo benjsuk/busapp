@@ -28,8 +28,8 @@ const noGeometry=parse('scheduledJourney',{calls:[{name:'Falcon Sq',point:[57.48
 assert.equal(noGeometry.rows[0].name,'Falcon Sq');
 assert.deepEqual(noGeometry.line,[]);
 assert.equal(parse('journey',{trip:{...trip,latitude:57.48,longitude:-4.22},xml}).next,route.next);
-assert.match(route.rows[2].time,/interpolated.*2 min late/);
-assert.match(route.rows[3].time,/scheduled.*2 min late/);
+assert.match(route.rows[2].time,/^~\d{2}:\d{2} · 2 min late$/);
+assert.match(route.rows[3].time,/^~\d{2}:\d{2} · 2 min late$/);
 const realStop={StopLabel:'6700600044A',Name:'Falcon Sq',Geocode:{Latitude:57.479,Longitude:-4.222}};
 const data={Stops:{Stop:[realStop]},Events:{Event:[{StopLabel:realStop.StopLabel,Trip:event.Trip,ScheduledDepartureTime:{value:'2026-12-19T16:11:00.000Z'}}]}};
 assert.match(parse('stops',data).pins[0].rows[0],/16:11 scheduled/);

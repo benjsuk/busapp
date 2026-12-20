@@ -233,12 +233,14 @@ window.mountMap = async (load,bearing,process) => {
    const tag=here&&nearest<70?'Selected stop':i===j.next?'Next stop':i===j.due?'Due here now':past?'Passed':'';
    const text=element('span','',r.name);
    if(tag)text.prepend(element('small','',tag));
-   let time=r.time.replace(' interpolated','').replace(' scheduled','').replace(' · delay unknown','');
+   const rawTime=r.time,compact=!rawTime.includes(' interpolated')&&!rawTime.includes(' scheduled')&&!rawTime.includes('est.');
+   let time=rawTime.replace(' interpolated','').replace(' scheduled','').replace(' · delay unknown','');
    if(here&&nearest<70&&departure&&(!time||time.startsWith('~')))time=departure.time.split(' ')[0]+(time.includes(' · ')?time.slice(time.indexOf(' · ')):'');
    const parts=time.split(' · ');
-   const clock=element('span','when',parts[1]?.replace('est. ','~')||parts[0]);
-   if(parts[1])clock.setAttribute('aria-label','Estimated '+parts[1].slice(5));
-   if(parts[2])clock.append(element('small','',parts[2]));
+   const clockText=compact?(parts[0]||''):(parts[1]?.replace('est. ','~')||parts[0]||''),statusText=compact?parts[1]:parts[2];
+   const clock=element('span','when',clockText);
+   if(clockText.startsWith('~'))clock.setAttribute('aria-label','Estimated arrival '+clockText.slice(1));
+   if(statusText)clock.append(element('small','',statusText));
    item.append(text,clock);item.title=r.time;
    item.onclick=()=>{sheet.collapse();map.panTo(r.point)};info.append(item);
    if(here)focusRow=item;

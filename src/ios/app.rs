@@ -170,7 +170,7 @@ impl App {
     }
     pub(super) unsafe fn apply(&self, map: Id) {
         let accent=colour_ink(match self.prefs["accent"].as_u64(){
-            Some(1)=>"#813a87",Some(2)=>"#007363",Some(3)=>"#a63b20",Some(4)=>"#45566d",_=>"#1456ac"
+            Some(1)=>"#813a87",Some(2)=>"#007363",Some(3)=>"#e87513",Some(4)=>"#45566d",_=>"#1456ac"
         });
         msg!(self.root,"setOverrideUserInterfaceStyle:"=>(),1=>isize);
         msg!(self.root,"setTintColor:"=>(),accent=>Id);
@@ -646,7 +646,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             {
             for (key, options) in [
                 ("style", &["Calm", "Detailed", "Satellite"][..]),
-                ("accent", &["Ocean", "Plum", "Forest", "Sunset", "Slate"][..]),
+                ("accent", &["Ocean", "Plum", "Forest", "Trump", "Slate"][..]),
             ] {
                 a.label(
                     if key == "style" {

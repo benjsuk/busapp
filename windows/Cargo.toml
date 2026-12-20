@@ -1,6 +1,6 @@
 [package]
 name = "busmap-windows"
-version = "0.2.0"
+version = "1.6.22"
 edition = "2024"
 rust-version = "1.95"
 
@@ -8,20 +8,11 @@ rust-version = "1.95"
 name = "Busmap"
 path = "src/main.rs"
 
-[dependencies]
-busapp = { path = ".." }
-eframe = { version = "=0.33.3", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "x11", "wayland"] }
-wgpu = { version = "=27.0.1", default-features = false, features = ["dx12", "vulkan", "wgsl"] }
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "http2"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-chrono = { version = "0.4", features = ["clock"] }
-chrono-tz = "0.10"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-uuid = { version = "1", features = ["v4"] }
-
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61.3", features = ["Devices_Geolocation", "Foundation", "Win32_System_Com"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+winit = "=0.30.13"
+wry = "=0.58.2"
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 opt-level = 3

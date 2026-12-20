@@ -220,37 +220,26 @@ pub fn plan(data: &Value) -> Value {
         });
         let mut label = String::new();
         if let Some(time) = t {
-            label = if anchors[i].is_some() {
-                format!("{} scheduled", clock(time))
-            } else {
-                format!("~{} interpolated", clock(time))
-            };
+            let approximate = anchors[i].is_none();
+            label = if approximate { format!("~{}", clock(time)) } else { clock(time) };
             if Some(time) <= num(v, "lastSeenAtTelemetrySource") {
                 due_idx = Some(i)
             }
             if i >= next {
-                if let Some(expected) = ember_calls
+                let ember_expected = ember_calls
                     .and_then(|calls| calls[i]["expected"].as_i64())
-                    .and_then(|expected| crate::feed::ember_expected(time, expected))
-                {
-                    label.push_str(&format!(
-                        " · est. {} · {}",
-                        clock(expected),
-                        delay((expected - time) / 60000)
-                    ));
+                    .and_then(|expected| crate::feed::ember_expected(time, expected));
+                let (expected, prefix) = if let Some(expected) = ember_expected {
+                    (Some(expected), "")
                 } else if let Some((ms, kind)) = delta {
-                    let prefix = if i == next && kind == "At least" {
-                        "≥ "
-                    } else {
-                        ""
-                    };
-                    label.push_str(&format!(
-                        " · est. {} · {prefix}{}",
-                        clock(time + ms),
-                        delay(ms / 60000)
-                    ))
+                    (Some(time + ms), if i == next && kind == "At least" { "At least " } else { "" })
                 } else {
-                    label.push_str(" · delay unknown")
+                    (None, "")
+                };
+                if let Some(expected) = expected {
+                    label = format!("~{} · {prefix}{}", clock(expected), delay((expected - time) / 60000));
+                } else {
+                    label.push_str(" · Delay unknown")
                 }
             }
         }

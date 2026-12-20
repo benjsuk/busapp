@@ -1,8 +1,8 @@
-name: Windows GPU build
+name: Windows desktop build
 on:
   push:
     branches: [main]
-    paths: ['windows/**', '.github/workflows/windows.yml']
+    paths: ['windows/**', 'Cargo.toml', 'Cargo.lock', '.github/workflows/windows.yml']
   workflow_dispatch:
 
 permissions:
@@ -11,8 +11,6 @@ permissions:
 jobs:
   build:
     runs-on: windows-2025
-    env:
-      RUSTFLAGS: "-C target-feature=+crt-static"
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust
@@ -27,8 +25,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             windows/target
-          key: cargo-gpu-windows-${{ hashFiles('windows/Cargo.toml', 'windows/Cargo.lock', 'Cargo.toml', 'Cargo.lock') }}
-          restore-keys: cargo-gpu-windows-
+          key: cargo-webview-windows-${{ hashFiles('windows/Cargo.toml', 'windows/Cargo.lock', 'Cargo.toml', 'Cargo.lock') }}
+          restore-keys: cargo-webview-windows-
       - name: Resolve dependency lock
         shell: pwsh
         run: |
@@ -36,10 +34,10 @@ jobs:
           Write-Host "BUSMAP_WINDOWS_LOCK_START"
           Get-Content windows/Cargo.lock
           Write-Host "BUSMAP_WINDOWS_LOCK_END"
-      - name: Build Rust GPU app
+      - name: Build Rust WebView desktop app
         shell: pwsh
         run: cargo build --locked --release --manifest-path windows/Cargo.toml
-      - name: Check Windows source
+      - name: Check Windows app
         shell: pwsh
         run: cargo test --locked --release --manifest-path windows/Cargo.toml
       - name: Package portable Rust executable
@@ -61,29 +59,18 @@ jobs:
         shell: pwsh
         env:
           BUSMAP_SMOKE_TEST: '1'
-          BUSMAP_STARTUP_LOG: ${{ github.workspace }}\dist\startup.log
-          BUSMAP_SMOKE_SCREENSHOT: ${{ github.workspace }}\dist\gpu-ui.png
         run: |
           $app = Start-Process -FilePath (Resolve-Path "dist/Busmap/Busmap.exe") -WorkingDirectory (Resolve-Path "dist/Busmap") -PassThru
           try {
-            Start-Sleep -Seconds 12
+            Start-Sleep -Seconds 15
             $app.Refresh()
             if ($app.HasExited) {
-              if (Test-Path dist/startup.log) { Get-Content dist/startup.log }
               throw "Busmap exited during startup ($($app.ExitCode))"
             }
-            Write-Host "Native GPU process running. Window: $($app.MainWindowTitle)"
-            if ($app.MainWindowHandle -eq 0) { Write-Host "No interactive window handle was published on this runner." }
+            Write-Host "Busmap WebView desktop process is running. Window: $($app.MainWindowTitle)"
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Windows-UI-audit
-          path: |
-            dist/gpu-ui.png
-            dist/startup.log
       - uses: actions/upload-artifact@v4
         with:
           name: Busmap-Windows-x64
@@ -121,6 +108,6 @@ jobs:
             exit 0
           }
           $exe = Get-ChildItem release -Filter "Busmap-*-Windows-x64.exe" | Select-Object -First 1
-          $notes = "Native Rust Windows x64 app with a GPU-rendered interface (wgpu). Download the EXE and run it directly, or extract the ZIP. No installer, WebView2, Windows App Runtime or administrator rights required. An appropriate graphics driver and internet connection are needed. The executable is unsigned."
+          $notes = "Rust Windows x64 desktop app with a custom native title bar and persistent WebView2 app profile. It opens the live Busmap app, so web updates arrive without replacing the executable. Download the portable EXE and run it directly, or extract the ZIP. No installer or administrator rights required. Windows 11 includes WebView2; Windows 10 may need Microsoft's Evergreen WebView2 Runtime. The executable is unsigned."
           gh release create $tag $zip.FullName $exe.FullName --repo $env:GH_REPO --target "${{ github.sha }}" --title "Busmap $version" --notes $notes
           if ($LASTEXITCODE -ne 0) { throw "Release publication failed" }

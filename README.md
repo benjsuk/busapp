@@ -4,7 +4,7 @@ Inverness-first Stagecoach tracker deployed at https://busapp.benjs.uk. The map 
 
 ## Design and data
 
-The native iPhone client uses Rust and Apple MapKit through the arm64 Objective-C runtime. The web client calls the shared Rust parser and journey calculations as WebAssembly. The web map uses the Google Maps JavaScript API with custom OverlayView markers and native polylines. Leaflet loads only for the OpenStreetMap fallback if the SDK cannot load. Windows renders Google Map Tiles directly using wgpu, with native OpenStreetMap fallback and a local tile cache. The service worker bypasses Google resources.
+The native iPhone client uses Rust and Apple MapKit through the arm64 Objective-C runtime. The web client calls the shared Rust parser and journey calculations as WebAssembly. The web map uses the Google Maps JavaScript API with custom OverlayView markers and native polylines. Leaflet loads only for the OpenStreetMap fallback if the SDK cannot load. Windows hosts the same web app in a Rust WebView2 desktop shell with a custom draggable title bar and native window controls. The service worker bypasses Google resources.
 
 The gateway uses the endpoints in [staged](https://github.com/benjsuk/staged/blob/main/src/App.tsx). It requests stop events within 670 m of the centre and vehicles within 20 km. A wider area can contain services outside the visible map. Live stop requests include up to 300 events starting 45 minutes in the past. Overdue calls are shown when a fresh vehicle report indicates that the bus has not passed the stop or a later prediction is still pending. Reports older than 90 seconds cannot keep expired calls on the board. Stop labels join the two TIS collections. Vehicle positions refresh every 15 seconds while visible. Live trip matching requires both service ID and trip ID.
 
@@ -29,7 +29,7 @@ Deploy worker.mjs with generated assets.mjs as ES modules to the Cloudflare Work
 
 ## Windows
 
-The Windows client is a fully native Rust desktop application. egui and wgpu render map tiles, vehicle markers, route lines and application controls directly on the GPU. It uses the shared Rust library, the same backend and an app-local settings file. Download a portable Windows x64 executable or ZIP from [GitHub Releases](https://github.com/benjsuk/busapp/releases). See [Windows build instructions](windows/README.md).
+The Windows client is a Rust desktop shell around the live PWA, so it shares the web app's map, journey planning, live data and visual updates. A custom Busmap title bar provides drag, minimise, maximise and close controls while keeping the familiar app layout. It stores the WebView2 profile under the current Windows user and requires no administrator rights. Windows 11 includes the WebView2 Runtime; some Windows 10 installations may need Microsoft's free [Evergreen WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Download a portable Windows x64 executable or ZIP from [GitHub Releases](https://github.com/benjsuk/busapp/releases). See [Windows build instructions](windows/README.md).
 
 ## iPhone
 
@@ -76,6 +76,6 @@ Busmap integrates Ember's official static GTFS and GTFS-Realtime data with Stage
 
 ### Quick web deployment
 
-On Carbon or another machine with Wrangler logged in, run `scripts/deploy-web.sh --bump`. This increments the shared Rust and native iOS version, builds and packs the web app, and deploys the existing Cloudflare Worker. Use `--bump-minor` for a new feature release. Commit the updated version files with the app changes. GitHub Actions will publish a version change automatically when the repository has a Cloudflare Workers Scripts write token in the `CLOUDFLARE_API_TOKEN` Actions secret.
+On Carbon or another machine with Wrangler logged in, run `scripts/deploy-web.sh --bump`. This increments the shared Rust, native iOS and Windows versions, builds and packs the web app, and deploys the existing Cloudflare Worker. Use `--bump-minor` for a new feature release. Commit the updated version files with the app changes. GitHub Actions will publish a version change automatically when the repository has a Cloudflare Workers Scripts write token in the `CLOUDFLARE_API_TOKEN` Actions secret.
 
 The journey map displays published bus tracks clipped to boarding and alighting stops, and pedestrian routes requested on selection. Unavailable segments remain undrawn.

@@ -233,7 +233,7 @@ private struct SettingsCard: View {
     let index:UInt
     let tint:Color
     private var prefs:[String:Any] {data["prefs"] as? [String:Any] ?? [:]}
-    private let accents:[Color] = [.init(red:0.08,green:0.34,blue:0.67),.init(red:0.51,green:0.23,blue:0.53),.init(red:0,green:0.45,blue:0.39),.init(red:0.65,green:0.23,blue:0.13),.init(red:0.27,green:0.34,blue:0.43)]
+    private let accents:[Color] = [.init(red:0.08,green:0.34,blue:0.67),.init(red:0.51,green:0.23,blue:0.53),.init(red:0,green:0.45,blue:0.39),.init(red:0.91,green:0.459,blue:0.0745),.init(red:0.27,green:0.34,blue:0.43)]
     private func choice(_ name:String,_ offset:UInt,_ selected:Bool,_ dot:Color?=nil) -> some View {
         Button {nativeAction(index+offset)} label: {
             HStack(spacing:5) {
@@ -254,7 +254,7 @@ private struct SettingsCard: View {
             HStack(spacing:8) {ForEach(0..<3,id:\.self){i in choice(["Calm","Detailed","Satellite"][i],UInt(i),(prefs["style"] as? Int ?? 0)==i)}}
             Text("Accent colour").font(.headline).foregroundStyle(.secondary)
             LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
-                ForEach(0..<5,id:\.self){i in choice(["Ocean","Plum","Forest","Sunset","Slate"][i],UInt(i+3),(prefs["accent"] as? Int ?? 0)==i,accents[i])}
+                ForEach(0..<5,id:\.self){i in choice(["Ocean","Plum","Forest","Trump","Slate"][i],UInt(i+3),(prefs["accent"] as? Int ?? 0)==i,accents[i])}
             }
             Text("Preferences").font(.headline).foregroundStyle(.secondary)
             VStack(spacing:0) {
@@ -324,10 +324,14 @@ private struct RouteTimeline:View {
                         if highlighted {Text(i==next ? "Next stop" : "Selected stop").font(.caption.weight(.semibold)).foregroundStyle(ink)}
                         Text(row["name"] as? String ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(busmapInk)
                     }.frame(maxWidth:.infinity,alignment:.leading)
-                    let parts=(row["time"] as? String ?? "").replacingOccurrences(of:" interpolated",with:"").replacingOccurrences(of:" scheduled",with:"").components(separatedBy:" · ")
+                    let rawTime=row["time"] as? String ?? ""
+                    let compact = !rawTime.contains(" interpolated") && !rawTime.contains(" scheduled") && !rawTime.contains("est.")
+                    let parts=rawTime.replacingOccurrences(of:" interpolated",with:"").replacingOccurrences(of:" scheduled",with:"").components(separatedBy:" · ")
                     VStack(alignment:.trailing,spacing:3) {
-                        Text(parts.count>1 && parts[1].hasPrefix("est. ") ? parts[1].replacingOccurrences(of:"est. ",with:"~") : (parts.first ?? "")).font(.subheadline.weight(.bold)).foregroundStyle(busmapInk)
-                        if let delay=parts.last,parts.count>2 {Text(delay).font(.caption.weight(.semibold)).foregroundStyle(delay.contains("late") ? Color(red:0.65,green:0.25,blue:0.12) : Color.secondary)}
+                        let time=compact ? (parts.first ?? "") : (parts.count>1 && parts[1].hasPrefix("est. ") ? parts[1].replacingOccurrences(of:"est. ",with:"~") : (parts.first ?? ""))
+                        let status=compact ? (parts.count>1 ? parts[1] : nil) : (parts.count>2 ? parts[2] : nil)
+                        Text(time).font(.subheadline.weight(.bold)).foregroundStyle(busmapInk)
+                        if let status {Text(status).font(.caption.weight(.semibold)).foregroundStyle(status.contains("late") ? Color(red:0.65,green:0.25,blue:0.12) : Color.secondary)}
                     }.multilineTextAlignment(.trailing).frame(minWidth:64,alignment:.trailing)
                 }.frame(minHeight:44).padding(.horizontal,6)
                  .background(highlighted ? ink.opacity(0.10) : Color.clear,in:RoundedRectangle(cornerRadius:12))
