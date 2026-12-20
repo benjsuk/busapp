@@ -76,6 +76,7 @@ const native={
 };
 class Overlay {
  static preventMapHitsAndGesturesFrom(){}
+ static preventMapHitsFrom(){}
  setMap(map){this.map=map;if(map){this.onAdd();this.draw()}else this.onRemove()}
  getMap(){return this.map}
  getPanes(){return {overlayMouseTarget:{append:n=>nodes.add(n)}}}

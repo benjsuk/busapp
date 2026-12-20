@@ -4,6 +4,7 @@ mod board;
 mod cluster;
 mod direction;
 mod feed;
+mod guide;
 #[cfg(any(target_os = "ios", feature = "ios-check"))]
 mod ios;
 mod journey;
@@ -18,6 +19,7 @@ pub fn model(input: &str) -> String {
 }
 
 pub fn model_value(kind: &str, d: &Value) -> Value {
+    if kind == "guideSteps" { return guide::steps(d); }
     if kind == "version" {
         return json!(env!("CARGO_PKG_VERSION"));
     }

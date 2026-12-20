@@ -453,6 +453,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    {
     const body=el('div','tripBody');body.id='trip-body-'+i;body.inert=i!==expanded;body.setAttribute('aria-hidden',String(i!==expanded));
     const trip=el('div','steps');
+    trip.append(btn('GO · Start journey',()=>{const segments=process('mapSegments',{route:r,from,to});startGuide(process('guideSteps',{route:r,to}),segments)},'location','primary'));
     trip.append(btn('Show journey on map',()=>{const segments=process('mapSegments',{route:r,from,to});show('Map');cancelLocate();showJourney(segments)},'map','primary'));
     const step=(sym,text,p)=>{
      const n=p?btn(text,()=>move(p),sym,'step'):el('div','step',text);
@@ -480,6 +481,29 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   }
  }
  const actions=el('div','stopActions');$('#detail').append(actions);
+ let guide,guideWatch,guideTimer,wakeLock;
+ const guideCard=el('section','goCard');guideCard.hidden=true;guideCard.setAttribute('aria-label','Active journey');document.body.append(guideCard);
+ function stopGuide(){guide=null;guideCard.hidden=true;if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{}}
+ function drawGuide(){
+  if(!guide)return;const step=guide.steps[guide.index];guideCard.replaceChildren();
+  if(!step){guideCard.append(el('strong','','You’ve arrived'),btn('Finish journey',stopGuide,'check'));return}
+  const top=el('div','goTop');top.append(el('small','','GO · Step '+(guide.index+1)+' of '+guide.steps.length),btn('End',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round'));guideCard.append(top);
+  const title=el('strong','goTitle',step.title);title.setAttribute('aria-live','polite');guideCard.append(title,el('p','',step.detail));
+  const hint=el('p','goHint',guide.hint||'Keep Busmap open for location guidance. Confirm each step below.');guideCard.append(hint);
+  const actions=el('div','goActions');if(guide.index)actions.append(btn('Back',()=>{guide.index--;guide.hint='';drawGuide()},'back'));
+  actions.append(btn(step.action,()=>{guide.index++;guide.hint='';drawGuide()},'check','primary'),btn('View map',()=>{show('Map');const p=step.point;if(p?.lat&&p?.lng)map.panTo([p.lat,p.lng])},'map'));guideCard.append(actions);
+  try{storage?.setItem('active-guide',JSON.stringify(guide))}catch{}
+ }
+ function startGuide(steps,segments){stopGuide();guide={steps,index:0,hint:'',segments};show('Map');cancelLocate();showJourney(segments);guideCard.hidden=false;drawGuide();
+  navigator.wakeLock?.request('screen').then(lock=>wakeLock=lock).catch(()=>{});
+  if(navigator.geolocation)guideWatch=navigator.geolocation.watchPosition(({coords:c})=>{
+   const step=guide?.steps[guide.index],p=step?.point;if(!p||c.accuracy>100)return;
+   const metres=111195*Math.hypot(c.latitude-p.lat,(c.longitude-p.lng)*Math.cos(c.latitude*Math.PI/180));
+   const hint=step.mode==='ride'?(metres<150?'Your stop is close. Check the stop name before getting off.':Math.round(metres)+' m from your alighting stop'):metres<80?'You are close to this stop or destination.':Math.round(metres)+' m to this step';
+   if(hint!==guide.hint){guide.hint=hint;drawGuide()}
+  },()=>{if(guide){guide.hint='Location unavailable. Use the map and confirm each step manually.';drawGuide()}},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});
+ }
+ try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps.slice(saved.index),saved.segments),0)}catch{}
  const selectActions=p=>{
   actions.hidden=!!p.line;actions.replaceChildren();if(p.line)return;
   actions.append(btn('From here',()=>{from=clean(p);shown=[];show('Plan')},'route'),btn('To here',()=>{to=clean(p);shown=[];show('Plan')},'pin'),btn('Save',()=>{show('Saved');storePlace(p,saved)},'heart'));

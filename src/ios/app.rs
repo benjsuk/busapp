@@ -77,6 +77,8 @@ pub(super) struct App {
     arrive_by: bool,
     draft_at: i64,
     results: Value,
+    guide: Value,
+    guide_index: usize,
     note: String,
 }
 impl App {
@@ -138,6 +140,8 @@ impl App {
             arrive_by: false,
             draft_at: 0,
             results: Value::Null,
+            guide: Value::Null,
+            guide_index: 0,
             note: String::new(),
         }
     }
@@ -325,6 +329,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 "Departure time"
             },
             "Choose a bus or stop",
+            "GO journey",
         ][a.screen],
         27.,
         42.,
@@ -333,7 +338,21 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
         a.label(&a.note.clone(), 15., 50.)
     }
     match a.screen {
+        11 => {
+            let steps=a.guide.as_array().cloned().unwrap_or_default();
+            if let Some(step)=steps.get(a.guide_index){
+                a.label(&format!("GO · Step {} of {}",a.guide_index+1,steps.len()),17.,32.);
+                a.label(step["title"].as_str().unwrap_or("Journey"),26.,70.);
+                a.label(step["detail"].as_str().unwrap_or(""),17.,60.);
+                a.label("Confirm each step as you travel. Use the map to check your stop.",14.,60.);
+                a.row(step["action"].as_str().unwrap_or("Continue"),json!(["goNext"]));
+                a.row("View this stop on map",json!(["map",step["point"]]));
+                if a.guide_index>0{a.row("Previous step",json!(["goBack"]));}
+            }else{a.label("You've arrived",26.,80.);}
+            a.row("End journey",json!(["goEnd"]));
+        }
         1 => {
+            if !a.guide.is_null(){a.row("Resume GO journey",json!(["screen",11]));}
             let from = if a.points[0].is_null() {
                 "Current location"
             } else {
@@ -382,6 +401,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                     19.,
                     36.,
                 );
+                a.row("GO · Start journey", json!(["goStart", r]));
                 a.row("Show journey on map", json!(["journeyMap", r]));
                 if r["mode"] == "walk" {
                     let metres = r["distanceMetres"].as_f64().unwrap_or_default();
@@ -898,6 +918,15 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                 let options = msg!(class("NSDictionary"),"dictionary"=>Id);
                 msg!(application,"openURL:options:completionHandler:"=>(),url=>Id,options=>Id,null_mut()=>Id);
             }
+            "goStart" => {
+                a.guide=crate::guide::steps(&json!({"route":action[1],"to":a.points[1]}));
+                a.guide_index=0;a.screen=11;
+                let segments=planner::map_segments(&json!({"route":action[1],"from":a.points[0],"to":a.points[1]}));
+                super::start_itinerary(s,segments);
+            }
+            "goNext" => {a.guide_index+=1;a.screen=11;}
+            "goBack" => {a.guide_index=a.guide_index.saturating_sub(1);a.screen=11;}
+            "goEnd" => {a.guide=Value::Null;a.guide_index=0;a.screen=1;}
             "journeyMap" => {
                 let segments = planner::map_segments(
                     &json!({"route":action[1],"from":a.points[0],"to":a.points[1]}),
