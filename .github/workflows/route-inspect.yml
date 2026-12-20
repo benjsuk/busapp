@@ -1,0 +1,11 @@
+name: Inspect route response
+on:
+  push:
+    branches: [main]
+    paths: ['checks/route-inspect.py']
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 checks/route-inspect.py
