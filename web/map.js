@@ -196,6 +196,7 @@ window.mountMap = async (load,bearing,process) => {
    return;
   }
   if(info.textContent){const summary=element('small','summary',info.textContent);summary.dataset.key="route-summary";info.replaceChildren(summary)}
+  if(j.delaySummary&&p.rows[0]!==j.delaySummary){p.rows[0]=j.delaySummary;const summary=document.querySelector("#detail h2 .summary");if(summary)summary.textContent=j.delaySummary;}
   p.guideRoute=j;
   const line=j.line;
   let split=0,best=Infinity,target=j.next??0,nearest=70;
@@ -241,7 +242,7 @@ window.mountMap = async (load,bearing,process) => {
    focus=false;
   }
  }
- let followedBus=null;document.addEventListener('followbus',e=>{followedBus=e.detail});
+ let goBusId=null;let followedBus=null;document.addEventListener('followbus',e=>{followedBus=e.detail});document.addEventListener('gofocus',e=>{const p=e.detail;goBusId=p.id;if(Number.isFinite(p.lat)&&Number.isFinite(p.lng)){const node=markers.get(p.id)?.getElement();for(const m of markers.values())m.getElement()?.classList.remove('go-bus');node?.classList.add('go-bus');map.panTo([p.lat,p.lng]);}});
  function render(){
   revision++;const visible=new Set(),bounds=map.visibleBounds?.();
   const search=$('#filters input').value.trim().toLowerCase();
@@ -258,6 +259,7 @@ window.mountMap = async (load,bearing,process) => {
    const enabled=$('#'+k).getAttribute('aria-pressed')!=='false';
    for(const p of models[k]?.pins||[]){
     if(k==='stops'&&(routeFocused||!stopLimit.has(p.id)))continue;
+    if(k==='buses'&&document.body.classList.contains('go-active')&&goBusId&&p.id!==goBusId)continue;
     if(k==='buses'&&p.stale&&!preferences.stale&&p.id!==selected)continue;
     if(p.id!==selected&&(!enabled||search&&![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search)))continue;
     const bus=k==='buses',chosen=p.id===selected;

@@ -39,6 +39,7 @@ fn offset(v: &Value) -> Option<(i64, &'static str)> {
             return Some((delay, "Reported"));
         }
     }
+    if let Some(ms)=num(v,"positionDelayMs"){return Some((ms,"Position estimate"));}
     let now = num(v, "lastSeenAtTelemetrySource")?;
     let due =
         num(v, "aimedNextStopDepartureTime").or_else(|| num(v, "aimedNextStopArrivalTime"))?;
@@ -292,8 +293,13 @@ pub fn route(data: &Value) -> Value {
         }
     }
     let exact_schedule = !stops.is_empty() && stops.iter().all(|stop| stop["scheduled"].is_i64());
-    let mut result =
-        plan(&json!({"trip":data["trip"],"stops":stops,"timetable":data["timetable"]}));
+    let mut trip=data["trip"].clone();
+    if trip["positionEstimate"]!=true {if let Some(ms)=position_delay(&trip,&stops,&line){trip["positionDelayMs"]=json!(ms);}}
+    let mut result = plan(&json!({"trip":trip,"stops":stops,"timetable":data["timetable"]}));
+    if trip["positionEstimate"]!=true && trip["positionDelayMs"].is_null(){
+        if let Some(rows)=result["rows"].as_array(){if let Some(ms)=position_delay(&trip,rows,&line){trip["positionDelayMs"]=json!(ms);result=plan(&json!({"trip":trip,"stops":stops,"timetable":data["timetable"]}));}}
+    }
+    result["delaySummary"]=json!(summary(&trip).first().cloned());
     let number = |key: &str| {
         data["trip"][key]
             .as_f64()
@@ -384,4 +390,36 @@ pub fn scheduled(data: &Value) -> Value {
         };
         json!({"rows":calls,"line":[],"summary":summary})
     }
+}
+
+// Project telemetry and timetable anchors onto the same road track. Never turn
+// off-route GPS or a missing timetable into a delay claim.
+fn position_delay(trip:&Value,stops:&[Value],line:&[[f64;2]])->Option<i64>{
+ let lat=trip["latitude"].as_f64().or_else(||trip["latitude"].as_str()?.parse().ok())?;
+ let lng=trip["longitude"].as_f64().or_else(||trip["longitude"].as_str()?.parse().ok())?;
+ let stamp=num(trip,"lastSeenAtTelemetrySource").or_else(||num(trip,"updateTime"))?;
+ let cos=lat.to_radians().cos();
+ let project=|a:f64,b:f64|->Option<(f64,f64)>{
+  let mut total=0.;let mut best=(f64::INFINITY,0.);
+  for pair in line.windows(2){let x=(pair[1][1]-pair[0][1])*cos*111195.;let y=(pair[1][0]-pair[0][0])*111195.;let length=x.hypot(y);if length<0.1{continue}
+   let px=(b-pair[0][1])*cos*111195.;let py=(a-pair[0][0])*111195.;let f=((px*x+py*y)/(length*length)).clamp(0.,1.);let error=(px-f*x).hypot(py-f*y);
+   if error<best.0{best=(error,total+length*f)}total+=length;
+  }(best.0<100.).then_some(best)
+ };
+ let (_,progress)=project(lat,lng)?;
+ let anchors:Vec<_>=stops.iter().filter_map(|s|Some((project(s["point"][0].as_f64()?,s["point"][1].as_f64()?)?.1,s["scheduled"].as_i64()?))).collect();
+ for pair in anchors.windows(2){let (a,t)=pair[0];let (b,u)=pair[1];if b-a<30.||u<=t||progress<a||progress>b{continue}
+  let scheduled=t+((u-t)as f64*((progress-a)/(b-a))).round()as i64;let delay=stamp-scheduled;
+  if delay.abs()<=10800000{return Some(delay)}
+ }None
+}
+
+#[test]
+fn position_estimate_tracks_road_distance_and_rejects_off_route_gps(){
+ let line=[[57.48,-4.24],[57.48,-4.23],[57.48,-4.22]];
+ let stops=vec![json!({"point":line[0],"scheduled":1000000}),json!({"point":line[2],"scheduled":1600000})];
+ let trip=json!({"latitude":57.48,"longitude":-4.23,"lastSeenAtTelemetrySource":1480000});
+ assert_eq!(position_delay(&trip,&stops,&line),Some(180000));
+ assert_eq!(position_delay(&json!({"latitude":57.49,"longitude":-4.23,"lastSeenAtTelemetrySource":1480000}),&stops,&line),None);
+ let mut reported=trip.clone();reported["delaySeconds"]=json!(60);reported["positionDelayMs"]=json!(180000);assert_eq!(offset(&reported),Some((60000,"Reported")));
 }

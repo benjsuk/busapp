@@ -283,7 +283,12 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
         }
         msg!(a.root,"bringSubviewToFront:"=>(),a.view=>Id);
     }
-    msg!(s.map,"setAccessibilityElementsHidden:"=>(),a.screen!=0=>bool);
+    let bounds=msg!(a.root,"bounds"=>Rect);
+    let go=a.screen==11;
+    msg!(a.view,"setFrame:"=>(),Rect{x:0.,y:if go{bounds.h*0.5}else{0.},w:bounds.w,h:if go{bounds.h*0.5}else{bounds.h-92.}}=>Rect);
+    msg!(s.map,"setFrame:"=>(),Rect{x:0.,y:0.,w:bounds.w,h:if go{bounds.h*0.5}else{bounds.h}}=>Rect);
+    if let Some(button)=a.buttons.first(){let bar=msg!(*button,"superview"=>Id);msg!(bar,"setHidden:"=>(),go=>bool);}
+    msg!(s.map,"setAccessibilityElementsHidden:"=>(),a.screen!=0&&!go=>bool);
     msg!(s.sheet.view,"setAccessibilityElementsHidden:"=>(),a.screen!=0=>bool);
     a.apply(s.map);
     msg!(a.view,"setHidden:"=>(),a.screen==0=>bool);
@@ -312,6 +317,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
     if a.screen == 0 {
         return;
     }
+    if a.screen!=11 {
     a.y = 62.;
     a.label(
         [
@@ -335,7 +341,8 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
         27.,
         42.,
     );
-    if !a.note.is_empty() && !(4..=6).contains(&a.screen) {
+    }else{a.y=16.;}
+    if !a.note.is_empty() && a.screen!=11 && !(4..=6).contains(&a.screen) {
         a.label(&a.note.clone(), 15., 50.)
     }
     match a.screen {
@@ -348,6 +355,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 a.label(step["detail"].as_str().unwrap_or(""),17.,60.);
                 a.label("Tracking your journey…",14.,190.);
                 let labels=msg!(a.view,"subviews"=>Id);let hint=msg!(labels,"lastObject"=>Id);msg!(hint,"setTag:"=>(),88001=>isize);
+                for onward in steps.iter().skip(a.guide_index+1).filter(|v|v["mode"]=="board").take(2){a.label(&format!("Then · {}",onward["title"].as_str().unwrap_or("Change buses")),17.,38.);}
                 a.row(step["action"].as_str().unwrap_or("Continue"),json!(["goNext"]));
                 a.row("View this stop on map",json!(["map",step["point"]]));
                 if a.guide_index>0{a.row("Previous step",json!(["goBack"]));}
@@ -1118,11 +1126,23 @@ unsafe extern "C" fn search_finished(block: *const SearchBlock, response: Id, er
     });
 }
 pub(super) unsafe fn poll_search(s: &mut State) {
+    for (&ptr,p) in &s.markers {if !p["trip"].is_null(){
+        let active=s.app.screen==11&&s.app.guide[s.app.guide_index]["tripId"].is_string()&&p["trip"]["tripId"]==s.app.guide[s.app.guide_index]["tripId"];
+        let scale=if active{1.35}else{1.0};let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);
+        msg!(view,"setTransform:"=>(),Affine{a:scale,b:0.,c:0.,d:scale,tx:0.,ty:0.}=>Affine);
+    }}
     if !s.app.guide.is_null(){
         let index=msg!(defaults(),"integerForKey:"=>usize,ns("busmap-go-index")=>Id);
         if index!=s.app.guide_index && index<=s.app.guide.as_array().map_or(0,Vec::len){s.app.guide_index=index;if s.app.screen==11{render_inner(s,false);}}
     }
     if s.app.screen==11 {
+        let step=&s.app.guide[s.app.guide_index];
+        if let Some((&ptr,p))=s.markers.iter().find(|(_,p)|step["tripId"].is_string()&&p["trip"]["tripId"]==step["tripId"]){
+            let pos=Coord{lat:p["lat"].as_f64().unwrap_or(0.),lng:p["lng"].as_f64().unwrap_or(0.)};
+            let current=msg!(s.map,"centerCoordinate"=>Coord);
+            if (current.lat-pos.lat).abs()+(current.lng-pos.lng).abs()>0.00015{msg!(s.map,"setCenterCoordinate:animated:"=>(),pos=>Coord,true=>bool);}
+            let annotation=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);msg!(annotation,"setDisplayPriority:"=>(),1000.0=>f32);
+        }
         let title=msg!(s.app.view,"viewWithTag:"=>Id,88002=>isize);
         let heading=msg!(defaults(),"stringForKey:"=>Id,ns("busmap-go-title")=>Id);
         if !title.is_null()&&!heading.is_null(){msg!(title,"setText:"=>(),heading=>Id);}

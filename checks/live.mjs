@@ -214,6 +214,12 @@ try {
   await demo.page.waitForTimeout(35000);
   assert.match(await demo.page.locator('.goHint').textContent(),/Live bus|alighting stop|Schedule|unavailable/i);
   assert.deepEqual(demo.errors,[]);
+  assert.equal(await demo.page.locator('#tabs').isVisible(),false);
+  await demo.page.setViewportSize({width:390,height:844});
+  await demo.page.waitForTimeout(1000);
+  const layout=await demo.page.evaluate(()=>({card:document.querySelector('.goCard').getBoundingClientRect().height,mapBottom:document.querySelector('#map').getBoundingClientRect().bottom,cardTop:document.querySelector('.goCard').getBoundingClientRect().top,height:innerHeight}));
+  assert.ok(layout.card/layout.height>.4&&layout.card/layout.height<.55,'GO must use a mobile bottom sheet');
+  assert.ok(layout.mapBottom<=layout.cardTop+2,'GO map must remain above the sheet');
   await demo.page.screenshot({path:artifacts+'/go-demo.png'});
   demo.page.once('dialog',dialog=>dialog.accept());
   await demo.page.locator('.goCard').getByRole('button',{name:'End',exact:true}).click();

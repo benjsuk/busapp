@@ -11,6 +11,10 @@ use std::{
 };
 type Id = *mut c_void;
 #[repr(C)]
+#[derive(Clone,Copy)]
+struct Affine {a:f64,b:f64,c:f64,d:f64,tx:f64,ty:f64}
+
+#[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct Coord {
     lat: f64,
@@ -870,7 +874,8 @@ unsafe fn receive(s: &mut State, data: Value) {
                 style_bus(msg!(s.map,"viewForAnnotation:"=>Id,annotation=>Id), &glyph);
             }
         }
-        let mut text = data["title"].as_str().unwrap_or("").to_string();
+        let mut text = data["title"].as_str().unwrap_or("").lines().filter(|line|r["delaySummary"].is_null()||!line.contains("Delay not confirmed")).collect::<Vec<_>>().join("\n");
+        if let Some(delay)=r["delaySummary"].as_str(){text.push_str("\n");text.push_str(delay);}
         if let Some(summary) = r["summary"].as_str() {
             text.push_str("\n");
             text.push_str(summary);
