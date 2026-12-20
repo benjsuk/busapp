@@ -453,21 +453,26 @@ pub fn map_segments(d: &Value) -> Value {
 /// Convert geometry from the routing service or the operator's published track,
 /// clipping each bus leg to its boarding and alighting points.
 pub fn segment_geometry(d: &Value) -> Value {
+    segment_preview(d)["line"].clone()
+}
+pub fn segment_preview(d: &Value) -> Value {
     let seg = &d["segment"];
+    let unavailable = || json!({"line":[],"stops":[]});
     if seg["mode"] == "walk" {
         if d["data"]["code"] != "Ok" {
-            return json!([]);
+            return unavailable();
         }
-        return json!(d["data"]["routes"][0]["geometry"]["coordinates"]
+        let line = d["data"]["routes"][0]["geometry"]["coordinates"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|p| Some([p[1].as_f64()?, p[0].as_f64()?]))
-            .collect::<Vec<_>>());
+            .collect::<Vec<_>>();
+        return json!({"line":line,"stops":[]});
     }
     let route = crate::journey::route(&json!({"xml":d["xml"]}));
     let Some(points) = route["line"].as_array() else {
-        return json!([]);
+        return unavailable();
     };
     let nearest = |place: &Value, start: usize| {
         points
@@ -478,13 +483,39 @@ pub fn segment_geometry(d: &Value) -> Value {
             .min_by(|a, b| a.1.total_cmp(&b.1))
     };
     let Some((start, a)) = nearest(&seg["from"], 0) else {
-        return json!([]);
+        return unavailable();
     };
     let Some((end, b)) = nearest(&seg["to"], start + 1) else {
-        return json!([]);
+        return unavailable();
     };
     if a > 150. || b > 150. {
-        return json!([]);
+        return unavailable();
     }
-    json!(points[start..=end])
+    let rows = route["rows"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let nearest_stop = |place: &Value, skip: usize| {
+        rows.iter()
+            .enumerate()
+            .skip(skip)
+            .map(|(i, r)| {
+                (
+                    i,
+                    distance(place, &json!({"lat":r["point"][0],"lng":r["point"][1]})),
+                )
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    };
+    let stops = match nearest_stop(&seg["from"], 0).and_then(|(start, d)| {
+        let (end, other) = nearest_stop(&seg["to"], start + 1)?;
+        (d <= 150. && other <= 150.).then(|| rows[start..=end].to_vec())
+    }) {
+        Some(stops) => stops,
+        None => [&seg["from"], &seg["to"]]
+            .iter()
+            .map(|p| json!({"name":p["title"],"point":[p["lat"],p["lng"]]}))
+            .collect(),
+    };
+    json!({"line":points[start..=end],"stops":stops})
 }

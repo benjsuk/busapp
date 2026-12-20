@@ -1,7 +1,7 @@
 // UIKit and MapKit use the arm64 Objective-C ABI. All UI callbacks run on the main thread.
 use serde_json::{json, Value};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
     ffi::{c_char, c_void, CString},
     ptr::null_mut,
@@ -222,7 +222,7 @@ unsafe extern "C" fn departure(_: Id, _: Id, b: Id) {
             .map(|(k, v)| (*k, v.clone()));
         s.departure = d.clone();
         s.last_shape.clear();
-        clear_route(s.map);
+        clear_route(s);
         s.focus = true;
         if let Some((ptr, p)) = live {
             s.selected = p["id"].as_str().unwrap_or("").to_string();
@@ -275,6 +275,9 @@ struct State {
     focused_update: Option<Value>,
     last_shape: String,
     route_version: u64,
+    route_line: String,
+    route_stops: Vec<usize>,
+    route_stop_key: String,
     route_cache: VecDeque<(String, Arc<str>)>,
     board: Id,
     delegate: Id,
@@ -290,7 +293,7 @@ struct State {
     tx: mpsc::Sender<Value>,
     rx: mpsc::Receiver<Value>,
 }
-thread_local! {static STATE:RefCell<Option<State>>=const{RefCell::new(None)};}
+thread_local! {static STATE:RefCell<Option<State>>=const{RefCell::new(None)}; static ROUTE_FOCUSED:Cell<bool>=const{Cell::new(false)};}
 fn state(f: impl FnOnce(&mut State)) {
     STATE.with(|s| {
         if let Ok(mut slot) = s.try_borrow_mut() {
@@ -300,9 +303,72 @@ fn state(f: impl FnOnce(&mut State)) {
         }
     })
 }
-unsafe fn clear_route(map: Id) {
-    let lines = msg!(map,"overlays"=>Id);
-    msg!(map,"removeOverlays:"=>(),lines=>Id);
+unsafe fn set_route_focus(s: &State, focused: bool) {
+    let changed = ROUTE_FOCUSED.with(|flag| flag.replace(focused) != focused);
+    if !changed {
+        return;
+    }
+    for (&ptr, p) in &s.markers {
+        if p["trip"].is_null() {
+            let view = msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);
+            msg!(view,"setHidden:"=>(),focused=>bool);
+        }
+    }
+}
+unsafe fn clear_route_geometry(s: &mut State) {
+    let lines = msg!(s.map,"overlays"=>Id);
+    msg!(s.map,"removeOverlays:"=>(),lines=>Id);
+    for ptr in s.route_stops.drain(..) {
+        msg!(s.map,"removeAnnotation:"=>(),ptr as Id=>Id);
+    }
+    s.route_stop_key.clear();
+}
+unsafe fn clear_route(s: &mut State) {
+    clear_route_geometry(s);
+    set_route_focus(s, false);
+}
+unsafe fn route_stops(s: &mut State, stops: Vec<Value>) {
+    let mut seen = std::collections::HashSet::new();
+    let stops = stops
+        .into_iter()
+        .filter(|p| {
+            let Some(a) = p["point"][0].as_f64() else {
+                return false;
+            };
+            let Some(b) = p["point"][1].as_f64() else {
+                return false;
+            };
+            seen.insert(((a * 100000.).round() as i64, (b * 100000.).round() as i64))
+        })
+        .collect::<Vec<_>>();
+    let key = json!(stops).to_string();
+    if key == s.route_stop_key {
+        return;
+    }
+    for ptr in s.route_stops.drain(..) {
+        msg!(s.map,"removeAnnotation:"=>(),ptr as Id=>Id);
+    }
+    s.route_stop_key = key;
+    for stop in stops {
+        let pin = new("MKPointAnnotation");
+        let coord = Coord {
+            lat: stop["point"][0].as_f64().unwrap_or_default(),
+            lng: stop["point"][1].as_f64().unwrap_or_default(),
+        };
+        msg!(pin,"setCoordinate:"=>(),coord=>Coord);
+        msg!(pin,"setTitle:"=>(),ns(stop["name"].as_str().unwrap_or("Stop"))=>Id);
+        msg!(pin,"setSubtitle:"=>(),ns(&format!("__route_stop__:{}",stop["line"].as_str().unwrap_or("")))=>Id);
+        msg!(s.map,"addAnnotation:"=>(),pin=>Id);
+        s.route_stops.push(pin as usize);
+        release(pin);
+    }
+}
+unsafe fn service_ink(line: &str) -> Id {
+    colour_ink(crate::appearance::service_colour(line))
+}
+unsafe fn colour_ink(hex: &str) -> Id {
+    let value = u32::from_str_radix(&hex[1..], 16).unwrap_or(0x195aab);
+    msg!(class("UIColor"),"colorWithRed:green:blue:alpha:"=>Id,((value>>16)&255) as f64/255.=>f64,((value>>8)&255) as f64/255.=>f64,(value&255) as f64/255.=>f64,1.=>f64)
 }
 unsafe fn show(s: &mut State, p: &Value) {
     if msg!(s.sheet.view,"isHidden"=>bool) {
@@ -313,9 +379,12 @@ unsafe fn show(s: &mut State, p: &Value) {
     s.sheet
         .set_back(!p["trip"].is_null() && !s.departure.is_null() && !s.origin.is_null());
     if p["trip"].is_null() {
+        set_route_focus(s, false);
         board(s, p);
         return;
     }
+    set_route_focus(s, true);
+    s.route_line = p["line"].as_str().unwrap_or("").to_owned();
     msg!(s.board,"setHidden:"=>(),true=>bool);
     let title = format!(
         "{}  {}\n{}",
@@ -349,7 +418,7 @@ unsafe fn show(s: &mut State, p: &Value) {
             );
         } else {
             s.last_shape.clear();
-            clear_route(s.map);
+            clear_route_geometry(s);
         }
         return;
     };
@@ -465,7 +534,7 @@ unsafe extern "C" fn select(_: Id, _: Id, _: Id, view: Id) {
                 return;
             }
             s.last_shape.clear();
-            clear_route(s.map);
+            clear_route(s);
             s.departure = Value::Null;
             s.origin = Value::Null;
             s.focus = true;
@@ -489,7 +558,7 @@ unsafe extern "C" fn back(_: Id, _: Id, _: Id) {
         s.selected = id.to_string();
         s.departure = Value::Null;
         s.last_shape.clear();
-        clear_route(s.map);
+        clear_route(s);
         s.focus = true;
         show(s, &pin);
         let pos = Coord {
@@ -508,7 +577,7 @@ unsafe extern "C" fn close(_: Id, _: Id, _: Id) {
         msg!(s.sheet.view,"setHidden:"=>(),true=>bool);
         msg!(s.board,"setHidden:"=>(),true=>bool);
         s.last_shape.clear();
-        clear_route(s.map);
+        clear_route(s);
         msg!(s.panel,"setHidden:"=>(),true=>bool);
         msg!(s.map,"deselectAnnotation:animated:"=>(),null_mut()=>Id,false=>bool);
     });
@@ -517,9 +586,20 @@ unsafe extern "C" fn renderer(_: Id, _: Id, _: Id, line: Id) -> Id {
     let obj = msg!(class("MKPolylineRenderer"),"alloc"=>Id);
     let obj = msg!(obj,"initWithPolyline:"=>Id,line=>Id);
     let title = msg!(line,"title"=>Id);
-    let passed = msg!(title,"isEqualToString:"=>bool,ns("passed")=>Id);
-    let walking = msg!(title,"isEqualToString:"=>bool,ns("walk")=>Id);
-    let color = msg!(class("UIColor"),if passed {"systemGray2Color"} else if walking {"systemTealColor"} else {"systemBlueColor"}=>Id);
+    let label = if title.is_null() {
+        String::new()
+    } else {
+        std::ffi::CStr::from_ptr(msg!(title,"UTF8String"=>*const c_char))
+            .to_string_lossy()
+            .into_owned()
+    };
+    let color = if label == "passed" {
+        msg!(class("UIColor"),"systemGray2Color"=>Id)
+    } else if label == "walk" {
+        colour_ink(crate::appearance::WALK)
+    } else {
+        service_ink(label.strip_prefix("bus:").unwrap_or(""))
+    };
     msg!(obj,"setStrokeColor:"=>(),color=>Id);
     msg!(obj,"setLineJoin:"=>(),1=>isize);
     msg!(obj,"setLineCap:"=>(),1=>isize);
@@ -530,15 +610,33 @@ unsafe extern "C" fn marker(_: Id, _: Id, _: Id, pin: Id) -> Id {
     if !msg!(pin,"isKindOfClass:"=>bool,class("MKPointAnnotation")=>Id) {
         return null_mut();
     }
+    let glyph = msg!(pin,"subtitle"=>Id);
+    let text = if glyph.is_null() {
+        String::new()
+    } else {
+        std::ffi::CStr::from_ptr(msg!(glyph,"UTF8String"=>*const c_char))
+            .to_string_lossy()
+            .into_owned()
+    };
+    if let Some(line) = text.strip_prefix("__route_stop__:") {
+        let obj = msg!(class("MKAnnotationView"),"alloc"=>Id);
+        let obj = msg!(obj,"initWithAnnotation:reuseIdentifier:"=>Id,pin=>Id,null_mut()=>Id);
+        let icon = msg!(class("UIImage"),"systemImageNamed:"=>Id,ns("circle.inset.filled")=>Id);
+        let image =
+            msg!(icon,"imageWithTintColor:renderingMode:"=>Id,service_ink(line)=>Id,1=>isize);
+        msg!(obj,"setImage:"=>(),image=>Id);
+        msg!(obj,"setCanShowCallout:"=>(),true=>bool);
+        return msg!(obj,"autorelease"=>Id);
+    }
     let obj = msg!(class("MKMarkerAnnotationView"),"alloc"=>Id);
     let obj = msg!(obj,"initWithAnnotation:reuseIdentifier:"=>Id,pin=>Id,null_mut()=>Id);
-    let glyph = msg!(pin,"subtitle"=>Id);
-    let bus = msg!(glyph,"length"=>usize) > 0;
-    msg!(obj,"setMarkerTintColor:"=>(),msg!(class("UIColor"),if bus{"systemIndigoColor"}else{"systemTealColor"}=>Id)=>Id);
-    if bus {
-        let text =
-            std::ffi::CStr::from_ptr(msg!(glyph,"UTF8String"=>*const c_char)).to_string_lossy();
+    if !text.is_empty() {
         style_bus(obj, &text)
+    } else {
+        msg!(obj,"setMarkerTintColor:"=>(),msg!(class("UIColor"),"systemTealColor"=>Id)=>Id);
+        if ROUTE_FOCUSED.with(Cell::get) {
+            msg!(obj,"setHidden:"=>(),true=>bool);
+        }
     }
     msg!(obj,"autorelease"=>Id)
 }
@@ -586,7 +684,8 @@ unsafe fn start_itinerary(s: &mut State, segments: Value) {
     s.locating = false;
     s.route_version += 1;
     s.last_shape.clear();
-    clear_route(s.map);
+    clear_route(s);
+    set_route_focus(s, true);
     s.sheet.layout(s.panel, s.board, false);
     s.sheet.set_back(false);
     msg!(s.sheet.view,"setHidden:"=>(),false=>bool);
@@ -638,17 +737,17 @@ unsafe fn start_itinerary(s: &mut State, segments: Value) {
                     .and_then(|url| download(url))
                     .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
                     .map(|data| {
-                        crate::planner::segment_geometry(&json!({"segment":seg,"data":data}))
+                        crate::planner::segment_preview(&json!({"segment":seg,"data":data}))
                     })
             } else {
                 seg["key"]
                     .as_str()
                     .and_then(|key| get(&format!("journey/{key}")))
                     .and_then(|bytes| String::from_utf8(bytes).ok())
-                    .map(|xml| crate::planner::segment_geometry(&json!({"segment":seg,"xml":xml})))
+                    .map(|xml| crate::planner::segment_preview(&json!({"segment":seg,"xml":xml})))
             };
-            if let Some(path) = path.filter(|p| p.as_array().is_some_and(|a| a.len() > 1)) {
-                paths.push(json!({"mode":seg["mode"],"line":path}));
+            if let Some(path) = path.filter(|p| p["line"].as_array().is_some_and(|a| a.len() > 1)) {
+                paths.push(json!({"mode":seg["mode"],"service":seg["line"],"line":path["line"],"stops":path["stops"]}));
             } else {
                 missed += 1;
             }
@@ -662,8 +761,9 @@ unsafe fn receive(s: &mut State, data: Value) {
         if s.selected != "plan-preview" || s.route_version != version {
             return;
         }
-        clear_route(s.map);
+        clear_route_geometry(s);
         let mut walking = false;
+        let mut stops = Vec::new();
         for segment in data["paths"].as_array().into_iter().flatten() {
             let coords: Vec<Coord> = segment["line"]
                 .as_array()
@@ -682,9 +782,20 @@ unsafe fn receive(s: &mut State, data: Value) {
             let is_walk = segment["mode"] == "walk";
             walking |= is_walk;
             let line = msg!(class("MKPolyline"),"polylineWithCoordinates:count:"=>Id,coords.as_ptr()=>*const Coord,coords.len()=>usize);
-            msg!(line,"setTitle:"=>(),ns(if is_walk {"walk"} else {"upcoming"})=>Id);
+            let style = if is_walk {
+                "walk".to_owned()
+            } else {
+                format!("bus:{}", segment["service"].as_str().unwrap_or(""))
+            };
+            msg!(line,"setTitle:"=>(),ns(&style)=>Id);
             msg!(s.map,"addOverlay:"=>(),line=>Id);
+            for stop in segment["stops"].as_array().into_iter().flatten() {
+                stops.push(
+                    json!({"name":stop["name"],"point":stop["point"],"line":segment["service"]}),
+                );
+            }
         }
+        route_stops(s, stops);
         let mut title = if data["missing"].as_u64().unwrap_or_default() > 0 {
             "Journey · Some route segments unavailable".to_string()
         } else {
@@ -784,6 +895,13 @@ unsafe fn receive(s: &mut State, data: Value) {
             msg!(s.panel,"scrollRangeToVisible:"=>(),Range{start:focus_at,length:1}=>Range);
             s.focus = false;
         }
+        let stops = r["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|row| json!({"name":row["name"],"point":row["point"],"line":s.route_line}))
+            .collect();
+        route_stops(s, stops);
         let geometry = &r["line"];
         let coords: Vec<Coord> = geometry
             .as_array()
@@ -804,9 +922,10 @@ unsafe fn receive(s: &mut State, data: Value) {
         }
         s.last_shape = shape;
         let previous = msg!(s.map,"overlays"=>Id);
+        let upcoming = format!("bus:{}", s.route_line);
         for (part, title) in [
             (&coords[..(split + 1).min(coords.len())], "passed"),
-            (&coords[split..], "upcoming"),
+            (&coords[split..], upcoming.as_str()),
         ] {
             if part.len() > 1 {
                 let line = msg!(class("MKPolyline"),"polylineWithCoordinates:count:"=>Id,part.as_ptr()=>*const Coord,part.len()=>usize);
@@ -969,7 +1088,7 @@ fn bus_glyph(p: &Value) -> String {
 }
 unsafe fn style_bus(view: Id, label: &str) {
     let stale = label.starts_with('·');
-    msg!(view,"setMarkerTintColor:"=>(),msg!(class("UIColor"),if stale{"systemGrayColor"}else{"systemIndigoColor"}=>Id)=>Id);
+    msg!(view,"setMarkerTintColor:"=>(),if stale{colour_ink(crate::appearance::STALE)}else{service_ink(label)}=>Id);
     msg!(view,"setGlyphText:"=>(),ns(label.trim_start_matches('·'))=>Id);
 }
 unsafe extern "C" fn low_memory(_: Id, _: Id, _: Id) {
@@ -1162,6 +1281,9 @@ unsafe extern "C" fn launch(delegate: Id, _: Id, _: Id, _: Id) -> bool {
             focused_update: None,
             last_shape: String::new(),
             route_version: 0,
+            route_line: String::new(),
+            route_stops: Vec::new(),
+            route_stop_key: String::new(),
             route_cache: VecDeque::new(),
             delegate,
             origin: Value::Null,

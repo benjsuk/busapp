@@ -47,6 +47,7 @@ try {
   await page.screenshot({path:artifacts+'/desktop-plan.png'});
   await page.getByRole('button',{name:'Show journey on map',exact:true}).click();
   await page.locator('.itineraryMap').filter({hasText:'Journey · Bus and walking routes'}).waitFor({timeout:20000});
+  assert.equal(await page.locator('#map .map-pin.stop').count(),0,'Route focus must hide unrelated stop markers');
   await page.screenshot({path:artifacts+'/desktop-journey-map.png'});
   await page.locator('.itineraryMap').getByRole('button',{name:'Close'}).click();
   await page.locator('#tabs').getByRole('button',{name:'Plan',exact:true}).click();
@@ -80,6 +81,7 @@ try {
     if(await lineOne.count()){
       await lineOne.click();
       await page.locator('#rows .call').first().waitFor({timeout:25000});
+      assert.equal(await page.locator('#map .map-pin.stop').count(),0,'Scheduled preview must only display its own route stops');
       const mapBox=await page.locator('#map').boundingBox();
       for(let i=0;i<3;i++){
         await page.mouse.move(mapBox.x+mapBox.width*.65,mapBox.y+mapBox.height*.4);

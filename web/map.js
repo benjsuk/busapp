@@ -59,7 +59,7 @@ window.mountMap = async (load,bearing,process) => {
  const itineraryText=document.createElement("span"),itineraryClose=document.createElement("button");itineraryClose.textContent="Close";itineraryClose.type="button";
  itineraryStatus.append(itineraryText,itineraryClose);$("#panel").append(itineraryStatus);
  function clearItinerary(){itineraryRequest?.abort();itineraryRequest=null;itineraryLayer.clearLayers();itineraryStatus.hidden=true;}
- itineraryClose.onclick=clearItinerary;
+ itineraryClose.onclick=()=>{clearItinerary();render()};
  let revision=0,routeId;
  function age(p){
   const stamp=Number(p.trip?.lastSeenAtTelemetrySource||p.trip?.updateTime);
@@ -241,10 +241,12 @@ window.mountMap = async (load,bearing,process) => {
   if($('#status').textContent!==status)$('#status').textContent=status;
   $('#status').dataset.state=kinds.some(k=>!models[k])?'loading':kinds.some(k=>models[k]?.message?.includes('unavailable'))?'offline':'live';
   if(departure)selected=match(departure)?.id;
+  const routeFocused=!!departure||!!itineraryRequest||cache.buses.has(selected);
   let active;
   for(const k of kinds){
    const enabled=$('#'+k).getAttribute('aria-pressed')!=='false';
    for(const p of models[k]?.pins||[]){
+    if(k==='stops'&&routeFocused)continue;
     if(k==='buses'&&p.stale&&!preferences.stale&&p.id!==selected)continue;
     if(p.id!==selected&&(!enabled||search&&![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search)))continue;
     const bus=k==='buses',chosen=p.id===selected;
@@ -274,7 +276,7 @@ window.mountMap = async (load,bearing,process) => {
     node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(p.stale?', last known position':''));
     if(!node.hasAttribute('aria-pressed')||node.ariaPressed!==String(chosen))node.setAttribute('aria-pressed',String(chosen));
     if(bus){
-     node.style.background=colour(p.line);
+     node.style.background=p.stale?routePalette.stale:colour(p.line);
      node.classList.toggle('stale',!!p.stale);
      node.title=(p.trip?.operator?p.trip.operator+' ':'')+p.line+' '+p.title+(p.stale?' · Last known position':'');
      direction(m,p.routeBearing??p.bearing);
@@ -337,7 +339,7 @@ window.mountMap = async (load,bearing,process) => {
  async function showJourney(segments){
   clearItinerary();
   const controller=new AbortController();itineraryRequest=controller;
-  itineraryStatus.hidden=false;itineraryText.textContent='Loading journey…';
+  itineraryStatus.hidden=false;itineraryText.textContent='Loading journey…';render();
   const endpoints=segments.flatMap(s=>[[s.from.lat,s.from.lng],[s.to.lat,s.to.lng]]);
   if(endpoints.length){
    const lats=endpoints.map(p=>p[0]),lngs=endpoints.map(p=>p[1]);
@@ -346,25 +348,30 @@ window.mountMap = async (load,bearing,process) => {
    const zoom=Math.max(5,Math.min(17,Math.floor(Math.log2(360/span)+Math.log2(size/256)-2)));
    map.setView([(Math.min(...lats)+Math.max(...lats))/2,(Math.min(...lngs)+Math.max(...lngs))/2],zoom);
   }
-  let missing=0,lastWalk=0;
+  let missing=0,lastWalk=0;const stopDots=new Set();
   for(const segment of segments){
    if(controller.signal.aborted)return;
    try{
-    let path;
+    let preview;
     if(segment.mode==='walk'){
      const wait=Math.max(0,1000-(Date.now()-lastWalk));if(wait)await new Promise(r=>setTimeout(r,wait));
      if(controller.signal.aborted)return;
      lastWalk=Date.now();
      const r=await fetch(segment.url,{signal:controller.signal});if(!r.ok)throw Error();
-     path=process('segmentGeometry',{segment,data:await r.json()});
+     preview=process('segmentPreview',{segment,data:await r.json()});
     }else{
      if(!segment.key)throw Error();
      const r=await fetch('/api/journey/'+segment.key,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error();
-     path=process('segmentGeometry',{segment,xml:await r.text()});
+     preview=process('segmentPreview',{segment,xml:await r.text()});
     }
     if(controller.signal.aborted)return;
-    if(path.length<2)throw Error();
-    L.polyline(path,{color:segment.mode==='walk'?'#52758a':colour(segment.line),weight:segment.mode==='walk'?4:6,dashArray:segment.mode==='walk'?'5 6':null,opacity:.95,interactive:false}).addTo(itineraryLayer);
+    if(preview.line.length<2)throw Error();
+    const ink=segment.mode==='walk'?routePalette.walk:colour(segment.line);
+    L.polyline(preview.line,{color:ink,weight:segment.mode==='walk'?4:6,dashArray:segment.mode==='walk'?'5 6':null,opacity:.95,interactive:false}).addTo(itineraryLayer);
+    for(const stop of preview.stops){
+     const key=stop.point.map(v=>v.toFixed(5)).join(',');if(stopDots.has(key))continue;stopDots.add(key);
+     L.circleMarker(stop.point,{radius:5,color:ink,fillColor:'#fff',fillOpacity:1,weight:2}).addTo(itineraryLayer).bindTooltip(element('span','',stop.name));
+    }
    }catch{missing++}
   }
   if(controller.signal.aborted)return;

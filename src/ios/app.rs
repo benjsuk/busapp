@@ -850,7 +850,7 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                     s.departure = Value::Null;
                     s.focus = true;
                     s.last_shape.clear();
-                    clear_route(s.map);
+                    clear_route(s);
                     msg!(s.map,"setCenterCoordinate:animated:"=>(),pos(&p)=>Coord,true=>bool);
                     show(s, &p);
                 }
@@ -904,7 +904,7 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                 s.selected.clear();
                 msg!(s.sheet.view,"setHidden:"=>(),true=>bool);
                 s.last_shape.clear();
-                clear_route(s.map);
+                clear_route(s);
                 msg!(s.board,"setHidden:"=>(),true=>bool);
                 msg!(s.panel,"setHidden:"=>(),true=>bool)
             }

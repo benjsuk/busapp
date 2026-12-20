@@ -245,3 +245,14 @@ assert.equal(emberNext({lat:57.49,lng:-4.223,sequence:1,status:2,stop:'union',be
 const e8Xml='<Placemark><LineString><coordinates>-4.225,57.48 -4.215,57.48</coordinates></LineString></Placemark>'+e8Calls.map(c=>'<Placemark><name>'+c.stop+'</name><Point><coordinates>'+c.point[1]+','+c.point[0]+'</coordinates></Point></Placemark>').join('');
 assert.equal(parse('journey',{trip:{operator:'Ember',latitude:57.48,longitude:-4.223,nextStopIndex:1,nextStopName:'union',emberCalls:e8Calls},xml:e8Xml}).next,1);
 console.log('Ember stop progression, stop sequence and stale position correction passed');
+
+// Route previews expose only stops on the selected portion of a bus journey.
+const focusedXml='<Placemark><LineString><coordinates>-4.24,57.48 -4.23,57.48 -4.22,57.48 -4.21,57.48</coordinates></LineString></Placemark>'+
+ ['Before','Board','Alight','After'].map((name,i)=>'<Placemark><name>'+name+'</name><Point><coordinates>'+(-4.24+i*.01)+',57.48</coordinates></Point></Placemark>').join('');
+const focusPreview=parse('segmentPreview',{segment:{mode:'bus',from:{lat:57.48,lng:-4.23},to:{lat:57.48,lng:-4.22}},xml:focusedXml});
+assert.deepEqual(focusPreview.stops.map(s=>s.name),['Board','Alight']);
+assert.equal(focusPreview.line.length,2);
+assert.equal(parse('serviceColour','3'),parse('serviceColour','M96'));
+assert.equal(parse('serviceColour','E8'),parse('serviceColour','E9'));
+assert.notEqual(parse('serviceColour','3'),parse('serviceColour','E8'));
+console.log('Route stop clipping, Stagecoach blue and Ember green passed');

@@ -1,4 +1,5 @@
 mod address;
+mod appearance;
 mod board;
 mod cluster;
 mod direction;
@@ -39,6 +40,15 @@ pub fn model_value(kind: &str, d: &Value) -> Value {
             })
             .unwrap_or_default();
         return json!(items);
+    }
+    if kind == "serviceColour" {
+        return json!(appearance::service_colour(d.as_str().unwrap_or("")));
+    }
+    if kind == "routePalette" {
+        return json!({"walk":appearance::WALK,"stale":appearance::STALE});
+    }
+    if kind == "segmentPreview" {
+        return planner::segment_preview(d);
     }
     if kind == "screenCluster" {
         return cluster::members(d);

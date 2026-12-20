@@ -12,10 +12,13 @@ function icon(name){
  svg.innerHTML='<path d="'+symbols[name]+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
  return svg;
 }
+const serviceColours=new Map();
+let resolveColour=()=> '#195aab';
+let routePalette={walk:'#526b80',stale:'#68727c'};
+function configureColours(resolve,palette){resolveColour=resolve;routePalette=palette;serviceColours.clear()}
 function colour(line){
- if(/^E\d/.test(line))return "#087c78";
- let n=0;for(const c of line)n=n*31+c.charCodeAt(0);
- return ['#095f9f','#a03e80','#04776f','#6b4ab1','#be4818','#2556b6','#a62d4b'][n%7];
+ if(!serviceColours.has(line))serviceColours.set(line,resolveColour(line));
+ return serviceColours.get(line);
 }
 Object.assign(symbols,{
  list:'M4 6H5M9 6H21M4 12H5M9 12H21M4 18H5M9 18H21',

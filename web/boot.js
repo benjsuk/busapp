@@ -4,6 +4,7 @@ try{
  document.querySelector('#app').innerHTML=await (await fetch('/panel.html')).text();
  const {instance:{exports:w}}=await wasm;
  const routes=new Map(),computed=new WeakMap(),encoder=new TextEncoder(),decoder=new TextDecoder();let timetable;
+ configureColours(line=>process("serviceColour",line),process("routePalette",null));
  await mountMap(async(kind,lat,lng)=>{
   const journey=kind==='journey';
   let data;
