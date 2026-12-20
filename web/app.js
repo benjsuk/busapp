@@ -483,7 +483,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  const actions=el('div','stopActions');$('#detail').append(actions);
  let guide,guideWatch,guideTimer,wakeLock,guidePosition,guideBuses=[],guideFetchAt=0,guideFetching=false,guideXml=new Map(),guideXmlLoading=new Set(),guideAutoSince=0,guideVoice=false,guideLastAlert='';
  const guideCard=el('section','goCard');guideCard.hidden=true;guideCard.setAttribute('aria-label','Active journey');document.body.append(guideCard);
- function stopGuide(){guide=null;guideBuses=[];guideFetchAt=0;guideCard.hidden=true;if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{}}
+ function stopGuide(){stopSelection();document.dispatchEvent(new CustomEvent('followbus',{detail:null}));if(window.speechSynthesis)speechSynthesis.cancel();guide=null;guideBuses=[];guideFetchAt=0;guideCard.hidden=true;if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{}}
  function drawGuide(){
   if(!guide)return;const step=guide.steps[guide.index];guideCard.replaceChildren();
   if(!step){guideCard.append(el('strong','','You’ve arrived'),btn('Finish journey',stopGuide,'check'));return}

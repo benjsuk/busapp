@@ -215,6 +215,12 @@ try {
   assert.match(await demo.page.locator('.goHint').textContent(),/Live bus|alighting stop|Schedule|unavailable/i);
   assert.deepEqual(demo.errors,[]);
   await demo.page.screenshot({path:artifacts+'/go-demo.png'});
+  demo.page.once('dialog',dialog=>dialog.accept());
+  await demo.page.locator('.goCard').getByRole('button',{name:'End',exact:true}).click();
+  await demo.page.locator('.goCard').waitFor({state:'hidden'});
+  assert.equal(await demo.page.locator('.itineraryMap').isVisible(),false);
+  await demo.page.waitForTimeout(3000);
+  assert.ok(await demo.page.locator('.map-pin.route-dot').count()<=1,'Ended GO must remove route stop markers');
   await demo.context.close();
   console.log('Desktop, mobile and demo GO live checks passed');
 } finally {

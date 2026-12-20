@@ -930,7 +930,10 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
             }
             "goNext" => {a.guide_index+=1;a.screen=11;super::sync_go(&json!({"steps":a.guide,"index":a.guide_index}));}
             "goBack" => {a.guide_index=a.guide_index.saturating_sub(1);a.screen=11;super::sync_go(&json!({"steps":a.guide,"index":a.guide_index}));}
-            "goEnd" => {super::sync_go(&Value::Null);a.guide=Value::Null;a.guide_index=0;a.screen=1;}
+            "goEnd" => {super::sync_go(&Value::Null);a.guide=Value::Null;a.guide_index=0;a.screen=1;
+                s.route_version+=1;s.selected.clear();s.departure=Value::Null;s.origin=Value::Null;s.last_shape.clear();super::clear_route(s);
+                msg!(s.panel,"setHidden:"=>(),true=>bool);msg!(s.sheet.view,"setHidden:"=>(),true=>bool);
+            }
             "journeyMap" => {
                 let segments = planner::map_segments(
                     &json!({"route":action[1],"from":a.points[0],"to":a.points[1]}),
