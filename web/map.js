@@ -240,6 +240,7 @@ window.mountMap = async (load,bearing,process) => {
    focus=false;
   }
  }
+ let demoOpened=false;let followDemo=false;document.addEventListener('followdemo',()=>{followDemo=true});
  function render(){
   revision++;const visible=new Set(),bounds=map.visibleBounds?.();
   const search=$('#filters input').value.trim().toLowerCase();
@@ -274,7 +275,7 @@ window.mountMap = async (load,bearing,process) => {
      });
      markers.set(id,m);
     }
-    moveMarker(m,p,bus);
+    moveMarker(m,p,bus);if(followDemo&&p.trip?.demo)map.panTo([p.lat,p.lng],{animate:false});
     const node=m.getElement();
     const signature=JSON.stringify([chosen,p.line,p.title,p.stale,p.estimated,p.routeBearing??p.bearing]);
     if(node.dataset.signature===signature)continue;
@@ -339,6 +340,7 @@ window.mountMap = async (load,bearing,process) => {
    if(seq[k]!==n)return;
    const pins=cache.merge(k,result.pins,Date.now(),[selected,origin?.id],bearing);
    models[k]={message:result.message,pins};
+   if(!demoOpened&&k==='buses'&&new URLSearchParams(location.search).has('demo')){const demo=pins.find(p=>p.trip?.demo);if(demo){demoOpened=true;selected=demo.id;map.panTo([demo.lat,demo.lng]);}}
    if(k==='buses')for(const p of result.pins)if(p.trip?.kmlUrl){const pattern={kmlUrl:p.trip.kmlUrl};patterns.set(p.trip.serviceId+"|"+p.trip.finalStopName,pattern);}
    render();
   }finally{
@@ -371,8 +373,8 @@ window.mountMap = async (load,bearing,process) => {
      preview=process('segmentPreview',{segment,data:await r.json()});
     }else{
      if(!segment.key)throw Error();
-     const r=await fetch('/api/journey/'+segment.key,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error();
-     preview=process('segmentPreview',{segment,xml:await r.text()});
+     if(new URLSearchParams(location.search).has('demo')&&segment.key==='00000000-0000-4000-8000-000000000001'){const route=await load('journey',{},segment.key);preview={line:route.line,stops:route.rows.map(r=>({name:r.name,point:r.point}))}}else{const r=await fetch('/api/journey/'+segment.key,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error();
+     preview=process('segmentPreview',{segment,xml:await r.text()});}
     }
     if(controller.signal.aborted)return;
     if(preview.line.length<2)throw Error();
@@ -400,6 +402,7 @@ window.mountMap = async (load,bearing,process) => {
    const stop=cache.stops.get(p.id);
    if(stop?.cached)refreshBoard(stop);
  },stopSelection:()=>{clearItinerary();$('#close').click()},cancelLocate,apply:()=>render(),showJourney});
+ if(new URLSearchParams(location.search).has('demo')){const note=element('small','demoNotice','DEMO · Simulated bus and timings');$('#panel').prepend(note);setInterval(()=>update('buses'),3000)}
  render();
  setInterval(()=>{
   const now=Date.now();let changed=false;
@@ -409,6 +412,7 @@ window.mountMap = async (load,bearing,process) => {
   }
   if(changed)render();
  },10000);
+ map.on('dragstart',()=>{followDemo=false});
  map.on('movestart',()=>{for(const k of kinds)seq[k]++});
  map.on('moveend',()=>{render();clearTimeout(timeout);timeout=setTimeout(()=>kinds.forEach(update),350)});
  map.on('click',()=>{appActions.dismissCluster();$('#close').click()});
@@ -449,5 +453,5 @@ window.mountMap = async (load,bearing,process) => {
  map.on('dragstart zoomstart',cancelLocate);
  map.getContainer().addEventListener('pointerdown',cancelLocate,{passive:true});
  $('#locate').onclick=()=>locate(false);
- if(preferences.auto)locate(true);
+ if(preferences.auto&&!new URLSearchParams(location.search).has('demo'))locate(true);
 };

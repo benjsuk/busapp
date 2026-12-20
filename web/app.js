@@ -505,7 +505,13 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  }
  try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps.slice(saved.index),saved.segments),0)}catch{}
  const selectActions=p=>{
-  actions.hidden=!!p.line;actions.replaceChildren();if(p.line)return;
+  actions.hidden=!!p.line&&!p.trip?.demo;actions.replaceChildren();if(p.trip?.demo){
+   actions.append(btn('Follow demo',()=>{show('Map');map.panTo([p.lat,p.lng]);document.dispatchEvent(new CustomEvent('followdemo',{detail:p.id}))},'location'),btn('GO demo',()=>{
+    const calls=p.trip.demoCalls,last=calls.at(-1),first=calls[0],to={title:last.name,lat:last.point[0],lng:last.point[1]},from={title:first.name,lat:first.point[0],lng:first.point[1]};
+    const route={legs:[{line:'DEMO',operator:'Demo simulation',destination:last.name,from,to,start:first.scheduled,end:last.scheduled,depart:'Now',arrive:'Demo arrival',routeRef:'00000000-0000-4000-8000-000000000001.kml'}],end:last.scheduled};
+    startGuide(process('guideSteps',{route,to}).slice(2),process('mapSegments',{route,from,to}));
+   },'route'));return;
+  }if(p.line)return;
   actions.append(btn('From here',()=>{from=clean(p);shown=[];show('Plan')},'route'),btn('To here',()=>{to=clean(p);shown=[];show('Plan')},'pin'),btn('Save',()=>{show('Saved');storePlace(p,saved)},'heart'));
  };
  selectActions.cluster=(items,choosePin)=>{
