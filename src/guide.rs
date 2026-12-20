@@ -41,7 +41,7 @@ pub fn status(d:&Value)->Value {
    let bus_lng=b["longitude"].as_f64().or_else(||b["longitude"].as_str()?.parse().ok());
    if let (Some(a),Some(z),Some(u),Some(v))=(bus_lat,bus_lng,lat,lng){
     let gap=111195.*((a-u).powi(2)+((z-v)*u.to_radians().cos()).powi(2)).sqrt();
-    out["autoAdvance"]=json!(gap<65.&&distance.is_some_and(|m|m>200.));
+    out["autoAdvance"]=json!(gap<65.&&distance.is_some_and(|m|m>200.)&&user["speed"].as_f64().is_some_and(|v|v>=2.5));
    }
   }
  }
@@ -92,5 +92,5 @@ fn riding_counts_stops_and_warns_at_the_destination() {
  let mut d=json!({"step":{"mode":"ride","tripId":"mine","point":{"lat":57.48,"lng":-4.22}},"now":100000,"xml":xml,"buses":[{"tripId":"mine","latitude":57.48,"longitude":-4.23,"lastSeenAtTelemetrySource":99000,"nextStopName":"Middle","aimedNextStopArrivalTime":200000,"expectedNextStopArrivalTime":260000}]});
  let progress=status(&d);assert_eq!(progress["stopsLeft"],1);assert_eq!(progress["nextStop"],"End");assert_eq!(progress["delayMinutes"],1);assert_eq!(progress["etaMinutes"],5);assert_ne!(progress["getOff"],true);
  d["buses"][0]["longitude"]=json!(-4.22);d["buses"][0]["nextStopName"]=json!("End");
- let arrival=status(&d);assert_eq!(arrival["headline"],"Get off now");assert_eq!(arrival["currentStop"],"End");assert_eq!(arrival["autoAdvance"],false);
+ let arrival=status(&d);assert_eq!(arrival["stopsLeft"],0);assert_eq!(arrival["headline"],"Get off now");assert_eq!(arrival["currentStop"],"End");assert_eq!(arrival["autoAdvance"],false);
 }
