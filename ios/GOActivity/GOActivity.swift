@@ -10,7 +10,7 @@ struct BusmapGOActivity: Widget {
                 Text(context.state.title).font(.headline)
                 Text(context.isStale ? "Open Busmap to refresh your journey" : context.state.detail).font(.subheadline)
                 Text(context.state.source).font(.caption).foregroundStyle(.secondary)
-            }.padding().activityBackgroundTint(.white).activitySystemActionForegroundColor(.black)
+            }.padding().foregroundStyle(.black).activityBackgroundTint(.white).activitySystemActionForegroundColor(.black)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Text("GO").bold() }

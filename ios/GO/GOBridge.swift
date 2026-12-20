@@ -77,6 +77,7 @@ import UserNotifications
         let output = json.withCString { String(cString: evaluate($0)) }
         let status = (try? JSONSerialization.jsonObject(with: Data(output.utf8))) as? [String: Any] ?? [:]
         let title = step["title"] as? String ?? "Journey", detail = status["hint"] as? String ?? "Open Busmap for guidance"
+        UserDefaults.standard.set(detail, forKey: "busmap-go-hint")
         if status["alert"] as? Bool == true && alertStep != index {
             alertStep = index
             let content = UNMutableNotificationContent(); content.title = "Your stop is close"; content.body = title; content.sound = .default

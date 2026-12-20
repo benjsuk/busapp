@@ -115,6 +115,7 @@ impl App {
             msg!(bar,"addSubview:"=>(),btn=>Id);
             buttons.push(btn);
         }
+        let saved_go:Value=serde_json::from_str(&string(msg!(defaults(),"stringForKey:"=>Id,ns("busmap-go-platform")=>Id))).unwrap_or(Value::Null);
         Self {
             view,
             root,
@@ -140,8 +141,8 @@ impl App {
             arrive_by: false,
             draft_at: 0,
             results: Value::Null,
-            guide: Value::Null,
-            guide_index: 0,
+            guide: saved_go["steps"].clone(),
+            guide_index: saved_go["index"].as_u64().unwrap_or_default() as usize,
             note: String::new(),
         }
     }
@@ -344,7 +345,8 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 a.label(&format!("GO · Step {} of {}",a.guide_index+1,steps.len()),17.,32.);
                 a.label(step["title"].as_str().unwrap_or("Journey"),26.,70.);
                 a.label(step["detail"].as_str().unwrap_or(""),17.,60.);
-                a.label("GO tracks your bus if phone location is unavailable. Check the Live Activity for current guidance.",14.,60.);
+                a.label("Tracking your journey…",14.,80.);
+                let labels=msg!(a.view,"subviews"=>Id);let hint=msg!(labels,"lastObject"=>Id);msg!(hint,"setTag:"=>(),88001=>isize);
                 a.row(step["action"].as_str().unwrap_or("Continue"),json!(["goNext"]));
                 a.row("View this stop on map",json!(["map",step["point"]]));
                 if a.guide_index>0{a.row("Previous step",json!(["goBack"]));}
@@ -883,7 +885,7 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                     show(s, &p);
                 }
             }
-            "screen" => a.screen = action[1].as_u64().unwrap_or_default() as usize,
+            "screen" => {a.screen = action[1].as_u64().unwrap_or_default() as usize;if a.screen==11&&!a.guide.is_null(){super::sync_go(&json!({"steps":a.guide,"index":a.guide_index}));}},
             "swap" => {
                 if a.points[0].is_null() {
                     if let Some(p) = location(s) {
@@ -1112,6 +1114,11 @@ unsafe extern "C" fn search_finished(block: *const SearchBlock, response: Id, er
     });
 }
 pub(super) unsafe fn poll_search(s: &mut State) {
+    if s.app.screen==11 {
+        let hint=msg!(s.app.view,"viewWithTag:"=>Id,88001=>isize);
+        let text=msg!(defaults(),"stringForKey:"=>Id,ns("busmap-go-hint")=>Id);
+        if !hint.is_null()&&!text.is_null(){msg!(hint,"setText:"=>(),text=>Id);}
+    }
     let a = &mut s.app;
     if !(4..=6).contains(&a.screen) || a.field.is_null() {
         return;

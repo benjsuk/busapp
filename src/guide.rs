@@ -34,3 +34,14 @@ pub fn status(d:&Value)->Value {
  let hint=if source=="Schedule" {"Live location unavailable · follow scheduled times and confirm your stop".to_owned()}else if !has_user&&!riding{format!("{source} · tracking your bus; confirm when you reach the boarding stop")}else if near&&riding{"Your alighting stop is close · check its name before getting off".to_owned()}else if near{"You are close to this step's destination".to_owned()}else{format!("{source} · {} m to {}",distance.unwrap_or(0.).round(),if riding{"your alighting stop"}else{"this stop"})};
  json!({"hint":hint,"source":source,"near":near,"distance":distance,"alert":near&&riding})
 }
+
+#[test]
+fn fallback_uses_only_the_matching_fresh_bus() {
+ let mut d=json!({"step":{"mode":"ride","tripId":"mine","point":{"lat":57.48,"lng":-4.22}},"now":100000,"buses":[{"tripId":"other","latitude":57.48,"longitude":-4.22,"lastSeenAtTelemetrySource":99000},{"tripId":"mine","latitude":57.481,"longitude":-4.22,"lastSeenAtTelemetrySource":99000}]});
+ assert_eq!(status(&d)["source"],"Live bus");
+ assert_eq!(status(&d)["alert"],true);
+ d["buses"][1]["positionEstimate"]=json!(true);
+ assert_eq!(status(&d)["source"],"Timetable estimate");
+ d["now"]=json!(300000);
+ assert_eq!(status(&d)["source"],"Schedule");
+}
