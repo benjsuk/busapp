@@ -355,6 +355,7 @@ function highlandPoint(p,now,start){
 async function highlandServices(lat,lng,at,stops){
  const patterns=await highlandIndex(),now=at??Date.now(),day=highlandLocalDay(now),previous=new Date(Date.parse(day.slice(0,4)+'-'+day.slice(4,6)+'-'+day.slice(6,8)+'T00:00:00Z')-86400000).toISOString().slice(0,10).replaceAll('-','');
  const serviceDays=[previous,day],services=[],stopMap=new Map(),eventKeys=new Set();
+ if(stops)for(const p of patterns)for(const c of p.calls){const distance=distanceMeters(lat,lng,c[2],c[3]);if(distance<=20000){const stopId='hc-'+c[0];stopMap.set(stopId,{StopLabel:stopId,Name:c[1],Geocode:{Latitude:c[2],Longitude:c[3]},WalkLeg:{LegPath:{TotalDistance:Math.round(distance*1.25)}}});}}
  for(const p of patterns)for(const serviceDay of serviceDays){
   const mask=1<<new Date(serviceDay.slice(0,4)+'-'+serviceDay.slice(4,6)+'-'+serviceDay.slice(6,8)+'T12:00:00Z').getUTCDay();
   if(serviceDay<p.start.replaceAll('-','')||serviceDay>p.end.replaceAll('-',''))continue;
@@ -365,7 +366,7 @@ async function highlandServices(lat,lng,at,stops){
    if(stops){
     for(let i=0;i<p.calls.length;i++){
      const c=p.calls[i],when=callTimes[i];if(when<now-60000||when>now+8*3600000||distanceMeters(lat,lng,c[2],c[3])>20000)continue;
-     const stopId='hc-'+c[0];stopMap.set(stopId,{StopLabel:stopId,Name:c[1],Geocode:{Latitude:c[2],Longitude:c[3]}});
+     const stopId='hc-'+c[0];
      const eventKey=stopId+'|'+tripId+'|'+when;if(eventKeys.has(eventKey))continue;eventKeys.add(eventKey);
      services.push({StopLabel:stopId,ScheduledDepartureTime:{value:new Date(when).toISOString()},Trip:{TripId:tripId,Operator:'Highland Council',positionEstimate:true,Service:{ServiceId:'hc-'+p.id,ServiceNumber:p.line,Direction:p.direction,Description:p.destination},DestinationBoard:p.destination,originStopName:p.calls[0][1],finalStopName:p.calls.at(-1)[1],aimedOriginStopDepartureTime:start,aimedNextStopArrivalTime:when,aimedFinalStopArrivalTime:end,kmlUrl:'/api/journey/'+tripId+'.kml'}});
     }
