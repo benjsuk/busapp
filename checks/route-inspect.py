@@ -49,3 +49,40 @@ from pathlib import Path
 version = re.search(r'^version = "([^"]+)"',Path("Cargo.toml").read_text(),re.M).group(1)
 assert ("busmap-"+version).encode() in get("/sw.js")
 print("Live published route previews verified:",sorted(matched))
+
+# Exercise each route 1 departure at Falcon Square, rather than only the first
+# departure on a line. Include the neighbouring timetable call the UI uses.
+for query_at in [None, tomorrow]:
+    target = "/api/stops?lat=57.479&lng=-4.222"
+    if query_at:
+        target += "&at="+str(int(query_at.timestamp()*1000))
+    board=json.loads(get(target))
+    names={s["StopLabel"]:s.get("Name","") for s in board.get("Stops",{}).get("Stop",[])}
+    events=board.get("Events",{}).get("Event",[])
+    count=0
+    for e in events:
+        trip=e.get("Trip",{}); service=trip.get("Service",{})
+        if service.get("ServiceNumber")!="1" or "falcon" not in names.get(e["StopLabel"],"").lower():
+            continue
+        at=int(datetime.fromisoformat(e["ScheduledDepartureTime"]["value"].replace("Z","+00:00")).timestamp()*1000)
+        direction={"inbound":"I","outbound":"O"}.get(service.get("Direction"),"U")
+        dest=trip.get("DestinationBoard","")
+        hints=[]
+        for other in events:
+            if other["StopLabel"]==e["StopLabel"] or other.get("Trip",{}).get("TripId")!=trip["TripId"] or other.get("Trip",{}).get("Service",{}).get("ServiceId")!=service["ServiceId"]:
+                continue
+            t=other.get("ScheduledDepartureTime",{}).get("value")
+            if t:
+                stamp=int(datetime.fromisoformat(t.replace("Z","+00:00")).timestamp()*1000)
+                if abs(stamp-at)<=3600000:
+                    hints.append((abs(stamp-at),other["StopLabel"],stamp))
+        hint=min(hints) if hints else None
+        path="/api/journey/sc-"+"~".join(["1",trip["TripId"],e["StopLabel"],str(at),direction,dest.encode().hex()])
+        if hint:path+="~"+hint[1]+"~"+str(hint[2])
+        try:
+            xml=ET.fromstring(get(path)); status=len(list(xml.iterfind(".//{*}Point")))
+        except urllib.error.HTTPError as ex:
+            status=ex.read().decode(errors="replace")
+        print("Falcon Square 1:",trip["TripId"],e["StopLabel"],e["ScheduledDepartureTime"]["value"],direction,dest,"hint",hint,"result",status)
+        count+=1
+        if count>=8:break
