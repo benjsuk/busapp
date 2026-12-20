@@ -15,7 +15,7 @@ class MapCache {
   const entries=this[k],bus=k==='buses';
   let coordinatesChanged=false;
   for(const p of entries.values()){
-   if(bus)p.stale=true;
+   if(bus){const t=Number(p.trip?.lastSeenAtTelemetrySource||p.trip?.updateTime);p.stale=!t||now-t>=30000;}
    else p.cached=true;
   }
   for(const p of pins){
@@ -25,14 +25,14 @@ class MapCache {
     const prev=old?.trip;
     if(t&&prev&&t<Number(prev.lastSeenAtTelemetrySource||prev.updateTime)){
      const stamp=Number(prev.lastSeenAtTelemetrySource||prev.updateTime);
-     old.stale=!!stamp&&now-stamp>90000;
+     old.stale=!!stamp&&now-stamp>=30000;
      old.fetched=now;
      entries.delete(p.id);entries.set(p.id,old);
      continue;
     }
     const moving=prev&&prev.tripId===p.trip.tripId&&(old.lat!==p.lat||old.lng!==p.lng||prev.latitude!==p.trip.latitude||prev.longitude!==p.trip.longitude)?bearing(prev,p.trip):null;
     p.bearing=moving??p.bearing??old?.bearing;
-    p.stale=!!t&&now-t>90000;
+    p.stale=!!t&&now-t>=30000;
    }else{
     p.cached=false;
     coordinatesChanged ||= !old||old.lat!==p.lat||old.lng!==p.lng||old.title!==p.title;

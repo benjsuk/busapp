@@ -440,7 +440,7 @@ window.mountMap = async (load,bearing,process) => {
   const now=Date.now();let changed=false;
   for(const p of cache.buses.values()){
    const stamp=Number(p.trip.lastSeenAtTelemetrySource||p.trip.updateTime)||p.fetched;
-   if(!p.stale&&(now-stamp>90000||now-p.fetched>45000)){p.stale=true;changed=true}
+   if(!p.stale&&now-stamp>=30000){p.stale=true;changed=true}
   }
   if(changed)render();
  },10000);

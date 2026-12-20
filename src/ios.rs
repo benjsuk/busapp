@@ -1095,7 +1095,7 @@ unsafe fn receive(s: &mut State, data: Value) {
                 }
             }
             p["stale"] = json!(crate::direction::stamp(&p["trip"])
-                .is_some_and(|stamp| now.saturating_sub(stamp) > 90000));
+                .is_some_and(|stamp| now.saturating_sub(stamp) >= 30000));
         }
         p["seen"] = json!(now);
         let xy = Coord {
@@ -1138,7 +1138,7 @@ unsafe fn receive(s: &mut State, data: Value) {
                 .or_else(|| p["trip"]["updateTime"].as_u64())
                 .or_else(|| p["trip"]["updateTime"].as_str()?.parse().ok())
                 .unwrap_or(seen);
-            let stale = seen != now || now.saturating_sub(stamp) > 90000;
+            let stale = now.saturating_sub(stamp) >= 30000;
             p["stale"] = json!(stale);
             let glyph = bus_glyph(p);
             let annotation = ptr as Id;

@@ -50,7 +50,7 @@ Select a development team and confirm the bundle identifier. The Xcode build pha
 
 ## Location, caching and refresh
 
-Startup requests foreground location. Denial leaves Inverness available. The web client stores up to 3,000 stop IDs, names and coordinates on the device. Departure boards stay in memory and older boards are trimmed. Bus positions are session-only. A missing vehicle turns grey, as does a report older than 90 seconds. Unselected vehicles drop out after 30 minutes without a refresh, with a session ceiling of 750. Native MapKit releases unselected stops and stale buses on an iOS memory warning.
+Startup requests foreground location. Denial leaves Inverness available. The web client stores up to 3,000 stop IDs, names and coordinates on the device. Departure boards stay in memory and older boards are trimmed. Bus positions are session-only. A missing vehicle turns grey once its last report is 30 seconds old, as does a report older than 30 seconds. Unselected vehicles drop out after 30 minutes without a refresh, with a session ceiling of 750. Native MapKit releases unselected stops and stale buses on an iOS memory warning.
 
 Direction is estimated from the selected journey geometry, recent movement or feed heading. A triangle indicates a bearing, not a turn instruction. Journey lines and stop rows are updated in place. Refresh errors retain the last visible route. A permission prompt, map pan and intermittent connections can be tested via browser geolocation overrides and network throttling.
 
