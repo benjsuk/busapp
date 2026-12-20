@@ -264,13 +264,13 @@ window.mountMap = async (load,bearing,process) => {
   if(!p){goManualUntil=0;return}
   if(Number.isFinite(p.lat)&&Number.isFinite(p.lng)){
    const pos=L.latLng(p.lat,p.lng);
-   const moved=!goFocus||goFocus.distanceTo(pos)>50;
+   const moved=!goFocus||goFocus.distanceTo(pos)>8;
    if(moved)goFocus=pos;
    if(Date.now()>goManualUntil&&moved)map.panTo(pos,{animate:true,duration:.45});
   }
  });
  map.on('dragstart zoomstart',()=>{goManualUntil=Date.now()+6000;clearTimeout(goFollowTimer);});
- map.on('dragend zoomend',()=>{clearTimeout(goFollowTimer);goFollowTimer=setTimeout(()=>{if(!goFocus)return;goManualUntil=0;map.panTo([goFocus.lat,goFocus.lng],{animate:true,duration:.6});},2500);});
+ map.on('dragend zoomend',()=>{clearTimeout(goFollowTimer);goFollowTimer=setTimeout(()=>{if(!goFocus)return;goManualUntil=0;map.panTo([goFocus.lat,goFocus.lng],{animate:true,duration:.6});},1500);});
 
  function render(){
   revision++;const visible=new Set(),bounds=map.visibleBounds?.();
@@ -453,7 +453,9 @@ window.mountMap = async (load,bearing,process) => {
  $('#filters input').oninput=render;
  for(const k of kinds){
   $('#'+k).onclick=e=>{const b=e.currentTarget;b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')==='false');render()};
-  update(k);setInterval(()=>update(k),k==='buses'?15000:30000);
+  update(k);
+  const poll=()=>setTimeout(()=>{update(k);poll();},k==='buses'?(document.body.classList.contains('go-active')?5000:15000):30000);
+  poll();
  }
  const refreshVisible=()=>{if(!document.hidden)kinds.forEach(update)};
  document.addEventListener('visibilitychange',refreshVisible);

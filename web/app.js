@@ -568,7 +568,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
      guideXmlLoading.add(step.routeRef);fetch('/api/journey/'+key,{signal:AbortSignal.timeout(12000)}).then(r=>{if(!r.ok)throw Error();return r.text()}).then(xml=>guideXml.set(step.routeRef,xml)).catch(()=>{}).finally(()=>guideXmlLoading.delete(step.routeRef));
     }
    }
-   if(!guideFetching&&Date.now()-guideFetchAt>15000&&!new URLSearchParams(location.search).has('demo')){
+   if(!guideFetching&&Date.now()-guideFetchAt>5000&&!new URLSearchParams(location.search).has('demo')){
     const matched=buses.find(p=>(p.trip||p).tripId===step.tripId),trip=matched?.trip||matched,point=trip?{lat:Number(trip.latitude),lng:Number(trip.longitude)}:step.boardingPoint||step.point;
     if(Number.isFinite(point?.lat)&&Number.isFinite(point?.lng)){
      guideFetching=true;guideFetchAt=Date.now();const active=guide;
