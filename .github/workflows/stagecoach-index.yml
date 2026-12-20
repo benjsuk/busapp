@@ -1,0 +1,33 @@
+name: Refresh Stagecoach timetable
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/stagecoach-index.py', '.github/workflows/stagecoach-index.yml']
+  schedule:
+    - cron: '25 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: stagecoach-timetable
+  cancel-in-progress: false
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/stagecoach-index.py /tmp/stagecoach-index
+      - name: Publish route index
+        run: |
+          git config user.name 'Busmap timetable'
+          git config user.email 'actions@users.noreply.github.com'
+          if git fetch origin stagecoach-data; then
+            git checkout -B stagecoach-data FETCH_HEAD
+          else
+            git checkout --orphan stagecoach-data
+          fi
+          git rm -rf --ignore-unmatch .
+          cp -r /tmp/stagecoach-index/. .
+          git add .
+          git diff --cached --quiet || git commit -m 'Refresh Stagecoach route index'
+          git push origin HEAD:stagecoach-data
