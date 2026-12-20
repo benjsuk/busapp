@@ -298,8 +298,15 @@ pub fn scheduled(data: &Value) -> Value {
     let origin = xy(&data["origin"]);
     let route = &data["route"];
     if route["rows"].as_array().is_some_and(|rows| {
-        rows.iter()
-            .any(|row| distance(origin, xy(&row["point"])) < 0.00054)
+        !rows.is_empty()
+            && (route["exactSchedule"] == true
+                || rows.iter().any(|row| {
+                    let point = xy(&row["point"]);
+                    distance(origin, point) < 0.001
+                        || calls
+                            .iter()
+                            .any(|call| distance(xy(&call["point"]), point) < 0.00054)
+                }))
     }) {
         let mut result = route.clone();
         if let Some(rows) = result["rows"].as_array_mut() {
@@ -328,9 +335,9 @@ pub fn scheduled(data: &Value) -> Value {
         result
     } else {
         let summary = if calls.len() > 1 {
-            "Nearby scheduled stops only"
+            "Scheduled stops · Route preview"
         } else {
-            "No route geometry available"
+            "Scheduled departure"
         };
         json!({"rows":calls,"line":[],"summary":summary})
     }

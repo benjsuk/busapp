@@ -13,7 +13,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  Object.assign(preferences,get('settings',{}));
  const places=get('places',[]),journeys=get('journeys',[]);
  let planInfo=null,lastWalkRequest=0;
- let presets=[],tab='Map',from=null,to=null,when='',run=0,shown=[],expanded=-1;
+ let presets=[],tab='Map',from=null,to=null,when='',arriveBy=false,run=0,shown=[],expanded=-1;
  const id=p=>p.lat.toFixed(5)+','+p.lng.toFixed(5);
  const clean=p=>({lat:p.lat,lng:p.lng,title:p.title});
  const current=()=>new Promise((resolve,reject)=>{
@@ -63,7 +63,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   function update(){
    list.replaceChildren();
    const pins=nearby();
-   for(const bus of [false,true]){
+   for(const bus of [true,false]){
     const entries=pins.filter(p=>!!p.line===bus&&[p.line,p.title].join(' ').toLowerCase().includes(field.value.toLowerCase())).slice(0,40);
     if(!entries.length)continue;
     list.append(el('h2','',bus?'Buses':'Stops'));
@@ -216,7 +216,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     const row=el('div','savedRow');
     const open=btn(key==='places'?p.title:p.from.title+' → '+p.to.title,()=>{
      if(key==='places')move(p);
-     else{from=p.from;to=p.to;when='';shown=[];show('Plan');search()}
+     else{from=p.from;to=p.to;when='';arriveBy=false;shown=[];show('Plan');search()}
     },key==='places'?'pin':'route','option');
     row.append(open);
     if(key==='places'){
@@ -252,7 +252,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   page.append(box,el('p','hint','Grey markers show last known positions. Times use the UK local time zone.'));
  }
  const dateValue=ms=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(ms).replace(' ','T');
- function departurePicker(value,done){
+ function departurePicker(value,done,arrival=false){
   const initial=Date.now(),bounds=process('departureWindow',{now:initial});
   const min=dateValue(bounds.min).slice(0,10),max=dateValue(bounds.max).slice(0,10);
   const savedTime=value&&process('london',value);
@@ -262,10 +262,10 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const formatMonth=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
   const dateKey=d=>d.toISOString().slice(0,10);
   const dateOnly=s=>new Date(s+'T00:00:00Z');
-  const dialog=el('dialog','departureDialog'),title=el('h2','','Departure time');
+  const dialog=el('dialog','departureDialog'),title=el('h2','',arrival?'Arrival deadline':'Departure time');
   title.id='departure-title';dialog.setAttribute('aria-labelledby',title.id);
   const head=el('div','departureHead'),close=btn('',()=>dialog.close(),'close','round');
-  close.ariaLabel='Cancel departure selection';head.append(title,close);dialog.append(head);
+  close.ariaLabel=arrival?'Cancel arrival selection':'Cancel departure selection';head.append(title,close);dialog.append(head);
   const quick=el('div','departureQuick');
   const selectDay=key=>{day=key;month=day.slice(0,7);renderCalendar();validate()};
   const today=btn('Today',()=>selectDay(min),null,'minor');
@@ -279,7 +279,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const prev=btn('',()=>moveMonth(-1),'back','round'),next=btn('',()=>moveMonth(1),'arrow','round');
   prev.ariaLabel='Previous month';next.ariaLabel='Next month';monthLabel.setAttribute('aria-live','polite');
   monthRow.append(prev,monthLabel,next);dialog.append(monthRow);
-  const grid=el('div','calendarGrid');grid.setAttribute('role','group');grid.setAttribute('aria-label','Departure date');
+  const grid=el('div','calendarGrid');grid.setAttribute('role','group');grid.setAttribute('aria-label',arrival?'Arrival date':'Departure date');
   dialog.append(grid);
   const timeRow=el('div','departureTime');
   function timePart(label,initialValue,maximum){
@@ -301,7 +301,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const minute=timePart('Minute',starting.slice(14,16),59);
   dialog.append(el('p','departureLabel','Time · 24-hour UK time'),timeRow);
   const status=el('p','departureStatus');status.setAttribute('role','status');
-  const confirm=btn('Set departure time',()=>{const selected=validate();if(selected){dialog.close();done(selected)}},'check','primary');
+  const confirm=btn(arrival?'Set arrival deadline':'Set departure time',()=>{const selected=validate();if(selected){dialog.close();done(selected)}},'check','primary');
   dialog.append(status,confirm);
   function validate(){
    const h=Number(hour.value),m=Number(minute.value);
@@ -359,11 +359,16 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    [from,to]=[to,from];shown=[];plan()
   },'swap','round swap');swap.ariaLabel='Swap start and destination';pair.append(swap);
   page.append(pair);
+  const modes=el('div','timingMode');modes.setAttribute('role','group');modes.setAttribute('aria-label','Journey time preference');
+  for(const [arrival,label] of [[false,'Leave after'],[true,'Arrive by']]){
+   const mode=btn(label,()=>{if(arriveBy===arrival)return;arriveBy=arrival;if(arrival&&!when)when=dateValue(Math.ceil((Date.now()+3600000)/900000)*900000);shown=[];plan()},null,'modeChoice');
+   mode.setAttribute('aria-pressed',String(arriveBy===arrival));modes.append(mode);
+  }
   const timing=el('div','timing');
-  const now=btn('Now',()=>{when='';shown=[];plan()},'clock','minor');now.setAttribute('aria-pressed',!when);
-  const later=btn(when?process('departureLabel',process('london',when)):'Leave later',()=>departurePicker(when,selected=>{when=selected;shown=[];plan();$('#later').focus({preventScroll:true})}),'clock','later');
+  if(!arriveBy){const now=btn('Leave now',()=>{when='';shown=[];plan()},'clock','minor');now.setAttribute('aria-pressed',!when);timing.append(now)}
+  const later=btn(when?process('departureLabel',process('london',when)):(arriveBy?'Choose arrival time':'Leave later'),()=>departurePicker(when,selected=>{when=selected;shown=[];plan();$('#later').focus({preventScroll:true})},arriveBy),'clock','later');
   later.id='later';later.setAttribute('aria-pressed',String(!!when));later.setAttribute('aria-haspopup','dialog');
-  timing.append(now,later);page.append(timing);
+  timing.append(later);page.append(modes,timing);
   const submit=btn('Find journeys',search,'search','primary');submit.id='find';page.append(submit,el('div','results'));
   page.lastChild.id='results';page.lastChild.setAttribute('role','status');
   if(shown.length)results();
@@ -394,7 +399,8 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    if(id(from)===id(to))throw Error('Choose two different places.');
    const hubs=preferences.direct?[]:process('interchanges',{from,to});
    const query=async p=>{
-    const r=await fetch('/api/stops?lat='+p.lat.toFixed(5)+'&lng='+p.lng.toFixed(5)+'&at='+Math.floor(at/60000)*60000);
+    const feedAt=arriveBy?Math.max(at-8*3600000,Date.now()-45*60000):at;
+    const r=await fetch('/api/stops?lat='+p.lat.toFixed(5)+'&lng='+p.lng.toFixed(5)+'&at='+Math.floor(feedAt/60000)*60000);
     if(!r.ok)throw Error('Timetable unavailable. Try again shortly.');
     return r.json();
    };
@@ -413,7 +419,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const busAvailable=a.status==='fulfilled'&&b.status==='fulfilled';
    const value=r=>r.status==='fulfilled'?r.value:null;
    if(ticket!==run)return;
-   const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],direct:preferences.direct,at,walking:value(w),fromPoint:from,toPoint:to,busAvailable});
+   const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],direct:preferences.direct,at,now:Date.now(),arriveBy,walking:value(w),fromPoint:from,toPoint:to,busAvailable});
    planInfo=answer;shown=answer.routes;expanded=0;
    if(!shown.length)throw Error(busAvailable?'No matching journeys found. Try a different departure time or nearby stop.':'Bus timetable and walking route unavailable. Try again shortly.');
    plan();
@@ -421,7 +427,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   finally{submit.disabled=false}
  }
  function results(){
-  const out=$('#results');out.replaceChildren(el('h2','',when?'Scheduled · '+when.slice(0,10):'Upcoming journeys'));
+  const out=$('#results');out.replaceChildren(el('h2','',when?(arriveBy?'Arrive by · ':'Leave after · ')+process('departureLabel',process('london',when)):'Upcoming journeys'));
   shown.forEach((r,i)=>{
    const card=el('article','itinerary'),b=btn('',()=>{expanded=expanded===i?-1:i;results();document.querySelectorAll('.tripSummary')[i].focus({preventScroll:true})},null,'tripSummary');
    b.setAttribute('aria-expanded',i===expanded);

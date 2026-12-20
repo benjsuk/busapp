@@ -73,3 +73,7 @@ Release checks should cover VoiceOver, keyboard and switch access, large text, c
 ### Ember
 
 Busmap integrates Ember's official static GTFS and GTFS-Realtime data with Stagecoach. The daily timetable workflow refreshes a compact public data index in the `ember-data` branch. The gateway combines nearby stops and scheduled calls with the live vehicle feed and predictions. Select an Ember bus or departure for its route and stop times. The shared planner can include connections between operators, including two interchanges when needed. Ember services may require advance booking, so check [Ember's booking information](https://www.ember.to/faq/) before travelling.
+
+### Quick web deployment
+
+With a Cloudflare Workers Scripts write token and account ID in the environment, run `scripts/deploy-web.sh`. It builds Rust/WASM, packs assets and updates the existing Worker content, retaining the configured bindings and domain.

@@ -134,3 +134,12 @@ body[data-accent=forest]{--accent:#007363;--wash:#e1f6ef}
 #page .later{justify-content:center;background:white}
 #page .later[aria-pressed=true]{background:var(--wash)}
 @media(max-width:360px){#page .departureDialog{padding:14px}.calendarGrid{gap:1px}#page .timeControls .timeAdjust{flex-basis:32px}.departureTime{gap:6px}}
+
+.timingMode{display:flex;gap:4px;padding:4px;background:#e7edf4;border-radius:16px;margin-top:16px}
+#page .modeChoice{flex:1;justify-content:center;border-radius:12px;font-weight:650;min-height:44px}
+#page .modeChoice[aria-pressed=true]{background:white;color:var(--accent);box-shadow:0 2px 7px #142e4618}
+@media(prefers-reduced-motion:no-preference){
+ #page .modeChoice{transition:background-color .22s ease,color .22s ease,box-shadow .22s ease,transform .15s ease}
+ #page .itinerary{animation:journeyIn .25s cubic-bezier(.2,.85,.32,1) both}
+ @keyframes journeyIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+}

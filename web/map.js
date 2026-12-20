@@ -296,11 +296,11 @@ window.mountMap = async (load,bearing,process) => {
  }
  const appActions=setupApp({map,cache,process,storage,searchLocation:()=>lastLocation||map.getCenter(),nearby:()=>{
   const c=map.getCenter(),pos=L.latLng(c.lat,c.lng);
-  return [...markers.keys()].map(id=>cache.stops.get(id)||cache.buses.get(id)).filter(Boolean)
-   .map(p=>({...p,distance:Math.round(pos.distanceTo([p.lat,p.lng]))})).sort((a,b)=>a.distance-b.distance);
+  return [...cache.stops.values(),...cache.buses.values()].filter(p=>!p.line||preferences.stale||!p.stale)
+   .map(p=>({...p,distance:Math.round(pos.distanceTo([p.lat,p.lng]))})).filter(p=>p.distance<=20000).sort((a,b)=>a.distance-b.distance);
  },openPin:p=>{
-   const node=markers.get(p.id)?.getElement();
-   if(node){map.panTo([p.lat,p.lng]);node.click()}
+   selected=p.id;origin=null;departure=null;focus=true;map.panTo([p.lat,p.lng]);render();
+   if(!p.line&&p.cached)refreshBoard(p);
  },stopSelection:()=>$('#close').click(),cancelLocate,apply:()=>render()});
  render();
  setInterval(()=>{

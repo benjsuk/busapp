@@ -73,6 +73,7 @@ pub(super) struct App {
     prefs: Value,
     points: [Value; 3],
     at: i64,
+    arrive_by: bool,
     draft_at: i64,
     results: Value,
     note: String,
@@ -132,6 +133,7 @@ impl App {
             prefs,
             points: [Value::Null, Value::Null, Value::Null],
             at: 0,
+            arrive_by: false,
             draft_at: 0,
             results: Value::Null,
             note: String::new(),
@@ -241,7 +243,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
     a.apply(s.map);
     msg!(a.view,"setHidden:"=>(),a.screen==0=>bool);
     if screen_changed && a.screen != 0 {
-        subtle_fade(a.view, 0.16);
+        subtle_fade(a.view, 0.24);
     }
     a.actions.clear();
     if !preserve_field {
@@ -277,7 +279,11 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             "Add a place",
             "Name this place",
             "Nearby buses and stops",
-            "Departure time",
+            if a.arrive_by {
+                "Arrival deadline"
+            } else {
+                "Departure time"
+            },
         ][a.screen],
         27.,
         42.,
@@ -299,7 +305,27 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             );
             a.row("⇅   Swap places", json!(["swap"]));
             a.row(
-                &format!("Leave  ·  {}   ›", planner::departure_label(a.at)),
+                if a.arrive_by {
+                    "Leave after"
+                } else {
+                    "✓   Leave after"
+                },
+                json!(["timeMode", false]),
+            );
+            a.row(
+                if a.arrive_by {
+                    "✓   Arrive by"
+                } else {
+                    "Arrive by"
+                },
+                json!(["timeMode", true]),
+            );
+            a.row(
+                &format!(
+                    "{}  ·  {}   ›",
+                    if a.arrive_by { "Arrive" } else { "Leave" },
+                    planner::departure_label(a.at)
+                ),
                 json!(["departurePicker"]),
             );
             a.row("Find journeys", json!(["search"]));
@@ -373,7 +399,10 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                     );
                     if !dest.is_empty() || operator == "Ember" {
                         a.label(
-                            &format!("{operator} {} towards {dest}{booking}", l["line"].as_str().unwrap_or("")),
+                            &format!(
+                                "{operator} {} towards {dest}{booking}",
+                                l["line"].as_str().unwrap_or("")
+                            ),
                             14.,
                             24.,
                         );
@@ -539,8 +568,18 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             a.row("Save place", json!(["savePlace"]))
         }
         9 => {
-            a.row("Leave now", json!(["departureNow"]));
-            a.label("Choose a date and time · UK time", 16., 28.);
+            if !a.arrive_by {
+                a.row("Leave now", json!(["departureNow"]));
+            }
+            a.label(
+                if a.arrive_by {
+                    "Set your arrival deadline · UK time"
+                } else {
+                    "Choose a departure date and time · UK time"
+                },
+                16.,
+                28.,
+            );
             let picker = new("UIDatePicker");
             msg!(picker,"setDatePickerMode:"=>(),2=>isize);
             msg!(picker,"setPreferredDatePickerStyle:"=>(),3=>isize);
@@ -548,7 +587,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             msg!(picker,"setLocale:"=>(),locale=>Id);
             release(locale);
             msg!(picker,"setTimeZone:"=>(),msg!(class("NSTimeZone"),"timeZoneWithName:"=>Id,ns("Europe/London")=>Id)=>Id);
-            msg!(picker,"setAccessibilityLabel:"=>(),ns("Departure date and time, UK time")=>Id);
+            msg!(picker,"setAccessibilityLabel:"=>(),ns(if a.arrive_by { "Arrival deadline, UK time" } else { "Departure date and time, UK time" })=>Id);
             let t = now();
             let maximum = t + planner::DEPARTURE_LIMIT;
             for (key, value) in [
@@ -563,7 +602,14 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             a.add(picker, size.h.max(340.));
             a.date = picker;
             release(picker);
-            a.row("Confirm departure", json!(["departureDone"]));
+            a.row(
+                if a.arrive_by {
+                    "Confirm arrival deadline"
+                } else {
+                    "Confirm departure"
+                },
+                json!(["departureDone"]),
+            );
             a.row("Cancel", json!(["departureCancel"]));
         }
         _ => {}
@@ -627,6 +673,12 @@ unsafe fn search(s: &mut State) {
         return;
     }
     let at = if a.at == 0 { t } else { a.at.max(t) };
+    let a_arrive_by = a.arrive_by;
+    let feed_at = if a_arrive_by {
+        at.saturating_sub(8 * 3600000).max(t - 45 * 60000)
+    } else {
+        at
+    };
     let direct = a.prefs["direct"] == true;
     let request = a.request;
     let delay = a.next_walk.saturating_duration_since(Instant::now());
@@ -651,17 +703,17 @@ unsafe fn search(s: &mut State) {
                 result
             })
         });
-        let (start, end) = (fetch(&from, at), fetch(&to, at));
+        let (start, end) = (fetch(&from, feed_at), fetch(&to, feed_at));
         let bus_available = start.is_some() && end.is_some();
         let changes: Vec<Value> = hubs
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|hub| fetch(hub, at))
+            .filter_map(|hub| fetch(hub, feed_at))
             .collect();
         let walking = walk.and_then(|job| job.join().ok()).flatten();
         let answer = planner::search(
-            &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"hubs":changes,"direct":direct,"walking":walking,"fromPoint":from,"toPoint":to,"busAvailable":bus_available}),
+            &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"now":t,"arriveBy":a_arrive_by,"hubs":changes,"direct":direct,"walking":walking,"fromPoint":from,"toPoint":to,"busAvailable":bus_available}),
         );
         let _ = tx.send(json!({"request":request,"plan":answer}));
         objc_autoreleasePoolPop(pool);
@@ -828,6 +880,7 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                 a.points[0] = action[1][0].clone();
                 a.points[1] = action[1][1].clone();
                 a.at = 0;
+                a.arrive_by = false;
                 a.screen = 1;
                 search(s)
             }
@@ -855,6 +908,14 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                     }
                 }
             }
+            "timeMode" => {
+                a.arrive_by = action[1] == true;
+                if a.arrive_by && a.at == 0 {
+                    a.at = ((now() + 3600000 + 899999) / 900000) * 900000;
+                }
+                a.results = Value::Null;
+                a.note.clear();
+            }
             "departurePicker" => {
                 let t = now();
                 a.draft_at = if a.at != 0 && planner::valid_departure(a.at, t) {
@@ -865,6 +926,7 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                 a.screen = 9;
             }
             "departureNow" => {
+                a.arrive_by = false;
                 a.at = 0;
                 a.results = Value::Null;
                 a.screen = 1;

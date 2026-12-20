@@ -63,14 +63,15 @@ pub fn walk_request(from: &Value, to: &Value) -> Option<String> {
     Some(format!("https://routing.openstreetmap.de/routed-foot/route/v1/driving/{a};{b}?overview=false&steps=false&generate_hints=false"))
 }
 
-fn walking_option(data: &Value, at: i64) -> Option<Value> {
+fn walking_option(data: &Value, at: i64, arrive_by: bool) -> Option<Value> {
     if data["code"] != "Ok" {
         return None;
     }
     let route = &data["routes"][0];
     let seconds = route["duration"].as_f64()?;
     let metres = route["distance"].as_f64()?;
-    if !(0.0..=MAX_WALK_SECONDS).contains(&seconds) || !(0.0..=MAX_WALK_ROUTE_METRES).contains(&metres)
+    if !(0.0..=MAX_WALK_SECONDS).contains(&seconds)
+        || !(0.0..=MAX_WALK_ROUTE_METRES).contains(&metres)
     {
         return None;
     }
@@ -88,9 +89,13 @@ fn walking_option(data: &Value, at: i64) -> Option<Value> {
         extra += gap;
     }
     let duration = ((seconds + extra / 1.25) / 60.0).ceil().max(1.0) as i64;
-    let end = at.checked_add(duration * 60000)?;
+    let (start, end) = if arrive_by {
+        (at.checked_sub(duration * 60000)?, at)
+    } else {
+        (at, at.checked_add(duration * 60000)?)
+    };
     Some(
-        json!({"mode":"walk","leave":clock(at),"finish":clock(end),"at":at,"end":end,
+        json!({"mode":"walk","leave":clock(start),"finish":clock(end),"at":start,"end":end,
         "duration":duration,"distanceMetres":(metres+extra).round(),
         "walkIn":0,"walkOut":0,"change":0,"legs":[]}),
     )
@@ -193,6 +198,8 @@ pub fn interchanges(from: &Value, to: &Value) -> Value {
 }
 pub fn search(d: &Value) -> Value {
     let at = d["at"].as_i64().unwrap_or_default();
+    let arrive_by = d["arriveBy"] == true;
+    let now = d["now"].as_i64().unwrap_or_default();
     let from = calls(&d["from"]);
     let to = calls(&d["to"]);
     let mut hub = calls(&d["hub"]);
@@ -223,14 +230,21 @@ pub fn search(d: &Value) -> Value {
         let end = onward.partition_point(|leg| leg.start <= from.end + 7200000);
         &onward[start..end]
     }
-    fn add<'a>(options: &mut Vec<OptionRow<'a>>, legs: &[Leg<'a>], changes: Vec<i64>, at: i64) {
+    fn add<'a>(
+        options: &mut Vec<OptionRow<'a>>,
+        legs: &[Leg<'a>],
+        changes: Vec<i64>,
+        at: i64,
+        now: i64,
+        arrive_by: bool,
+    ) {
         let first = legs[0];
         let last = *legs.last().unwrap();
         let leave = first.start - first.a.walk * 60000;
-        if leave < at {
+        let reach = last.end + last.b.walk * 60000;
+        if (arrive_by && (reach > at || leave < now)) || (!arrive_by && leave < at) {
             return;
         }
-        let reach = last.end + last.b.walk * 60000;
         let score = reach + (first.a.walk + last.b.walk) * 30000 + changes.len() as i64 * 600000;
         let key = legs
             .iter()
@@ -242,22 +256,29 @@ pub fn search(d: &Value) -> Value {
     let direct_legs = legs(&from, &to);
     let direct_keys: HashSet<&str> = direct_legs.iter().map(|leg| leg.a.key.as_str()).collect();
     for leg in direct_legs {
-        add(&mut options, &[leg], vec![], at);
+        add(&mut options, &[leg], vec![], at, now, arrive_by);
     }
     let mut onward = legs(&hub, &to);
     onward.sort_by_key(|leg| leg.start);
     let firsts = legs(&from, &hub);
     for &first in &firsts {
         // Skip pointless feeder/tail legs attached to a trip that already runs directly.
-        if direct_keys.contains(first.a.key.as_str()) {
+        if !arrive_by && direct_keys.contains(first.a.key.as_str()) {
             continue;
         }
         for &second in window(first, &onward) {
-            if direct_keys.contains(second.a.key.as_str()) {
+            if !arrive_by && direct_keys.contains(second.a.key.as_str()) {
                 continue;
             }
             if let Some(change) = transfer(first, second) {
-                add(&mut options, &[first, second], vec![change], at);
+                add(
+                    &mut options,
+                    &[first, second],
+                    vec![change],
+                    at,
+                    now,
+                    arrive_by,
+                );
             }
         }
     }
@@ -266,7 +287,7 @@ pub fn search(d: &Value) -> Value {
         let mut middle = legs(&hub, &hub);
         middle.sort_by_key(|leg| leg.start);
         for &first in &firsts {
-            if first.start - first.a.walk * 60000 < at {
+            if first.start - first.a.walk * 60000 < if arrive_by { now } else { at } {
                 continue;
             }
             for &second in window(first, &middle) {
@@ -283,13 +304,19 @@ pub fn search(d: &Value) -> Value {
                             &[first, second, third],
                             vec![change, change2],
                             at,
+                            now,
+                            arrive_by,
                         );
                     }
                 }
             }
         }
     }
-    options.sort_by_key(|x| (x.0, x.1));
+    if arrive_by {
+        options.sort_by_key(|x| (std::cmp::Reverse(x.3), x.1));
+    } else {
+        options.sort_by_key(|x| (x.0, x.1));
+    }
     let mut seen = HashSet::new();
     let mut routes:Vec<Value>=options.into_iter().filter(|x|seen.insert(x.2.clone())).take(12)
         .map(|(reach,_,_,leave,changes,legs)| {
@@ -298,7 +325,8 @@ pub fn search(d: &Value) -> Value {
                 "walkIn":first.a.walk,"walkOut":last.b.walk,"duration":(reach-leave+59999)/60000,
                 "change":changes.first().copied().unwrap_or_default(),"changes":changes,"legs":legs.iter().map(Leg::data).collect::<Vec<_>>()})
         }).collect();
-    let walk = walking_option(&d["walking"], at);
+    let walk = walking_option(&d["walking"], at, arrive_by)
+        .filter(|w| !arrive_by || w["at"].as_i64().unwrap_or_default() >= now);
     let walking_available = walk.is_some();
     let walking_too_far = d["walking"]["routes"][0]["distance"]
         .as_f64()
@@ -311,11 +339,21 @@ pub fn search(d: &Value) -> Value {
             && distance(&d["fromPoint"], &d["toPoint"]) > MAX_WALK_METRES);
     if let Some(mut walking) = walk {
         let end = walking["end"].as_i64().unwrap_or(i64::MAX);
-        let index = routes
-            .iter()
-            .position(|r| r["end"].as_i64().unwrap_or(i64::MAX) > end)
-            .unwrap_or(routes.len());
-        if index == 0 && !routes.is_empty() {
+        let index = if arrive_by {
+            routes
+                .iter()
+                .position(|r| {
+                    r["at"].as_i64().unwrap_or_default()
+                        < walking["at"].as_i64().unwrap_or_default()
+                })
+                .unwrap_or(routes.len())
+        } else {
+            routes
+                .iter()
+                .position(|r| r["end"].as_i64().unwrap_or(i64::MAX) > end)
+                .unwrap_or(routes.len())
+        };
+        if !arrive_by && index == 0 && !routes.is_empty() {
             walking["fastest"] = json!(true);
         }
         routes.insert(index, walking);
@@ -348,6 +386,25 @@ mod tests {
         d["at"] = json!(london("2026-12-21T09:04"));
         assert_eq!(search(&d)["routes"], json!([]));
         assert!(london("2026-03-29T01:30").is_none());
+    }
+    #[test]
+    fn arrive_by_rejects_late_and_past_departures() {
+        let deadline = london("2026-12-21T09:30").unwrap();
+        let query = json!({
+            "at": deadline,
+            "now": london("2026-12-21T08:00"),
+            "arriveBy": true,
+            "from": feed("a", 5, "1"),
+            "to": feed("b", 25, "1")
+        });
+        let routes = search(&query)["routes"].as_array().unwrap().clone();
+        assert_eq!(routes.len(), 1);
+        assert_eq!(routes[0]["leave"], "09:03");
+        assert!(routes[0]["end"].as_i64().unwrap() <= deadline);
+
+        let late = json!({"at":london("2026-12-21T09:25"),"now":london("2026-12-21T09:00"),"arriveBy":true,
+            "from":feed("a",5,"1"),"to":feed("b",25,"1")});
+        assert_eq!(search(&late)["routes"], json!([]));
     }
     #[test]
     fn three_bus_connections() {
