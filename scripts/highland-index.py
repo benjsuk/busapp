@@ -123,7 +123,7 @@ for filename, raw in files:
                 calls.append([b,names.get(b,b),*point,elapsed])
                 if segment: path.extend(segment if not path or path[-1]!=segment[0] else segment[1:])
             if len(calls)<2: continue
-            if len(path)<2: path=[[c[2],c[3]] for c in calls]
+            if len(path)<2 or any(not (49 <= pt[0] <= 61 and -9 <= pt[1] <= 2) for pt in path): path=[[c[2],c[3]] for c in calls]
             ident=hashlib.sha1((filename+"|"+str(pattern.get("id"))+"|"+line).encode()).hexdigest()[:12]
             direction=text(pattern,"Direction")
             dest=text(pattern,"DestinationDisplay") or calls[-1][1]
