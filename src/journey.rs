@@ -312,11 +312,27 @@ pub fn route(data: &Value) -> Value {
             .min_by(|(_, a), (_, b)| distance((lat, lng), (a[0], a[1]))
                 .total_cmp(&distance((lat, lng), (b[0], b[1]))))
             .map(|(i, _)| i));
+        if let Some((snapped,error))=snap(lat,lng,&line){result["snapped"]=json!(snapped);result["snapError"]=json!(error);}
     }
     result["bearing"] = json!(crate::direction::route(&data["trip"], &line));
     result["line"] = json!(line);
     result["exactSchedule"] = json!(exact_schedule);
     result
+}
+
+/// Snap a GPS fix onto the published track when it is within plausible jitter.
+fn snap(lat:f64,lng:f64,line:&[[f64;2]])->Option<([f64;2],f64)>{
+ let cos=lat.to_radians().cos();
+ let mut best:(f64,[f64;2])=(f64::INFINITY,[lat,lng]);
+ for pair in line.windows(2){
+  let x=(pair[1][1]-pair[0][1])*cos*111195.;let y=(pair[1][0]-pair[0][0])*111195.;let length=x.hypot(y);
+  if length<0.1{continue}
+  let px=(lng-pair[0][1])*cos*111195.;let py=(lat-pair[0][0])*111195.;
+  let f=((px*x+py*y)/(length*length)).clamp(0.,1.);
+  let error=(px-f*x).hypot(py-f*y);
+  if error<best.0{best=(error,[pair[0][0]+f*(pair[1][0]-pair[0][0]),pair[0][1]+f*(pair[1][1]-pair[0][1])]);}
+ }
+ (best.0<50.).then_some((best.1,best.0))
 }
 
 /// Schedule-only preview. A typical service geometry is useful only if it
@@ -422,4 +438,14 @@ fn position_estimate_tracks_road_distance_and_rejects_off_route_gps(){
  assert_eq!(position_delay(&trip,&stops,&line),Some(180000));
  assert_eq!(position_delay(&json!({"latitude":57.49,"longitude":-4.23,"lastSeenAtTelemetrySource":1480000}),&stops,&line),None);
  let mut reported=trip.clone();reported["delaySeconds"]=json!(60);reported["positionDelayMs"]=json!(180000);assert_eq!(offset(&reported),Some((60000,"Reported")));
+}
+
+#[test]
+fn snaps_close_gps_onto_route(){
+ let line=[[57.48,-4.24],[57.48,-4.23],[57.48,-4.22]];
+ let (point,error)=snap(57.4801,-4.23,&line).unwrap();
+ assert!(error<50.);
+ assert!((point[0]-57.48).abs()<1e-9);
+ assert!((point[1]+4.23).abs()<1e-9);
+ assert!(snap(57.49,-4.23,&line).is_none());
 }

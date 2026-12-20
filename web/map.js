@@ -192,6 +192,7 @@ window.mountMap = async (load,bearing,process) => {
    if(fallback)try{j=await load('journey',p.trip,fallback)}catch{}
   }
   if(version!==revision)return;
+  if(!planned&&Array.isArray(j?.snapped)){p.lat=j.snapped[0];p.lng=j.snapped[1];const m=markers.get(p.id);if(m){const move=motion.get(m);if(move?.frame)cancelAnimationFrame(move.frame);motion.delete(m);m.setLatLng(j.snapped);}}
   if(!planned&&Number.isFinite(j?.bearing)){p.routeBearing=j.bearing;direction(markers.get(p.id),j.bearing)}
   const atOrigin=r=>origin?L.latLng(origin.lat,origin.lng).distanceTo(r.point):Infinity;
   if(planned){

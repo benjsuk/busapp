@@ -532,10 +532,8 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   dragHandle(grab);
   guideCard.append(grab);
   if(!step){sendNativeGO('end',{id:guide.id});try{storage?.removeItem('active-guide')}catch{};const done=el('div','goDone'),badge=el('span','goDoneBadge');badge.append(icon('check'));done.append(badge,el('strong','goDoneTitle','You made it!'),el('p','goDoneText','That’s the whole journey. See you next time.'));guideCard.append(done,btn('Finish journey',()=>stopGuide(),'check','goFinish'));return}
-  const sound=btn('',()=>{guideVoice=!guideVoice;if(guideVoice&&!nativeGO&&window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance('Journey alerts on'));drawGuide()},guideVoice?'soundOn':'soundOff','round');
-  sound.setAttribute('aria-label',guideVoice?'Turn sound off':'Turn sound on');sound.setAttribute('aria-pressed',String(guideVoice));
   const end=btn('',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round');end.setAttribute('aria-label','End journey');
-  const top=el('div','goTop');top.append(el('small','goKicker','Step '+(guide.index+1)+' of '+guide.steps.length+(step.line?' · Line '+step.line:'')),sound,end);guideCard.append(top);
+  const top=el('div','goTop');top.append(el('small','goKicker','Step '+(guide.index+1)+' of '+guide.steps.length+(step.line?' · Line '+step.line:'')),end);guideCard.append(top);
   const title=el('strong','goTitle',step.title);title.setAttribute('aria-live','polite');const heading=el('div','goHeading');heading.append(title,el('p','goDetail',step.detail));guideCard.append(heading);dragHandle(heading);
   const hint=el('p','goHint',guide.hint||'Tracking your journey…');guideCard.append(hint);
   const progress=el('div','goProgress'),bar=el('i','');bar.style.width=Math.max(0,Math.round(guide.index/guide.steps.length*100))+'%';progress.append(bar);guideCard.append(progress);
@@ -583,7 +581,6 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    }
    const status=process('guideStatus',{step,buses,xml:guideXml.get(step.routeRef),position:guidePosition,now:Date.now()});guide.hint=status.hint;
    const hint=guideCard.querySelector('.goHint');if(hint&&hint.textContent!==status.hint)hint.textContent=status.hint;
-   if(status.alert&&guideVoice&&!nativeGO&&window.speechSynthesis){const key=guide.index+':'+status.headline;if(key!==guideLastAlert){guideLastAlert=key;speechSynthesis.speak(new SpeechSynthesisUtterance((status.headline||'Your stop is close')+'. '+step.point.title));}}
    const title=guideCard.querySelector('.goTitle');if(title&&title.textContent!==(status.headline||step.title))title.textContent=status.headline||step.title;
    for(const key of ['currentStop','nextStop','stopsLeft','etaMinutes','delayMinutes']){const node=guideCard.querySelector('.goStat-'+key);if(node){let value=status[key]??'—';if(key==='etaMinutes'&&value!=='—'){value+=' min';node.parentElement.querySelector('small').textContent=status.etaSource==='Scheduled'?'Arriving · scheduled':'Arriving';}if(key==='delayMinutes'){value=value==='—'?'Unknown':value===0?'On time':Math.abs(value)+' min '+(value>0?'late':'early');node.parentElement.classList.toggle('is-late',status.delayMinutes>0);node.parentElement.classList.toggle('is-early',status.delayMinutes<0);}if(node.textContent!==String(value))node.textContent=value;}}
    const progressBar=guideCard.querySelector('.goProgress i');
