@@ -245,7 +245,7 @@ window.mountMap = async (load,bearing,process) => {
   const search=$('#filters input').value.trim().toLowerCase();
   const centre=map.getCenter(),stopLimit=new Set((models.stops?.pins||[])
    .filter(p=>(!bounds||bounds.contains([p.lat,p.lng]))&&(!search||[p.title,...p.rows].join(' ').toLowerCase().includes(search)))
-   .sort((a,b)=>Number(b.id===selected)-Number(a.id===selected)||L.latLng(centre.lat,centre.lng).distanceTo([a.lat,a.lng])-L.latLng(centre.lat,centre.lng).distanceTo([b.lat,b.lng])||a.id.localeCompare(b.id)).slice(0,50).map(p=>p.id));
+   .sort((a,b)=>Number(b.id===selected)-Number(a.id===selected)||L.latLng(centre.lat,centre.lng).distanceTo([a.lat,a.lng])-L.latLng(centre.lat,centre.lng).distanceTo([b.lat,b.lng])||a.id.localeCompare(b.id)).slice(0,90).map(p=>p.id));
   const status=kinds.map(k=>models[k]?.message||'Loading '+k).join('  ·  ');
   if($('#status').textContent!==status)$('#status').textContent=status;
   $('#status').dataset.state=kinds.some(k=>!models[k])?'loading':kinds.some(k=>models[k]?.message?.includes('unavailable'))?'offline':'live';
