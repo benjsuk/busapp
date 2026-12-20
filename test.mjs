@@ -272,7 +272,7 @@ const date=local('year')+'-'+String(local('month')).padStart(2,'0')+'-'+String(l
 const departure=local('hour')*3600+local('minute')*60+local('second')-30;
 const councilPattern={id:'012345abcdef',line:'HC1',destination:'End',direction:'outbound',start:'2000-01-01',end:'2099-12-31',calls:[['A','Start',57.477,-4.225,0],['B','End',57.480,-4.220,600]],shape:[[57.477,-4.225],[57.480,-4.220]],trips:[['T1',departure,127]]};
 globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
-globalThis.fetch=async input=>{const url=String(input);if(url.includes('/highland-data/network.json'))return Response.json([councilPattern]);if(url.includes('stagecoachbus.com')||url.includes('stagecoach-technology.net'))return Response.json({services:[]});throw Error('simulated unavailable upstream')};
+globalThis.fetch=async input=>{const url=String(input);if(url.includes('/highland-data/network.json'))return Response.json([councilPattern]);if(url.includes('api.ember.to/v1/gtfs/realtime'))return new Response(new Uint8Array());if(url.includes('/ember-data/calendar.json')||url.includes('/ember-data/trips.json')||url.includes('/ember-data/cell/'))return Response.json({});if(url.includes('stagecoachbus.com')||url.includes('stagecoach-technology.net'))return Response.json({services:[]});throw Error('simulated unavailable upstream')};
 try{
  const response=await worker.fetch(new Request('https://busapp.benjs.uk/api/buses?lat=57.48&lng=-4.22'),{}, {waitUntil(){}}),payload=await response.json();
  const estimate=payload.services.find(service=>service.operator==='Highland Council');
