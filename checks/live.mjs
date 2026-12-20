@@ -44,6 +44,12 @@ try {
   await page.locator('#results .itinerary').first().waitFor({timeout:35000});
   assert.ok((await page.locator('#results').textContent()).includes('Walk'));
   await page.screenshot({path:artifacts+'/desktop-plan.png'});
+  await page.getByRole('button',{name:'Show journey on map',exact:true}).click();
+  await page.locator('.itineraryMap').filter({hasText:'Journey · Bus and walking routes'}).waitFor({timeout:20000});
+  await page.screenshot({path:artifacts+'/desktop-journey-map.png'});
+  await page.locator('.itineraryMap').getByRole('button',{name:'Close'}).click();
+  await page.locator('#tabs').getByRole('button',{name:'Plan',exact:true}).click();
+
   await page.locator('#later').click();
   await page.getByRole('button',{name:'Tomorrow',exact:true}).click();
   await page.getByRole('textbox',{name:'Hour',exact:true}).fill('10');
