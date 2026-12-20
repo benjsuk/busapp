@@ -39,6 +39,7 @@ private struct MarkerDesign: View {
 @objc(BusmapMarkerView)
 final class BusmapMarkerView: MKAnnotationView {
     private var host: UIHostingController<MarkerDesign>?
+    private let selectionRing = CAShapeLayer()
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation:annotation,reuseIdentifier:reuseIdentifier)
         backgroundColor = .clear; clipsToBounds = false; centerOffset = .zero
@@ -54,8 +55,23 @@ final class BusmapMarkerView: MKAnnotationView {
         if let host { host.rootView=design }
         else {let controller=UIHostingController(rootView:design);controller.view.backgroundColor = .clear;if #available(iOS 16.4, *) {controller.safeAreaRegions=[]};controller.view.isUserInteractionEnabled=false;addSubview(controller.view);host=controller}
         host?.view.frame=bounds
+        updateSelectionRing()
         accessibilityLabel=line.isEmpty ? annotation?.title ?? "Bus stop" : "Bus \(line), \(annotation?.title ?? "")"
         isAccessibilityElement=true
+    }
+    override func setSelected(_ selected: Bool, animated: Bool) {
+        super.setSelected(selected,animated:animated)
+        updateSelectionRing()
+    }
+    private func updateSelectionRing() {
+        selectionRing.removeFromSuperlayer()
+        guard isSelected else { return }
+        let rect=bounds.insetBy(dx:-4,dy:-4)
+        selectionRing.path=UIBezierPath(roundedRect:rect,cornerRadius:bounds.height<24 ? rect.height/2 : 13).cgPath
+        selectionRing.fillColor=UIColor.clear.cgColor
+        selectionRing.strokeColor=UIColor(red:0.31,green:0.46,blue:0.66,alpha:0.60).cgColor
+        selectionRing.lineWidth=3
+        layer.addSublayer(selectionRing)
     }
     override func point(inside point:CGPoint,with event:UIEvent?)->Bool {
         bounds.insetBy(dx:-max(0,(44-bounds.width)/2),dy:-max(0,(44-bounds.height)/2)).contains(point)

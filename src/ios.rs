@@ -141,7 +141,7 @@ unsafe fn board(s: &mut State, p: &Value) {
     board_pin["rows"] = visible["rows"].clone();
     board_pin["departures"] = visible["departures"].clone();
     let p = &board_pin;
-    if s.origin["rows"] == p["rows"] && s.origin["id"] == p["id"] && !msg!(s.board,"isHidden"=>bool)
+    if s.timeline_key.is_null() && s.origin["rows"] == p["rows"] && s.origin["id"] == p["id"] && !msg!(s.board,"isHidden"=>bool)
     {
         s.origin = p.clone();
         return;
@@ -153,11 +153,29 @@ unsafe fn board(s: &mut State, p: &Value) {
     }
     s.origin = p.clone();
     let width = msg!(s.board,"bounds"=>Rect).w;
-    for (i, label) in ["From here", "To here", "Save"].iter().enumerate() {
-        let b = app::button(s.delegate, label, 4 + i);
-        msg!(b,"setFrame:"=>(),Rect{x:i as f64*width/3.,y:0.,w:width/3.,h:48.}=>Rect);
-        msg!(s.board,"addSubview:"=>(),b=>Id);
+    #[cfg(target_os="ios")]
+    {
+        let mut rows=p["departures"].as_array().cloned().unwrap_or_default();
+        for row in &mut rows {
+            let line=row["line"].as_str().unwrap_or("");
+            let operator=row["operator"].as_str().unwrap_or("");
+            let colour=crate::appearance::operator_colour(operator,line);
+            let foreground=crate::appearance::operator_foreground(operator,line);
+            row["colour"]=json!(colour);row["foreground"]=json!(foreground);
+        }
+        let data=json!({"kind":"departures","rows":rows,"width":width});
+        let text=CString::new(data.to_string()).unwrap();
+        let card=busmap_native_card(text.as_ptr(),msg!(s.board,"tintColor"=>Id));
+        msg!(s.board,"addSubview:"=>(),card=>Id);
+        let h=msg!(card,"frame"=>Rect).h;
+        msg!(s.board,"setContentSize:"=>(),Size{w:width,h}=>Size);
+        release(card);
+        msg!(s.board,"setHidden:"=>(),false=>bool);
+        msg!(s.panel,"setHidden:"=>(),true=>bool);
+        return;
     }
+    #[cfg(not(target_os="ios"))]
+    {
     let mut y = 54.;
     for (i, row) in p["departures"].as_array().into_iter().flatten().enumerate() {
         let b = msg!(class("UIButton"),"buttonWithType:"=>Id,1=>isize);
@@ -220,6 +238,7 @@ unsafe fn board(s: &mut State, p: &Value) {
     msg!(s.board,"setContentSize:"=>(),Size{w:width,h:y}=>Size);
     msg!(s.board,"setHidden:"=>(),false=>bool);
     msg!(s.panel,"setHidden:"=>(),true=>bool);
+    }
 }
 unsafe extern "C" fn departure(_: Id, _: Id, b: Id) {
     state(|s| {
@@ -289,7 +308,15 @@ struct State {
     focused_update: Option<Value>,
     active_route: Value,
     active_route_id: String,
+    timeline_key:Value,
     follow_bus: String,
+    map_status:Id,
+    map_filter:Id,
+    map_toolbar:Id,
+    map_nearby:Id,
+    map_locate:Id,
+    filter_buttons:[Id;2],
+    show_kinds:[bool;2],
     last_shape: String,
     route_version: u64,
     route_line: String,
@@ -343,7 +370,7 @@ unsafe fn clear_route_geometry(s: &mut State) {
 }
 unsafe fn clear_route(s: &mut State) {
     clear_route_geometry(s);
-    s.follow_bus.clear();s.active_route=Value::Null;
+    s.follow_bus.clear();s.active_route=Value::Null;s.timeline_key=Value::Null;
     s.sheet.set_bus_actions(false);
     set_route_focus(s, false);
 }
@@ -403,7 +430,11 @@ unsafe fn show(s: &mut State, p: &Value) {
     }
     s.sheet
         .set_back(!p["trip"].is_null() && !s.departure.is_null() && !s.origin.is_null());
-    s.sheet.set_bus_actions(!p["trip"].is_null() && s.selected!="scheduled");
+    let is_stop=p["trip"].is_null();
+    if is_stop && !s.timeline_key.is_null(){msg!(s.board,"setHidden:"=>(),true=>bool);s.timeline_key=Value::Null;}
+    let name=if is_stop{p["title"].as_str().unwrap_or("Bus stop").to_string()}else{format!("{}  {}",p["line"].as_str().unwrap_or(""),p["title"].as_str().unwrap_or(""))};
+    if is_stop || s.active_route_id!=s.selected || s.timeline_key.is_null(){s.sheet.set_heading(&name,"",is_stop);}
+    s.sheet.set_bus_actions(!is_stop && s.selected!="scheduled");
     let full=s.sheet.full;s.sheet.layout(s.panel,s.board,full);
     if p["trip"].is_null() {
         set_route_focus(s, false);
@@ -412,7 +443,7 @@ unsafe fn show(s: &mut State, p: &Value) {
     }
     set_route_focus(s, true);
     s.route_line = if p["trip"]["operator"]=="Highland Council" || s.departure["operator"]=="Highland Council" {"council-route".to_owned()}else{p["line"].as_str().unwrap_or("").to_owned()};
-    msg!(s.board,"setHidden:"=>(),true=>bool);
+    if s.active_route_id!=s.selected || s.timeline_key.is_null(){msg!(s.board,"setHidden:"=>(),true=>bool);s.timeline_key=Value::Null;}
     let title = format!(
         "{}  {}\n{}",
         p["line"].as_str().unwrap_or(""),
@@ -433,7 +464,7 @@ unsafe fn show(s: &mut State, p: &Value) {
     if s.focus || p["trip"]["kmlUrl"].is_null() {
         msg!(s.panel,"setText:"=>(),ns(&title)=>Id);
     }
-    msg!(s.panel,"setHidden:"=>(),false=>bool);
+    msg!(s.panel,"setHidden:"=>(),s.active_route_id==s.selected&&!s.timeline_key.is_null()=>bool);
     s.route_version += 1;
     let planned = s.selected == "scheduled";
     let preview = json!({"calls":s.departure["calls"],"origin":[s.origin["lat"],s.origin["lng"]],"scheduled":s.departure["scheduled"]});
@@ -607,7 +638,8 @@ unsafe extern "C" fn close(_: Id, _: Id, _: Id) {
         s.last_shape.clear();
         clear_route(s);
         msg!(s.panel,"setHidden:"=>(),true=>bool);
-        msg!(s.map,"deselectAnnotation:animated:"=>(),null_mut()=>Id,false=>bool);
+        let selected=msg!(s.map,"selectedAnnotations"=>Id);
+        for i in (0..msg!(selected,"count"=>usize)).rev(){let annotation=msg!(selected,"objectAtIndex:"=>Id,i=>usize);msg!(s.map,"deselectAnnotation:animated:"=>(),annotation=>Id,false=>bool);}
     });
 }
 unsafe extern "C" fn renderer(_: Id, _: Id, _: Id, line: Id) -> Id {
@@ -734,6 +766,7 @@ unsafe fn start_itinerary(s: &mut State, segments: Value) {
     s.last_shape.clear();
     clear_route(s);
     set_route_focus(s, true);
+    s.sheet.set_heading("Journey preview","",false);
     s.sheet.layout(s.panel, s.board, false);
     s.sheet.set_back(false);
     msg!(s.sheet.view,"setHidden:"=>(),false=>bool);
@@ -939,9 +972,38 @@ unsafe fn receive(s: &mut State, data: Value) {
                 msg!(s.panel,"setContentOffset:"=>(),offset=>Size)
             }
         }
+        let _should_focus=s.focus;
         if s.focus && focus_at > 0 {
             msg!(s.panel,"scrollRangeToVisible:"=>(),Range{start:focus_at,length:1}=>Range);
             s.focus = false;
+        }
+        #[cfg(target_os="ios")]
+        {
+            let title=data["title"].as_str().unwrap_or("").lines().next().unwrap_or("Journey");
+            let summary=r["delaySummary"].as_str().or_else(||r["summary"].as_str()).unwrap_or("");
+            s.sheet.set_heading(title,summary,false);
+            let full=s.sheet.full;s.sheet.layout(s.panel,s.board,full);
+            let colour=if s.route_line=="council-route"{"#000000"}else{crate::appearance::service_colour(&s.route_line)};
+            let rows=r["rows"].clone();
+            let key=json!({"rows":rows,"focus":target,"next":r["next"],"colour":colour});
+            if s.timeline_key!=key || msg!(s.board,"isHidden"=>bool) {
+                let old_offset=msg!(s.board,"contentOffset"=>Size);
+                let old=msg!(s.board,"subviews"=>Id);
+                for i in (0..msg!(old,"count"=>usize)).rev(){let v=msg!(old,"objectAtIndex:"=>Id,i=>usize);msg!(v,"removeFromSuperview"=>());}
+                let width=msg!(s.board,"bounds"=>Rect).w;
+                let data=json!({"kind":"timeline","rows":rows,"focus":target,"next":r["next"],"colour":colour,"width":width});
+                let text=CString::new(data.to_string()).unwrap();
+                let card=busmap_native_card(text.as_ptr(),msg!(s.board,"tintColor"=>Id));
+                msg!(s.board,"addSubview:"=>(),card=>Id);
+                let h=msg!(card,"frame"=>Rect).h;
+                msg!(s.board,"setContentSize:"=>(),Size{w:width,h}=>Size);
+                let offset=if _should_focus||s.timeline_key.is_null(){(target as f64*56.-56.).max(0.)}else{old_offset.h};
+                let viewport=msg!(s.board,"bounds"=>Rect).h;
+                msg!(s.board,"setContentOffset:"=>(),Size{w:0.,h:offset.min((h-viewport).max(0.))}=>Size);
+                s.timeline_key=key;
+                release(card);
+            }
+            msg!(s.board,"setHidden:"=>(),false=>bool);msg!(s.panel,"setHidden:"=>(),true=>bool);
         }
         let stops = r["rows"]
             .as_array()
@@ -1218,7 +1280,26 @@ unsafe extern "C" fn tick(_: Id, _: Id, _: Id) {
             let score=|p:&Value|{let lat=p["lat"].as_f64().unwrap_or(0.);let lng=p["lng"].as_f64().unwrap_or(0.);(lat-c.lat).powi(2)+((lng-c.lng)*c.lat.to_radians().cos()).powi(2)};
             score(a).total_cmp(&score(b))
         });
-        for (i,(&ptr,_)) in stops.iter().enumerate(){let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);msg!(view,"setHidden:"=>(),i>=140||ROUTE_FOCUSED.with(Cell::get)=>bool);}
+        let compact=!msg!(s.sheet.view,"isHidden"=>bool);
+        let toolbar=msg!(s.map_toolbar,"frame"=>Rect);
+        let safe=msg!(msg!(s.map_toolbar,"superview"=>Id),"safeAreaInsets"=>Rect).x;
+        let wide=msg!(msg!(s.map_toolbar,"superview"=>Id),"bounds"=>Rect).w-24.;
+        let width=if compact{196.}else{wide};
+        msg!(s.map_toolbar,"setFrame:"=>(),Rect{x:toolbar.x,y:safe+12.,w:width,h:if compact{56.}else{142.}}=>Rect);
+        msg!(s.map_nearby,"setHidden:"=>(),compact=>bool);
+        msg!(s.map_nearby,"setFrame:"=>(),Rect{x:wide-144.,y:6.,w:82.,h:44.}=>Rect);
+        msg!(s.map_locate,"setFrame:"=>(),Rect{x:width-52.,y:6.,w:44.,h:44.}=>Rect);
+        for v in [s.map_status,s.map_filter,s.filter_buttons[0],s.filter_buttons[1]]{msg!(v,"setHidden:"=>(),compact=>bool);}
+        let raw=msg!(s.map_filter,"text"=>Id);
+        let query=if raw.is_null(){String::new()}else{std::ffi::CStr::from_ptr(msg!(raw,"UTF8String"=>*const c_char)).to_string_lossy().to_lowercase()};
+        let matches=|p:&Value|query.is_empty()||format!("{} {}",p["line"],p["title"]).to_lowercase().contains(&query);
+        let stop_count=stops.len();
+        let bus_count=s.markers.values().filter(|p|!p["trip"].is_null()).count();
+        msg!(s.map_status,"setText:"=>(),ns(&format!("●  {stop_count} stops · {bus_count} buses"))=>Id);
+        for (i,(&ptr,p)) in stops.iter().enumerate(){let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);msg!(view,"setHidden:"=>(),i>=140||ROUTE_FOCUSED.with(Cell::get)||!s.show_kinds[1]||!matches(p)=>bool);}
+        for (&ptr,p) in &s.markers {if !p["trip"].is_null()&&p["id"]!=s.selected&&(!s.show_kinds[0]||!matches(p)){let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);msg!(view,"setHidden:"=>(),true=>bool);}}
+        for (i,b) in s.filter_buttons.iter().enumerate(){msg!(*b,"setBackgroundColor:"=>(),colour_ink(if !s.show_kinds[i]{"#69798a"}else if i==0{"#192d43"}else{"#307575"})=>Id);}
+
         for (feed, k, interval) in [(0, "buses", 15), (1, "stops", 30)] {
             let center = s.centers[feed];
             if s.loading[feed]
@@ -1298,7 +1379,7 @@ unsafe extern "C" fn scene_connect(delegate:Id,_:Id,scene:Id,_:Id,_:Id) {
     msg!(button,"setTitle:forState:"=>(),ns("Close")=>Id,0=>usize);
     msg!(button,"addTarget:action:forControlEvents:"=>(),delegate=>Id,sel("close:")=>Id,64=>usize);
     let toolbar = new("UIView");
-    msg!(toolbar,"setFrame:"=>(),Rect{x:16.,y:60.,w:bounds.w-32.,h:56.}=>Rect);
+    msg!(toolbar,"setFrame:"=>(),Rect{x:12.,y:76.,w:bounds.w-24.,h:142.}=>Rect);
     msg!(toolbar,"setBackgroundColor:"=>(),msg!(class("UIColor"),"systemBackgroundColor"=>Id)=>Id);
     let layer = msg!(toolbar,"layer"=>Id);
     msg!(layer,"setCornerRadius:"=>(),18.=>f64);
@@ -1308,7 +1389,17 @@ unsafe extern "C" fn scene_connect(delegate:Id,_:Id,scene:Id,_:Id,_:Id) {
     let title = new("UILabel");
     msg!(title,"setText:"=>(),ns("Busmap")=>Id);
     app::dynamic(title, "UICTFontTextStyleHeadline");
-    msg!(title,"setFrame:"=>(),Rect{x:14.,y:0.,w:bounds.w-200.,h:56.}=>Rect);
+    msg!(title,"setFont:"=>(),msg!(class("UIFont"),"systemFontOfSize:weight:"=>Id,21.=>f64,0.5=>f64)=>Id);
+    msg!(title,"setTextColor:"=>(),colour_ink("#192d43")=>Id);
+    msg!(title,"setFrame:"=>(),Rect{x:53.,y:0.,w:bounds.w-200.,h:56.}=>Rect);
+    let logo=new("UIImageView");
+    msg!(logo,"setImage:"=>(),msg!(class("UIImage"),"systemImageNamed:"=>Id,ns("bus.fill")=>Id)=>Id);
+    msg!(logo,"setTintColor:"=>(),colour_ink("#ffffff")=>Id);
+    msg!(logo,"setContentMode:"=>(),4=>isize);
+    msg!(logo,"setBackgroundColor:"=>(),colour_ink("#ef8057")=>Id);
+    msg!(msg!(logo,"layer"=>Id),"setCornerRadius:"=>(),10.=>f64);
+    msg!(logo,"setFrame:"=>(),Rect{x:12.,y:12.,w:34.,h:34.}=>Rect);
+    msg!(toolbar,"addSubview:"=>(),logo=>Id);release(logo);
     msg!(toolbar,"addSubview:"=>(),title=>Id);
     release(title);
     let nearby = app::button(delegate, "List", 8);
@@ -1327,6 +1418,26 @@ unsafe extern "C" fn scene_connect(delegate:Id,_:Id,scene:Id,_:Id,_:Id) {
     msg!(locate,"setFrame:"=>(),Rect{x:bounds.w-84.,y:6.,w:44.,h:44.}=>Rect);
     msg!(locate,"addTarget:action:forControlEvents:"=>(),delegate=>Id,sel("locate:")=>Id,64=>usize);
     msg!(toolbar,"addSubview:"=>(),locate=>Id);
+    let status=new("UILabel");msg!(status,"setText:"=>(),ns("Loading nearby buses and stops…")=>Id);
+    msg!(status,"setTextColor:"=>(),colour_ink("#526478")=>Id);
+    msg!(status,"setFont:"=>(),msg!(class("UIFont"),"systemFontOfSize:weight:"=>Id,13.=>f64,0.3=>f64)=>Id);
+    msg!(status,"setFrame:"=>(),Rect{x:14.,y:54.,w:bounds.w-52.,h:26.}=>Rect);
+    msg!(toolbar,"addSubview:"=>(),status=>Id);
+    let filter_buttons=[app::button(delegate,"Buses",200003),app::button(delegate,"Stops",200004)];
+    for (i,b) in filter_buttons.iter().enumerate(){
+        msg!(*b,"setFrame:"=>(),Rect{x:12.+i as f64*76.,y:87.,w:70.,h:42.}=>Rect);
+        msg!(*b,"setTitleColor:forState:"=>(),colour_ink("#ffffff")=>Id,0=>usize);
+        msg!(msg!(*b,"layer"=>Id),"setCornerRadius:"=>(),12.=>f64);msg!(toolbar,"addSubview:"=>(),*b=>Id);
+    }
+    let filter=new("UITextField");
+    msg!(filter,"setFrame:"=>(),Rect{x:164.,y:87.,w:(bounds.w-200.).max(80.),h:42.}=>Rect);
+    msg!(filter,"setBorderStyle:"=>(),3=>isize);
+    msg!(filter,"setPlaceholder:"=>(),ns("Filter route or stop")=>Id);
+    msg!(filter,"setFont:"=>(),msg!(class("UIFont"),"systemFontOfSize:"=>Id,14.=>f64)=>Id);
+    msg!(filter,"setAccessibilityLabel:"=>(),ns("Filter route or stop")=>Id);
+    msg!(filter,"setReturnKeyType:"=>(),9=>isize);
+    msg!(filter,"addTarget:action:forControlEvents:"=>(),filter=>Id,sel("resignFirstResponder")=>Id,1usize<<19=>usize);
+    msg!(toolbar,"addSubview:"=>(),filter=>Id);
     for v in [map, toolbar] {
         msg!(root,"addSubview:"=>(),v=>Id)
     }
@@ -1352,7 +1463,9 @@ unsafe extern "C" fn scene_connect(delegate:Id,_:Id,scene:Id,_:Id,_:Id) {
             focused_update: None,
             active_route: Value::Null,
             active_route_id: String::new(),
+            timeline_key:Value::Null,
             follow_bus: String::new(),
+            map_status:status,map_filter:filter,map_toolbar:toolbar,map_nearby:nearby,map_locate:locate,filter_buttons,show_kinds:[true,true],
             last_shape: String::new(),
             route_version: 0,
             route_line: String::new(),
@@ -1458,4 +1571,14 @@ pub unsafe extern "C" fn busapp_go_evaluate(input:*const c_char)->*const c_char 
 pub unsafe extern "C" fn busapp_native_action(index:usize){
  let sender=msg!(class("UIButton"),"buttonWithType:"=>Id,1=>isize);msg!(sender,"setTag:"=>(),10+index=>usize);
  app::action(null_mut(),null_mut(),sender);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn busapp_departure_action(index:usize){
+ let sender=msg!(class("UIButton"),"buttonWithType:"=>Id,1=>isize);msg!(sender,"setTag:"=>(),index=>usize);departure(null_mut(),null_mut(),sender);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn busapp_route_stop_action(index:usize){
+ state(|s|{if let Some(row)=s.active_route["rows"].as_array().and_then(|rows|rows.get(index)){if let (Some(lat),Some(lng))=(row["point"][0].as_f64(),row["point"][1].as_f64()){s.sheet.layout(s.panel,s.board,false);msg!(s.map,"setCenterCoordinate:animated:"=>(),Coord{lat,lng}=>Coord,true=>bool);}}});
 }

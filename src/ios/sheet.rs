@@ -6,6 +6,10 @@ pub(super) struct Sheet {
     back: Id,
     actions: [Id;2],
     bus_actions: bool,
+    stop_actions:[Id;3],
+    heading:Id,
+    subheading:Id,
+    is_stop:bool,
     root: Id,
     bounds: Rect,
     pub full: bool,
@@ -40,7 +44,16 @@ impl Sheet {
         msg!(view,"setHidden:"=>(),true=>bool);
         let actions=[app::button(delegate,"Follow",200001),app::button(delegate,"GO",200002)];
         for b in actions{msg!(b,"setHidden:"=>(),true=>bool);}
-        for child in [grip, back, close, panel, board,actions[0],actions[1]] {
+        let stop_actions=[app::button(delegate,"From here",4),app::button(delegate,"To here",5),app::button(delegate,"Save",6)];
+        let heading=new("UILabel");let subheading=new("UILabel");
+        msg!(heading,"setNumberOfLines:"=>(),2=>isize);
+        msg!(heading,"setFont:"=>(),msg!(class("UIFont"),"systemFontOfSize:weight:"=>Id,17.=>f64,0.4=>f64)=>Id);
+        msg!(heading,"setTextColor:"=>(),colour_ink("#192d43")=>Id);
+        msg!(subheading,"setNumberOfLines:"=>(),2=>isize);
+        msg!(subheading,"setFont:"=>(),msg!(class("UIFont"),"systemFontOfSize:"=>Id,12.=>f64)=>Id);
+        msg!(subheading,"setTextColor:"=>(),colour_ink("#526478")=>Id);
+        for b in actions.into_iter().chain(stop_actions){msg!(b,"setHidden:"=>(),true=>bool);}
+        for child in [grip, back, close, panel, board,actions[0],actions[1],stop_actions[0],stop_actions[1],stop_actions[2],heading,subheading] {
             msg!(view,"addSubview:"=>(),child=>Id)
         }
         msg!(root,"addSubview:"=>(),view=>Id);
@@ -50,13 +63,19 @@ impl Sheet {
             close,
             back,
             root,
-            actions,bus_actions:false,
+            actions,bus_actions:false,stop_actions,heading,subheading,is_stop:false,
             bounds,
             full: false,
         }
     }
     pub(super) unsafe fn set_back(&self, visible: bool) {
         msg!(self.back,"setHidden:"=>(),!visible=>bool);
+    }
+    pub(super) unsafe fn set_heading(&mut self,title:&str,detail:&str,is_stop:bool){
+        self.is_stop=is_stop;
+        msg!(self.heading,"setText:"=>(),ns(title)=>Id);
+        msg!(self.subheading,"setText:"=>(),ns(detail)=>Id);
+        for b in self.stop_actions {msg!(b,"setHidden:"=>(),!is_stop=>bool);}
     }
     pub(super) unsafe fn set_bus_actions(&mut self, visible:bool){
         self.bus_actions=visible;
@@ -71,22 +90,41 @@ impl Sheet {
             (b.h * 0.65 - 144.).max(110.)
         };
         let h = if full { b.h } else { b.h - y - 96. };
-        let top = if full { 60. } else { 0. };
+        let top = if full { msg!(self.root,"safeAreaInsets"=>Rect).x } else { 0. };
         let w = if full { b.w } else { b.w - 20. };
         msg!(self.view,"setFrame:"=>(),Rect{x:(b.w-w)/2.,y,w,h}=>Rect);
         msg!(self.view,"setAccessibilityViewIsModal:"=>(),full=>bool);
-        msg!(msg!(self.view,"layer"=>Id),"setCornerRadius:"=>(),if full{0.}else{18.}=>f64);
-        msg!(self.back,"setFrame:"=>(),Rect{x:6.,y:top,w:44.,h:48.}=>Rect);
-        msg!(self.grip,"setFrame:"=>(),Rect{x:54.,y:top,w:w-130.,h:48.}=>Rect);
-        msg!(self.grip,"setTitle:forState:"=>(),ns(if full{"⌄  Collapse"}else{"⌃  Expand"})=>Id,0=>usize);
+        msg!(msg!(self.view,"layer"=>Id),"setCornerRadius:"=>(),if full{0.}else{26.}=>f64);
+        msg!(self.grip,"setFrame:"=>(),Rect{x:w/2.-60.,y:top,w:120.,h:30.}=>Rect);
+        msg!(self.grip,"setTitle:forState:"=>(),ns(if full{"━━━━  ⌄"}else{"━━━━  ⌃"})=>Id,0=>usize);
         msg!(self.grip,"setAccessibilityLabel:"=>(),ns(if full{"Collapse details"}else{"Expand details to full screen"})=>Id);
-        msg!(self.close,"setFrame:"=>(),Rect{x:w-76.,y:top,w:72.,h:48.}=>Rect);
-        let extra=if self.bus_actions{48.}else{0.};
-        for (i,b) in self.actions.iter().enumerate(){
-            msg!(*b,"setFrame:"=>(),Rect{x:12.+i as f64*(w-24.)/2.,y:top+48.,w:(w-24.)/2.,h:44.}=>Rect);
+        let header_y=top+32.;
+        let back_visible=!msg!(self.back,"isHidden"=>bool);
+        let left=if back_visible{54.}else{16.};
+        msg!(self.back,"setFrame:"=>(),Rect{x:8.,y:header_y,w:40.,h:44.}=>Rect);
+        msg!(self.close,"setFrame:"=>(),Rect{x:w-52.,y:header_y,w:42.,h:44.}=>Rect);
+        msg!(self.close,"setTitle:forState:"=>(),ns("×")=>Id,0=>usize);
+        msg!(self.close,"setAccessibilityLabel:"=>(),ns("Close")=>Id);
+        msg!(self.heading,"setFrame:"=>(),Rect{x:left,y:header_y,w:w-left-60.,h:42.}=>Rect);
+        msg!(self.subheading,"setFrame:"=>(),Rect{x:left,y:header_y+42.,w:w-left-60.,h:24.}=>Rect);
+        let has_detail=msg!(msg!(self.subheading,"text"=>Id),"length"=>usize)>0;
+        let content_top=header_y+if has_detail{70.}else{48.};
+        let footer=if self.bus_actions||self.is_stop {58.}else{8.};
+        let safe=if full{msg!(self.root,"safeAreaInsets"=>Rect).w}else{0.};
+        let accent=msg!(self.root,"tintColor"=>Id);
+        let wash=msg!(accent,"colorWithAlphaComponent:"=>Id,0.10=>f64);
+        for (buttons,active) in [(&self.actions[..],self.bus_actions),(&self.stop_actions[..],self.is_stop)] {
+            let slot=(w-24.)/buttons.len() as f64;
+            for (i,b) in buttons.iter().enumerate(){
+                msg!(*b,"setHidden:"=>(),!active=>bool);
+                msg!(*b,"setFrame:"=>(),Rect{x:12.+i as f64*slot,y:h-safe-52.,w:slot-6.,h:44.}=>Rect);
+                msg!(*b,"setBackgroundColor:"=>(),wash=>Id);
+                msg!(*b,"setTintColor:"=>(),accent=>Id);
+                msg!(msg!(*b,"layer"=>Id),"setCornerRadius:"=>(),14.=>f64);
+            }
         }
-        for v in [panel, board] {
-            msg!(v,"setFrame:"=>(),Rect{x:8.,y:top+48.+extra,w:w-16.,h:h-top-48.-extra-if full{36.}else{0.}}=>Rect);
+        for v in [panel,board] {
+            msg!(v,"setFrame:"=>(),Rect{x:12.,y:content_top,w:w-24.,h:(h-content_top-footer-safe).max(40.)}=>Rect);
         }
         if full {
             msg!(self.root,"bringSubviewToFront:"=>(),self.view=>Id)

@@ -36,6 +36,15 @@ final class BusmapUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Leave now"].exists)
         app.buttons["Leave now"].tap()
         XCTAssertTrue(app.staticTexts["Plan a journey"].waitForExistence(timeout: 5))
+        app.buttons["Arrive by"].tap()
+        let deadline=app.buttons["Journey time"]
+        XCTAssertTrue(deadline.waitForExistence(timeout:5))
+        deadline.tap()
+        XCTAssertTrue(app.staticTexts["Arrival deadline"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.datePickers.firstMatch.exists || app.pickerWheels.count>0)
+        capture("arrival-deadline",app)
+        app.buttons["Confirm arrival deadline"].tap()
+        XCTAssertTrue(app.staticTexts["Plan a journey"].waitForExistence(timeout:5))
         app.buttons["Settings"].tap()
         capture("settings",app)
     }

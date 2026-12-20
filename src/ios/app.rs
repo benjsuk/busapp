@@ -99,7 +99,7 @@ impl App {
         let mut buttons = vec![];
         for (i, (text, icon)) in [
             ("Map", "map"),
-            ("Plan", "arrow.triangle.turn.up.right.diamond"),
+            ("Plan", "point.topleft.down.to.point.bottomright.curvepath"),
             ("Saved", "heart"),
             ("Settings", "slider.horizontal.3"),
         ]
@@ -116,7 +116,7 @@ impl App {
             msg!(config,"setImagePlacement:"=>(),1=>usize);
             msg!(config,"setImagePadding:"=>(),4.=>f64);
             msg!(btn,"setConfiguration:"=>(),config=>Id);
-            msg!(btn,"setFrame:"=>(),Rect{x:i as f64*b.w/4.,y:2.,w:b.w/4.,h:60.}=>Rect);
+            msg!(btn,"setFrame:"=>(),Rect{x:i as f64*b.w/4.+6.,y:6.,w:b.w/4.-12.,h:56.}=>Rect);
             msg!(bar,"addSubview:"=>(),btn=>Id);
             buttons.push(btn);
         }
@@ -189,7 +189,8 @@ impl App {
                 n => n,
             };
             msg!(b,"setTintColor:"=>(),if i==selected{accent}else{color("secondaryLabelColor")}=>Id);
-            msg!(b,"setSelected:"=>(),i==selected=>bool);
+            msg!(b,"setSelected:"=>(),false=>bool);
+            msg!(b,"setAccessibilityTraits:"=>(),if i==selected{1u64| (1u64<<3)}else{1u64}=>u64);
             msg!(b,"setBackgroundColor:"=>(),if i==selected{msg!(accent,"colorWithAlphaComponent:"=>Id,0.10=>f64)}else{color("clearColor")}=>Id);
             msg!(msg!(b,"layer"=>Id),"setCornerRadius:"=>(),18.=>f64);
         }
@@ -314,6 +315,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
     }
     let bounds=msg!(a.root,"bounds"=>Rect);
     let go=a.screen==11;
+    msg!(s.map_toolbar,"setHidden:"=>(),go=>bool);
     let go_top=if a.guide_expanded{bounds.h*0.12}else{bounds.h*0.5};
     msg!(a.view,"setFrame:"=>(),Rect{x:0.,y:if go{go_top}else{0.},w:bounds.w,h:if go{bounds.h-go_top}else{bounds.h-92.}}=>Rect);
     msg!(s.map,"setFrame:"=>(),Rect{x:0.,y:0.,w:bounds.w,h:if go{go_top}else{bounds.h}}=>Rect);
@@ -600,6 +602,19 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             }
         }
         3 => {
+            #[cfg(target_os="ios")]
+            {
+                let index=a.actions.len();
+                for i in 0..3 {a.actions.push(json!(["set","style",i]));}
+                for i in 0..5 {a.actions.push(json!(["set","accent",i]));}
+                for key in ["auto","stale","direct"] {a.actions.push(json!(["set",key,a.prefs[key]!=true]));}
+                let data=json!({"kind":"settings","index":index,"prefs":a.prefs,"width":a.w-32.,"version":env!("CARGO_PKG_VERSION")});
+                let text=CString::new(data.to_string()).unwrap();
+                let card=busmap_native_card(text.as_ptr(),msg!(a.root,"tintColor"=>Id));
+                a.add(card,msg!(card,"frame"=>Rect).h);release(card);
+            }
+            #[cfg(not(target_os="ios"))]
+            {
             for (key, options) in [
                 ("style", &["Calm", "Detailed", "Satellite"][..]),
                 ("accent", &["Ocean", "Plum", "Forest", "Sunset", "Slate"][..]),
@@ -631,6 +646,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 )
             }
             a.label(concat!("Busmap ", env!("CARGO_PKG_VERSION")), 14., 36.);
+            }
         }
         4..=6 => {
             a.input("Address, postcode or stop", &a.filter.clone());
@@ -746,7 +762,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             );
             let picker = new("UIDatePicker");
             msg!(picker,"setDatePickerMode:"=>(),2=>isize);
-            msg!(picker,"setPreferredDatePickerStyle:"=>(),3=>isize);
+            msg!(picker,"setPreferredDatePickerStyle:"=>(),1=>isize);
             let locale = msg!(msg!(class("NSLocale"),"alloc"=>Id),"initWithLocaleIdentifier:"=>Id,ns("en_GB")=>Id);
             msg!(picker,"setLocale:"=>(),locale=>Id);
             release(locale);
@@ -763,7 +779,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 msg!(picker,key=>(),date=>Id);
             }
             let size = msg!(picker,"sizeThatFits:"=>Size,Size{w:a.w-32.,h:420.}=>Size);
-            a.add(picker, size.h.max(340.));
+            a.add(picker, size.h.max(216.));
             a.date = picker;
             release(picker);
             a.row(
@@ -934,6 +950,7 @@ pub(super) unsafe fn receive(s: &mut State, data: &Value) {
 pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
     let tag = msg!(b,"tag"=>usize);
     state(|s| {
+        if tag==200003||tag==200004 {let i=tag-200003;s.show_kinds[i]=!s.show_kinds[i];return;}
         if tag==200001 {s.follow_bus=s.selected.clone();return;}
         if tag==200002 {s.follow_bus.clear();s.app.screen=12;render(s);return;}
         let a = &mut s.app;

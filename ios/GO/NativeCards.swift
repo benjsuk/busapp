@@ -56,6 +56,12 @@ func nativeCard(_ pointer:UnsafePointer<CChar>,_ tintPointer:UnsafeMutableRawPoi
     let content:AnyView
     if object["kind"] as? String == "planner" {
         content=AnyView(PlannerCard(data:object,index:index,tint:Color(tint)))
+    } else if object["kind"] as? String == "settings" {
+        content=AnyView(SettingsCard(data:object,index:index,tint:Color(tint)))
+    } else if object["kind"] as? String == "departures" {
+        content=AnyView(DepartureRows(data:object))
+    } else if object["kind"] as? String == "timeline" {
+        content=AnyView(RouteTimeline(data:object))
     } else if object["kind"] as? String == "goStats" {
         content=AnyView(GuideStatsCard(tint:Color(tint)))
     } else if object["kind"] as? String == "goExpand" {
@@ -130,7 +136,7 @@ private struct PlannerCard: View {
             }.padding(4).background(border,in:RoundedRectangle(cornerRadius:17))
             HStack(spacing:9) {
                 if !arriveBy {action(5,"Leave now","clock",selected:leaveNow)}
-                action(6,leaveNow ? "Leave later" : text("time"),"clock",selected:!leaveNow)
+                action(6,leaveNow ? "Leave later" : text("time"),"clock",selected:!leaveNow).accessibilityIdentifier("Journey time")
             }
             action(7,"Find journeys","magnifyingglass",primary:true)
             if let places=data["places"] as? [[String:Any]], !places.isEmpty {
@@ -180,5 +186,117 @@ private struct GuideStatsCard: View {
                 }
             }.padding(12).background(.white,in:RoundedRectangle(cornerRadius:16))
         }.frame(minHeight:170)
+    }
+}
+
+
+private let busmapInk = Color(red:0.10,green:0.18,blue:0.26)
+private let busmapBorder = Color(red:0.88,green:0.90,blue:0.93)
+private struct SettingsCard: View {
+    let data:[String:Any]
+    let index:UInt
+    let tint:Color
+    private var prefs:[String:Any] {data["prefs"] as? [String:Any] ?? [:]}
+    private let accents:[Color] = [.init(red:0.08,green:0.34,blue:0.67),.init(red:0.51,green:0.23,blue:0.53),.init(red:0,green:0.45,blue:0.39),.init(red:0.65,green:0.23,blue:0.13),.init(red:0.27,green:0.34,blue:0.43)]
+    private func choice(_ name:String,_ offset:UInt,_ selected:Bool,_ dot:Color?=nil) -> some View {
+        Button {nativeAction(index+offset)} label: {
+            HStack(spacing:5) {
+                if let dot {Circle().fill(dot).frame(width:12,height:12)}
+                Text(name).font(.subheadline.weight(.semibold))
+            }.foregroundStyle(selected ? tint : busmapInk).frame(maxWidth:.infinity,minHeight:46)
+             .background(selected ? tint.opacity(0.10) : Color.white,in:RoundedRectangle(cornerRadius:14))
+             .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(selected ? tint : busmapBorder,lineWidth:selected ? 1.5 : 1))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+    private func toggle(_ name:String,_ key:String,_ offset:UInt) -> some View {
+        Toggle(name,isOn:Binding(get:{prefs[key] as? Bool ?? false},set:{_ in nativeAction(index+offset)}))
+            .font(.body.weight(.medium)).foregroundStyle(busmapInk).tint(tint).padding(14)
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:20) {
+            Text("Map style").font(.headline).foregroundStyle(.secondary)
+            HStack(spacing:8) {ForEach(0..<3,id:\.self){i in choice(["Calm","Detailed","Satellite"][i],UInt(i),(prefs["style"] as? Int ?? 0)==i)}}
+            Text("Accent colour").font(.headline).foregroundStyle(.secondary)
+            LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
+                ForEach(0..<5,id:\.self){i in choice(["Ocean","Plum","Forest","Sunset","Slate"][i],UInt(i+3),(prefs["accent"] as? Int ?? 0)==i,accents[i])}
+            }
+            Text("Preferences").font(.headline).foregroundStyle(.secondary)
+            VStack(spacing:0) {
+                toggle("Find my location on launch","auto",8)
+                Divider()
+                toggle("Show last known buses","stale",9)
+                Divider()
+                toggle("Direct journeys only","direct",10)
+            }.background(.white,in:RoundedRectangle(cornerRadius:20)).overlay(RoundedRectangle(cornerRadius:20).strokeBorder(busmapBorder,lineWidth:1))
+            Text("Grey markers show last known positions. Times use the UK local time zone.").font(.footnote).foregroundStyle(.secondary)
+            Text("Busmap "+(data["version"] as? String ?? "")).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+@_silgen_name("busapp_departure_action") private func departureAction(_ index:UInt)
+private func routeColour(_ raw:String) -> Color {
+    let value = UInt32(raw.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16) ?? 0x1456ac
+    return Color(red:Double((value >> 16)&255)/255,green:Double((value >> 8)&255)/255,blue:Double(value&255)/255)
+}
+private struct DepartureRows:View {
+    let data:[String:Any]
+    var body: some View {
+        let rows=data["rows"] as? [[String:Any]] ?? []
+        VStack(spacing:0) {
+            if rows.isEmpty {Text("No upcoming departures").foregroundStyle(.secondary).padding()}
+            ForEach(rows.indices,id:\.self) { i in
+                let row=rows[i]
+                let line=row["line"] as? String ?? ""
+                let status=row["status"] as? String ?? "Scheduled"
+                let time=row["time"] as? String ?? ""
+                Button {departureAction(UInt(i))} label: {
+                    HStack(spacing:12) {
+                        Text(line).font(.headline.bold()).foregroundStyle(routeColour(row["foreground"] as? String ?? "#192d43")).frame(minWidth:42,minHeight:32)
+                            .background(routeColour(row["colour"] as? String ?? "#ffae00"),in:RoundedRectangle(cornerRadius:10))
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(row["destination"] as? String ?? "Bus service").font(.subheadline.weight(.semibold)).foregroundStyle(busmapInk)
+                            Text(status).font(.caption).foregroundStyle(.secondary)
+                        }.frame(maxWidth:.infinity,alignment:.leading)
+                        Text(time).font(.subheadline.weight(.bold)).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        Image(systemName:"chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    }.padding(.vertical,12).padding(.horizontal,8).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Divider()
+            }
+        }
+    }
+}
+@_silgen_name("busapp_route_stop_action") private func routeStopAction(_ index:UInt)
+private struct RouteTimeline:View {
+    let data:[String:Any]
+    var body: some View {
+        let rows=data["rows"] as? [[String:Any]] ?? []
+        let focus=data["focus"] as? Int ?? 0
+        let next=data["next"] as? Int ?? 0
+        let ink=routeColour(data["colour"] as? String ?? "#1456ac")
+        VStack(spacing:0) {
+            ForEach(rows.indices,id:\.self) { i in
+                let row=rows[i]
+                let highlighted=i==focus
+                Button {routeStopAction(UInt(i))} label: {
+                HStack(spacing:10) {
+                    ZStack {
+                        Rectangle().fill(i<next ? Color.gray.opacity(0.4) : ink).frame(width:3)
+                        Circle().fill(highlighted ? ink : Color.white).overlay(Circle().strokeBorder(ink,lineWidth:2)).frame(width:12,height:12)
+                    }.frame(width:20)
+                    VStack(alignment:.leading,spacing:4) {
+                        if highlighted {Text(i==next ? "Next stop" : "Selected stop").font(.caption.weight(.semibold)).foregroundStyle(ink)}
+                        Text(row["name"] as? String ?? "").font(.subheadline.weight(.semibold)).foregroundStyle(busmapInk)
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                    let parts=(row["time"] as? String ?? "").replacingOccurrences(of:" interpolated",with:"").replacingOccurrences(of:" scheduled",with:"").components(separatedBy:" · ")
+                    VStack(alignment:.trailing,spacing:3) {
+                        Text(parts.count>1 && parts[1].hasPrefix("est. ") ? parts[1].replacingOccurrences(of:"est. ",with:"~") : (parts.first ?? "")).font(.subheadline.weight(.bold)).foregroundStyle(busmapInk)
+                        if let delay=parts.last,parts.count>2 {Text(delay).font(.caption.weight(.semibold)).foregroundStyle(delay.contains("late") ? Color(red:0.65,green:0.25,blue:0.12) : Color.secondary)}
+                    }.multilineTextAlignment(.trailing).frame(minWidth:64,alignment:.trailing)
+                }.frame(minHeight:56).padding(.horizontal,6)
+                 .background(highlighted ? ink.opacity(0.10) : Color.clear,in:RoundedRectangle(cornerRadius:12))
+                }.buttonStyle(.plain)
+            }
+        }
     }
 }
