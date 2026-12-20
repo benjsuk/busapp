@@ -151,11 +151,15 @@ impl App {
         msg!(defaults(),"setObject:forKey:"=>(),ns(&self.prefs.to_string())=>Id,ns(KEY)=>Id)
     }
     pub(super) unsafe fn apply(&self, map: Id) {
-        let accent = color(match self.prefs["accent"].as_u64() {
+        let accent = match self.prefs["accent"].as_u64() {
+            Some(3) => colour_ink("#a63b20"),
+            Some(4) => colour_ink("#45566d"),
+            _ => color(match self.prefs["accent"].as_u64() {
             Some(1) => "systemPurpleColor",
             Some(2) => "systemTealColor",
-            _ => "systemBlueColor",
-        });
+                        _ => "systemBlueColor",
+        }),
+        };
         msg!(self.root,"setTintColor:"=>(),accent=>Id);
         let mode = self.prefs["style"].as_u64().unwrap_or_default();
         msg!(map,"setMapType:"=>(),if mode==2{2}else{0}=>usize);
@@ -481,8 +485,8 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
         }
         3 => {
             for (key, options) in [
-                ("style", ["Calm", "Detailed", "Satellite"]),
-                ("accent", ["Ocean", "Plum", "Forest"]),
+                ("style", &["Calm", "Detailed", "Satellite"][..]),
+                ("accent", &["Ocean", "Plum", "Forest", "Sunset", "Slate"][..]),
             ] {
                 a.label(
                     if key == "style" {

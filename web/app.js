@@ -243,7 +243,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   }
   if($('#map').dataset.provider==='google')options('Map style','style',[['simple','Calm'],['detailed','Detailed'],['satellite','Satellite']]);
   else page.append(el('p','hint','OpenStreetMap is in use. More styles are available when Google Maps loads.'));
-  options('Accent colour','accent',[['ocean','Ocean'],['plum','Plum'],['forest','Forest']]);
+  options('Accent colour','accent',[['ocean','Ocean'],['plum','Plum'],['forest','Forest'],['sunset','Sunset'],['slate','Slate']]);
   section('Preferences');
   const box=el('div','options');
   for(const [key,text] of [['auto','Find my location on launch'],['stale','Show last known buses'],['direct','Direct journeys only']]){
