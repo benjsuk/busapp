@@ -335,6 +335,22 @@ fn snap(lat:f64,lng:f64,line:&[[f64;2]])->Option<([f64;2],f64)>{
  (best.0<50.).then_some((best.1,best.0))
 }
 
+/// Metres along the line from its start to the nearest point to (lat,lng).
+pub fn along(line:&[[f64;2]],lat:f64,lng:f64)->f64{
+ let cos=lat.to_radians().cos();
+ let mut travelled=0.;let mut at=0.;let mut best=f64::INFINITY;
+ for pair in line.windows(2){
+  let x=(pair[1][1]-pair[0][1])*cos*111195.;let y=(pair[1][0]-pair[0][0])*111195.;let length=x.hypot(y);
+  if length<0.1{travelled+=length;continue}
+  let px=(lng-pair[0][1])*cos*111195.;let py=(lat-pair[0][0])*111195.;
+  let f=((px*x+py*y)/(length*length)).clamp(0.,1.);
+  let error=(px-f*x).hypot(py-f*y);
+  if error<best{best=error;at=travelled+length*f;}
+  travelled+=length;
+ }
+ at
+}
+
 /// Schedule-only preview. A typical service geometry is useful only if it
 /// actually passes the boarding stop; otherwise show the available calls.
 pub fn scheduled(data: &Value) -> Value {

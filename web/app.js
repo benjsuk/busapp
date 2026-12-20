@@ -586,14 +586,26 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const progressBar=guideCard.querySelector('.goProgress i');
    if(progressBar){
     let frac=0;
-    if(step.mode==='ride'&&Number.isFinite(status.stopsLeft)){
+    if(step.mode==='ride'&&Number.isFinite(status.rideProgress)){
+     frac=Math.min(1,Math.max(0,status.rideProgress));
+    }else if(step.mode==='ride'&&Number.isFinite(status.stopsLeft)){
      if(guideRideIndex!==guide.index){guideRideIndex=guide.index;guideRideTotal=Math.max(1,status.stopsLeft);}
      guideRideTotal=Math.max(guideRideTotal,status.stopsLeft);
      const passed=Math.max(0,guideRideTotal-status.stopsLeft);
      const stopFrac=Math.min(1,Math.max(0,Number(status.stopProgress)||0));
      frac=Math.min(1,Math.max(0,(passed+stopFrac)/guideRideTotal));
+    }else if(step.mode==='walk'&&Number.isFinite(step.at)&&Number.isFinite(step.walkMinutes)&&step.walkMinutes>0){
+     const start=step.at-step.walkMinutes*60000;
+     frac=Math.min(1,Math.max(0,(Date.now()-start)/(step.walkMinutes*60000)));
     }
-    const w=Math.round(Math.min(1,(guide.index+frac)/guide.steps.length)*100)+'%';
+    let total=0,done=0;
+    for(let i=0;i<guide.steps.length;i++){
+     const d=Math.max(0,Number(guide.steps[i].duration)||0);
+     total+=d;
+     if(i<guide.index)done+=d;
+     else if(i===guide.index)done+=d*frac;
+    }
+    const w=total>0?Math.round(Math.min(1,done/total)*100)+'%':Math.round(Math.min(1,(guide.index+frac)/guide.steps.length)*100)+'%';
     if(progressBar.style.width!==w)progressBar.style.width=w;
    }
    if(status.autoAdvance){if(!guideAutoSince)guideAutoSince=Date.now();if(Date.now()-guideAutoSince>6000){guide.index++;guideAutoSince=0;drawGuide();}}else guideAutoSince=0;

@@ -1,7 +1,7 @@
 //! Shared active journey instructions for native and web clients.
 use serde_json::{json,Value};
 pub fn steps(d:&Value)->Value {
- let route=&d["route"];let mut steps=vec![];
+ let route=&d["route"];let mut steps=vec![];let walk_out=route["walkOut"].as_i64().unwrap_or(0).max(0);
  for (i,leg) in route["legs"].as_array().into_iter().flatten().enumerate(){
   let origin=if i==0{&d["from"]}else{&route["legs"][i-1]["to"]};
   let walk=if i==0{route["walkIn"].as_i64()}else{walk_minutes(origin,&leg["from"])};
@@ -10,12 +10,14 @@ pub fn steps(d:&Value)->Value {
   let to=leg["to"]["title"].as_str().unwrap_or("Destination stop");
   let depart=leg["depart"].as_str().unwrap_or("the scheduled time");
   let detail=match (leg["start"].as_i64(),walk){ (Some(start),Some(w))=>format!("Catch the {line} at {depart} · leave by {}",crate::planner::clock(start-(w+2)*60000)), _=>format!("Catch the {line} at {depart}")};
-  steps.push(json!({"routeRef":leg["routeRef"],"arrivalPoint":leg["to"],"arrivalAt":leg["end"],"destination":leg["destination"],"line":leg["line"],"operator":leg["operator"],"tripId":leg["tripId"],"mode":"walk","walkMinutes":walk,"walkOrigin":origin,"title":format!("Walk to {from}"),"detail":detail,"point":leg["from"],"action":"I'm here","at":leg["start"]}));
-  steps.push(json!({"routeRef":leg["routeRef"],"arrivalPoint":leg["to"],"arrivalAt":leg["end"],"destination":leg["destination"],"line":leg["line"],"operator":leg["operator"],"tripId":leg["tripId"],"mode":"board","title":format!("Hop on the {line}"),"detail":format!("Towards {} · {}",leg["destination"].as_str().unwrap_or(to),leg["operator"].as_str().unwrap_or("Bus")),"point":leg["from"],"action":"I'm on","at":leg["start"]}));
-  steps.push(json!({"routeRef":leg["routeRef"],"line":leg["line"],"boardingPoint":leg["from"],"destination":leg["destination"],"line":leg["line"],"operator":leg["operator"],"tripId":leg["tripId"],"mode":"ride","title":format!("On the way to {to}"),"detail":format!("Arriving around {}",leg["arrive"].as_str().unwrap_or("unknown")),"point":leg["to"],"action":"I'm off","at":leg["end"]}));
+  let ride_duration=leg["end"].as_i64().zip(leg["start"].as_i64()).map(|(e,s)|(e-s).max(0)).unwrap_or(0);
+  let walk_duration=walk.unwrap_or(0).max(0)*60000;
+  steps.push(json!({"routeRef":leg["routeRef"],"arrivalPoint":leg["to"],"arrivalAt":leg["end"],"destination":leg["destination"],"line":leg["line"],"operator":leg["operator"],"tripId":leg["tripId"],"mode":"walk","walkMinutes":walk,"walkOrigin":origin,"duration":walk_duration,"title":format!("Walk to {from}"),"detail":detail,"point":leg["from"],"action":"I'm here","at":leg["start"]}));
+  steps.push(json!({"routeRef":leg["routeRef"],"arrivalPoint":leg["to"],"arrivalAt":leg["end"],"destination":leg["destination"],"line":leg["line"],"operator":leg["operator"],"tripId":leg["tripId"],"mode":"board","duration":0,"title":format!("Hop on the {line}"),"detail":format!("Towards {} · {}",leg["destination"].as_str().unwrap_or(to),leg["operator"].as_str().unwrap_or("Bus")),"point":leg["from"],"action":"I'm on","at":leg["start"]}));
+  steps.push(json!({"routeRef":leg["routeRef"],"line":leg["line"],"boardingPoint":leg["from"],"destination":leg["destination"],"line":leg["line"],"operator":leg["operator"],"tripId":leg["tripId"],"mode":"ride","duration":ride_duration,"title":format!("On the way to {to}"),"detail":format!("Arriving around {}",leg["arrive"].as_str().unwrap_or("unknown")),"point":leg["to"],"action":"I'm off","at":leg["end"]}));
  }
  let title=d["to"]["title"].as_str().unwrap_or("your destination");
- steps.push(json!({"mode":"walk","title":format!("Last bit to {title}"),"detail":"You're nearly there","point":d["to"],"action":"Made it","at":route["end"]}));
+ steps.push(json!({"mode":"walk","title":format!("Last bit to {title}"),"detail":"You're nearly there","point":d["to"],"action":"Made it","at":route["end"],"walkMinutes":walk_out,"duration":walk_out*60000}));
  json!(steps)
 }
 
@@ -72,6 +74,20 @@ pub fn status(d:&Value)->Value {
   let mut trip=fresh.cloned().unwrap_or(json!({}));
   if riding && fresh.is_none() && has_user {trip["latitude"]=json!(lat);trip["longitude"]=json!(lng);}
   let journey=if d["xml"].is_string(){crate::journey::route(&json!({"trip":trip,"xml":d["xml"]}))}else if trip["demoCalls"].is_array(){crate::journey::plan(&json!({"trip":trip,"stops":trip["demoCalls"]}))}else{d["journey"].clone()};
+  if riding && source!="Schedule" {
+   if let (Some(la),Some(lo))=(lat,lng){
+    if let Some(points)=journey["line"].as_array().filter(|l|!l.is_empty()){
+     let line:Vec<[f64;2]>=points.iter().filter_map(|p|Some([p[0].as_f64()?,p[1].as_f64()?])).collect();
+     let along=|lat:f64,lng:f64|->f64{crate::journey::along(&line,lat,lng)};
+     let b=s["boardingPoint"].get("lat").and_then(Value::as_f64).zip(s["boardingPoint"].get("lng").and_then(Value::as_f64));
+     let a=point.get("lat").and_then(Value::as_f64).zip(point.get("lng").and_then(Value::as_f64));
+     if let (Some((bla,blo)),Some((ala,alo)))=(b,a){
+      let start=along(bla,blo);let end=along(ala,alo);
+      if end>start{out["rideProgress"]=json!(((along(la,lo)-start)/(end-start)).clamp(0.,1.));}
+     }
+    }
+   }
+  }
   if let Some(rows)=journey["rows"].as_array().filter(|r|!r.is_empty()) {
    let stop_distance=|r:&Value|->f64{let a=r["point"][0].as_f64().unwrap_or(0.);let b=r["point"][1].as_f64().unwrap_or(0.);111195.*((a-point["lat"].as_f64().unwrap_or(0.)).powi(2)+((b-point["lng"].as_f64().unwrap_or(0.))*a.to_radians().cos()).powi(2)).sqrt()};
    if !riding {
@@ -170,4 +186,15 @@ fn walk_guidance_updates_with_delay(){
  d["now"]=json!(800000);assert_eq!(status(&d)["headline"],"You may miss this bus");
  d["buses"]=json!([{"tripId":"mine","lastSeenAtTelemetrySource":800000,"delaySeconds":300}]);
  assert_eq!(status(&d)["headline"],"Leave in 2 min");
+}
+
+#[test]
+fn steps_weight_by_duration(){
+ let route=json!({"walkIn":2,"walkOut":1,"end":1000000,"legs":[{"line":"3","operator":"Stagecoach","destination":"City","from":{"title":"Falcon Sq","lat":57.48,"lng":-4.22},"to":{"title":"Culloden","lat":57.48,"lng":-4.05},"start":200000,"end":2000000,"depart":"09:03","arrive":"09:33","routeRef":null,"tripId":"T1"}]});
+ let steps=steps(&json!({"route":route,"from":{"title":"Home","lat":57.5,"lng":-4.24},"to":{"title":"Culloden"}}));
+ assert_eq!(steps.as_array().unwrap().len(),4);
+ assert_eq!(steps[0]["duration"].as_i64(),Some(120000));
+ assert_eq!(steps[1]["duration"].as_i64(),Some(0));
+ assert_eq!(steps[2]["duration"].as_i64(),Some(1800000));
+ assert_eq!(steps[3]["duration"].as_i64(),Some(60000));
 }
