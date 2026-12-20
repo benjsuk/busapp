@@ -52,6 +52,7 @@ def special_dates(node, kind):
     return [item.text.strip() for item in node.findall(f"OperatingProfile/SpecialDaysOperation/DaysOf{kind}/Date") if item.text]
 
 patterns = {}
+stats={"files":len(files),"services":0,"patterns":0,"vehicleJourneys":0,"matchedJourneys":0,"timetableTrips":0}
 for filename, raw in files:
     try: root = ET.fromstring(raw)
     except ET.ParseError: continue
@@ -75,6 +76,7 @@ for filename, raw in files:
     patterns_by_ref={}
     service_by_id={}
     for service in root.findall(".//Service"):
+        stats["services"]+=1
         line = text(service,"Lines/Line/LineName") or text(service,"ServiceCode") or text(service,"Description") or "HC"
         line = re.sub(r"[^A-Za-z0-9 -]", "", line).strip()[:24] or "HC"
         start=text(service,"OperatingPeriod/StartDate","2000-01-01")
@@ -82,6 +84,7 @@ for filename, raw in files:
         service_by_id[service.get("id")]=(line,start,end)
         by_ref={}
         for pattern in service.findall(".//JourneyPattern"):
+            stats["patterns"]+=1
             timing=[link for ref in text(pattern,"JourneyPatternSectionRefs").split() for link in sections.get(ref,[])]
             calls=[]; path=[]; elapsed=0
             for link in timing:
@@ -106,11 +109,14 @@ for filename, raw in files:
             by_ref[pattern.get("id")]=indexed
             patterns_by_ref[pattern.get("id")]=indexed
     for trip in root.findall(".//VehicleJourney"):
+        stats["vehicleJourneys"]+=1
         ref=text(trip,"JourneyPatternRef")
         direct=patterns_by_ref.get(ref)
         depart=clock(text(trip,"DepartureTime"))
         code=text(trip,"Operational/TicketMachine/JourneyCode") or text(trip,"VehicleJourneyCode") or ref
         service=service_by_id.get(text(trip,"ServiceRef"))
+        if direct: stats["matchedJourneys"]+=1
+        if depart is not None: stats["timetableTrips"]+=1
         if direct and depart is not None and (service is None or service[0]==direct["line"]):
             direct["trips"].append([code,depart,days(trip),special_dates(trip,"Operation"),special_dates(trip,"NonOperation")])
 
@@ -120,5 +126,6 @@ OUT.mkdir(parents=True,exist_ok=True)
 (OUT/"network.json").write_text(json.dumps(records,separators=(",",":"),ensure_ascii=False))
 generation=hashlib.sha256(payload).hexdigest()[:20]
 (OUT/"manifest.json").write_text(json.dumps({"generation":generation,"patterns":len(records)},separators=(",",":")))
+print(f"Highland TransXChange structure: {stats}")
 print(f"Indexed {len(records)} Highland Council patterns")
 assert records, "No timetable patterns could be extracted"
