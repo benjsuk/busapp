@@ -35,6 +35,7 @@ struct Region {
     span: Coord,
 }
 extern "C" {
+    static UIFontTextStyleLargeTitle: Id;
     fn UIAccessibilityIsReduceMotionEnabled() -> bool;
     fn objc_getClass(s: *const c_char) -> Id;
     fn objc_getProtocol(s: *const c_char) -> Id;
@@ -661,19 +662,19 @@ unsafe extern "C" fn marker(_: Id, _: Id, _: Id, pin: Id) -> Id {
     if let Some(line) = route_line.as_deref() {
         let obj = msg!(class("MKAnnotationView"),"alloc"=>Id);
         let obj = msg!(obj,"initWithAnnotation:reuseIdentifier:"=>Id,pin=>Id,null_mut()=>Id);
-        let icon = msg!(class("UIImage"),"systemImageNamed:"=>Id,ns("circle.inset.filled")=>Id);
-        let image =
-            msg!(icon,"imageWithTintColor:renderingMode:"=>Id,service_ink(line)=>Id,1=>isize);
-        msg!(obj,"setImage:"=>(),image=>Id);
+        msg!(obj,"setBounds:"=>(),Rect{x:0.,y:0.,w:10.,h:10.}=>Rect);
+        msg!(obj,"setBackgroundColor:"=>(),colour_ink("#ffffff")=>Id);
+        let layer=msg!(obj,"layer"=>Id);msg!(layer,"setCornerRadius:"=>(),5.=>f64);msg!(layer,"setBorderWidth:"=>(),2.=>f64);
+        msg!(layer,"setBorderColor:"=>(),msg!(service_ink(line),"CGColor"=>Id)=>Id);
         msg!(obj,"setCanShowCallout:"=>(),true=>bool);
         return msg!(obj,"autorelease"=>Id);
     }
-    let obj = msg!(class("MKMarkerAnnotationView"),"alloc"=>Id);
+    let obj = msg!(class("BusmapMarkerView"),"alloc"=>Id);
     let obj = msg!(obj,"initWithAnnotation:reuseIdentifier:"=>Id,pin=>Id,null_mut()=>Id);
     if !text.is_empty() {
         style_bus(obj, &text)
     } else {
-        msg!(obj,"setMarkerTintColor:"=>(),msg!(class("UIColor"),"systemTealColor"=>Id)=>Id);
+        style_bus(obj, "");
         if ROUTE_FOCUSED.with(Cell::get) {
             msg!(obj,"setHidden:"=>(),true=>bool);
         }
@@ -1117,23 +1118,23 @@ fn bus_glyph(p: &Value) -> String {
         .unwrap_or("");
     format!(
         "{}{}{arrow}",
-        if p["estimated"] == true { "≈" } else if p["stale"] == true { "·" } else { "" },
+        if p["estimated"] == true && p["stale"]==true {"·≈"}else if p["estimated"] == true { "≈" } else if p["stale"] == true { "·" } else { "" },
         p["line"].as_str().unwrap_or("")
     )
 }
 unsafe fn style_bus(view: Id, label: &str) {
-    let stale = label.starts_with('·');
-    msg!(view,"setAlpha:"=>(),if label.starts_with('≈'){0.78}else{1.0}=>f64);
-    let service=label.trim_start_matches(['·','≈']);
-    let layer=msg!(view,"layer"=>Id);
-    msg!(layer,"setBorderWidth:"=>(),if label.starts_with('≈'){1.5}else{0.0}=>f64);
-    let border=msg!(class("UIColor"),"blackColor"=>Id);
-    msg!(layer,"setBorderColor:"=>(),msg!(border,"CGColor"=>Id)=>Id);
-    msg!(layer,"setCornerRadius:"=>(),10.0=>f64);
-    msg!(view,"setMarkerTintColor:"=>(),if stale{colour_ink(crate::appearance::STALE)}else if label.starts_with('≈'){colour_ink("#ffffff")}else{service_ink(service)}=>Id);
-    msg!(view,"setGlyphTintColor:"=>(),colour_ink(if stale{crate::appearance::LIGHT_TEXT}else if label.starts_with('≈'){"#000000"}else{crate::appearance::service_foreground(label)})=>Id);
-    msg!(view,"setGlyphText:"=>(),ns(label.trim_start_matches('·'))=>Id);
+    if view.is_null(){return}
+    let stale=label.starts_with('·');let estimated=label.contains('≈');
+    let arrows=['↑','↗','→','↘','↓','↙','←','↖'];
+    let bearing=label.chars().last().and_then(|c|arrows.iter().position(|a|*a==c)).map(|i|i as f64*45.);
+    let line=label.trim_start_matches(['·','≈']).trim_end_matches(|c|arrows.contains(&c));
+    let data=json!({"line":line,"colour":if stale{crate::appearance::STALE}else if estimated{"#ffffff"}else{crate::appearance::service_colour(line)},"text":if estimated{"#000000"}else{crate::appearance::service_foreground(line)},"bearing":bearing,"estimated":estimated,"stale":stale});
+    #[cfg(target_os="ios")]
+    {let text=CString::new(data.to_string()).unwrap();busmap_marker_style(view,text.as_ptr());}
+    #[cfg(not(target_os="ios"))]
+    let _=data;
 }
+
 unsafe extern "C" fn low_memory(_: Id, _: Id, _: Id) {
     state(|s| {
         let drop: Vec<_> = s
@@ -1426,7 +1427,7 @@ pub unsafe extern "C" fn busapp_main(argc: i32, argv: *mut *mut c_char) -> i32 {
 }
 
 #[cfg(target_os="ios")]
-extern "C" { fn busmap_go_sync(value:*const c_char); }
+extern "C" { fn busmap_go_sync(value:*const c_char); fn busmap_marker_style(view:Id,value:*const c_char); fn busmap_native_card(value:*const c_char,tint:Id)->Id; }
 unsafe fn sync_go(value:&Value){
  #[cfg(target_os="ios")]
  {let text=CString::new(value.to_string()).unwrap();busmap_go_sync(text.as_ptr());}
@@ -1438,4 +1439,10 @@ pub unsafe extern "C" fn busapp_go_evaluate(input:*const c_char)->*const c_char 
  thread_local!{static OUTPUT:RefCell<CString>=RefCell::new(CString::new("{}").unwrap());}
  let result=if input.is_null(){json!({})}else{serde_json::from_str::<Value>(&std::ffi::CStr::from_ptr(input).to_string_lossy()).map(|v|crate::guide::status(&v)).unwrap_or(json!({}))};
  OUTPUT.with(|out|{*out.borrow_mut()=CString::new(result.to_string()).unwrap();out.borrow().as_ptr()})
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn busapp_native_action(index:usize){
+ let sender=msg!(class("UIButton"),"buttonWithType:"=>Id,1=>isize);msg!(sender,"setTag:"=>(),10+index=>usize);
+ app::action(null_mut(),null_mut(),sender);
 }

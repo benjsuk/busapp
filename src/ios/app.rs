@@ -35,7 +35,8 @@ fn pos(p: &Value) -> Coord {
     }
 }
 pub(super) unsafe fn dynamic(v: Id, style: &str) {
-    msg!(v,"setFont:"=>(),msg!(class("UIFont"),"preferredFontForTextStyle:"=>Id,ns(style)=>Id)=>Id);
+    let text_style=if style=="UICTFontTextStyleLargeTitle"{UIFontTextStyleLargeTitle}else{ns(style)};
+    msg!(v,"setFont:"=>(),msg!(class("UIFont"),"preferredFontForTextStyle:"=>Id,text_style=>Id)=>Id);
     msg!(v,"setAdjustsFontForContentSizeCategory:"=>(),true=>bool);
 }
 pub(super) unsafe fn height(v: Id, w: f64, min: f64) -> f64 {
@@ -85,6 +86,7 @@ impl App {
     pub(super) unsafe fn new(root: Id, delegate: Id, b: Rect) -> Self {
         let prefs=serde_json::from_str(&string(msg!(defaults(),"stringForKey:"=>Id,ns(KEY)=>Id))).unwrap_or_else(|_|json!({"places":[],"trips":[],"auto":true,"stale":true,"style":0,"accent":0,"direct":false}));
         let view = new("UIScrollView");
+        msg!(view,"setContentInsetAdjustmentBehavior:"=>(),2=>isize);
         msg!(view,"setFrame:"=>(),Rect{x:0.,y:0.,w:b.w,h:b.h-92.}=>Rect);
         msg!(view,"setBackgroundColor:"=>(),color("systemGroupedBackgroundColor")=>Id);
         msg!(view,"setHidden:"=>(),true=>bool);
@@ -106,7 +108,9 @@ impl App {
             let btn = button(delegate, text, i);
             let image = msg!(class("UIImage"),"systemImageNamed:"=>Id,ns(icon)=>Id);
             let config = msg!(class("UIButtonConfiguration"),"plainButtonConfiguration"=>Id);
-            msg!(config,"setTitle:"=>(),ns(text)=>Id);
+            let attributes=msg!(class("NSDictionary"),"dictionaryWithObject:forKey:"=>Id,msg!(class("UIFont"),"preferredFontForTextStyle:"=>Id,ns("UICTFontTextStyleCaption2")=>Id)=>Id,ns("NSFont")=>Id);
+            let caption=msg!(class("NSAttributedString"),"alloc"=>Id);let caption=msg!(caption,"initWithString:attributes:"=>Id,ns(text)=>Id,attributes=>Id);
+            msg!(config,"setAttributedTitle:"=>(),caption=>Id);release(caption);
             msg!(config,"setImage:"=>(),image=>Id);
             msg!(config,"setImagePlacement:"=>(),1=>usize);
             msg!(config,"setImagePadding:"=>(),4.=>f64);
@@ -198,11 +202,10 @@ impl App {
         msg!(v,"setNumberOfLines:"=>(),0=>isize);
         dynamic(
             v,
-            if size > 18. {
-                "UICTFontTextStyleHeadline"
-            } else {
-                "UICTFontTextStyleBody"
-            },
+            if size >= 26. { "UICTFontTextStyleLargeTitle" }
+            else if size >= 19. { "UICTFontTextStyleTitle2" }
+            else if size <= 14. { "UICTFontTextStyleFootnote" }
+            else { "UICTFontTextStyleBody" },
         );
         if size > 18. {
             msg!(v,"setAccessibilityTraits:"=>(),65536=>u64)
@@ -212,6 +215,26 @@ impl App {
         release(v);
     }
     unsafe fn row(&mut self, title: &str, action: Value) {
+        #[cfg(target_os="ios")]
+        {
+            let index=self.actions.len();
+            let kind=action[0].as_str().unwrap_or("");
+            let icon=match kind {
+                "search"=>"magnifyingglass","goStart"|"goNext"=>"location.fill","goEnd"=>"xmark.circle","goBack"=>"arrow.left",
+                "journeyMap"|"map"=>"map","departureDone"=>"checkmark","saveTrip"|"savePlace"=>"heart","departurePicker"=>"clock","swap"=>"arrow.up.arrow.down",
+                "screen"=>match action[1].as_u64(){Some(4)=>"circle.circle",Some(5)=>"mappin.circle.fill",Some(11)=>"location.fill",_=>"chevron.right.circle"},
+                "set"=>if title.starts_with('✓'){"checkmark.circle.fill"}else{"circle"},"toggle"=>"slider.horizontal.3",_=>""
+            };
+            let primary=matches!(kind,"search"|"goStart"|"goNext"|"journeyMap"|"departureDone"|"savePlace");
+            let data=json!({"title":title,"icon":icon,"index":index,"primary":primary,"width":self.w-32.});
+            self.actions.push(action);
+            let text=CString::new(data.to_string()).unwrap();let tint=msg!(self.root,"tintColor"=>Id);
+            let view=busmap_native_card(text.as_ptr(),tint);
+            let h=msg!(view,"frame"=>Rect).h;self.add(view,h);release(view);return;
+        }
+
+        #[cfg(not(target_os="ios"))]
+        {
         let b = button(self.delegate, title, 10 + self.actions.len());
         let primary = matches!(
             action[0].as_str(),
@@ -246,6 +269,7 @@ impl App {
         msg!(b,"setBackgroundColor:"=>(),if primary{accent}else{color("secondarySystemGroupedBackgroundColor")}=>Id);
         msg!(msg!(b,"layer"=>Id),"setCornerRadius:"=>(),16.=>f64);
         self.add(b, height(msg!(b,"titleLabel"=>Id), self.w - 60., 54.));
+        }
     }
     unsafe fn input(&mut self, hint: &str, text: &str) {
         if !self.field.is_null() {
@@ -318,7 +342,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
         return;
     }
     if a.screen!=11 {
-    a.y = 62.;
+    a.y = msg!(a.root,"safeAreaInsets"=>Rect).x+16.;
     a.label(
         [
             "Map",
