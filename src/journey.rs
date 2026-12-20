@@ -1,7 +1,6 @@
 use crate::feed::delay;
 use chrono::DateTime;
 use serde_json::{json, Value};
-use std::collections::HashMap;
 
 fn num(v: &Value, k: &str) -> Option<i64> {
     v[k].as_str()
@@ -121,10 +120,6 @@ pub fn plan(data: &Value) -> Value {
         feed.pointer("/Events/Event").and_then(Value::as_array),
         feed.pointer("/Stops/Stop").and_then(Value::as_array),
     ) {
-        let place_index: HashMap<&str, &Value> = places
-            .iter()
-            .filter_map(|p| Some((p["StopLabel"].as_str()?, p)))
-            .collect();
         for e in events {
             if v["tripId"].is_null()
                 || e["Trip"]["TripId"] != v["tripId"]
@@ -132,10 +127,7 @@ pub fn plan(data: &Value) -> Value {
             {
                 continue;
             }
-            let Some(label) = e["StopLabel"].as_str() else {
-                continue;
-            };
-            let Some(&place) = place_index.get(label) else {
+            let Some(place) = places.iter().find(|p| p["StopLabel"] == e["StopLabel"]) else {
                 continue;
             };
             let Some(t) = e
@@ -260,13 +252,7 @@ pub fn route(data: &Value) -> Value {
         if placemark.contains("<LineString>") {
             line.extend(coords.split_whitespace().filter_map(point))
         } else if let Some(pt) = point(coords.trim()) {
-            let name = tag(placemark, "name")
-                .unwrap_or("Stop")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&apos;", "'")
-                .replace("&amp;", "&");
-            stops.push(json!({"point":pt,"name":name,"scheduled":tag(placemark,"description").and_then(|s|s.parse::<i64>().ok())}));
+            stops.push(json!({"point":pt,"name":tag(placemark,"name").unwrap_or("Stop").replace("&amp;","&").replace("&apos;","'"),"scheduled":tag(placemark,"description").and_then(|s|s.parse::<i64>().ok())}));
         }
     }
     let exact_schedule = !stops.is_empty() && stops.iter().all(|stop| stop["scheduled"].is_i64());
@@ -294,12 +280,28 @@ pub fn route(data: &Value) -> Value {
 /// Schedule-only preview. A typical service geometry is useful only if it
 /// actually passes the boarding stop; otherwise show the available calls.
 pub fn scheduled(data: &Value) -> Value {
-    let calls = data["calls"].as_array().cloned().unwrap_or_default();
+    let mut calls = data["calls"].as_array().cloned().unwrap_or_default();
+    // Nearby boards can repeat the same stop for different instances of a trip.
+    // The full KML keeps real loop stops; the fallback displays each location once.
+    let selected_time = data["scheduled"].as_i64().unwrap_or_default();
+    calls.sort_by_key(|call| {
+        (call["scheduled"].as_i64().unwrap_or(selected_time) - selected_time).abs()
+    });
+    let mut seen = std::collections::HashSet::new();
+    calls.retain(|call| {
+        let point = xy(&call["point"]);
+        seen.insert((
+            (point.0 * 100000.).round() as i64,
+            (point.1 * 100000.).round() as i64,
+        ))
+    });
+    calls.sort_by_key(|call| call["scheduled"].as_i64().unwrap_or_default());
     let origin = xy(&data["origin"]);
     let route = &data["route"];
     if route["rows"].as_array().is_some_and(|rows| {
         !rows.is_empty()
-            && (route["exactSchedule"] == true
+            && (data["exactRoute"] == true
+                || route["exactSchedule"] == true
                 || rows.iter().any(|row| {
                     let point = xy(&row["point"]);
                     distance(origin, point) < 0.001
@@ -310,6 +312,9 @@ pub fn scheduled(data: &Value) -> Value {
     }) {
         let mut result = route.clone();
         if let Some(rows) = result["rows"].as_array_mut() {
+            rows.dedup_by(|a, b| {
+                a["name"] == b["name"] && distance(xy(&a["point"]), xy(&b["point"])) < 0.00001
+            });
             for row in rows {
                 row["time"] = calls
                     .iter()
@@ -327,11 +332,13 @@ pub fn scheduled(data: &Value) -> Value {
         result["next"] = Value::Null;
         result["due"] = Value::Null;
         result["progress"] = Value::Null;
-        result["summary"] = json!(if route["exactSchedule"] == true {
-            "Scheduled route · No live position"
-        } else {
-            "Typical route · No live position"
-        });
+        result["summary"] = json!(
+            if data["exactRoute"] == true || route["exactSchedule"] == true {
+                "Scheduled route · No live position"
+            } else {
+                "Typical route · No live position"
+            }
+        );
         result
     } else {
         let summary = if calls.len() > 1 {

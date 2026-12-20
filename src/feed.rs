@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 #[derive(Clone, PartialEq, Debug)]
 pub struct Pin {
     pub id: String,
@@ -24,6 +24,14 @@ fn field(v: &Value, keys: &[&str]) -> String {
             }
         })
         .unwrap_or_default()
+}
+fn kml_reference(v: &Value) -> Option<&str> {
+    match v {
+        Value::String(s) if s.contains(".kml") => Some(s.as_str()),
+        Value::Object(values) => values.values().find_map(kml_reference),
+        Value::Array(values) => values.iter().find_map(kml_reference),
+        _ => None,
+    }
 }
 fn coords(v: &Value) -> Option<(f64, f64)> {
     let a = field(v, &["/latitude", "/Latitude", "/lat"])
@@ -132,7 +140,7 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
                         .entry(key)
                         .or_default()
                         .push(serde_json::json!({
-                            "name":stop["Name"],"point":[lat,lng],"time":text
+                            "name":stop["Name"],"point":[lat,lng],"time":text,"stopId":id,"scheduled":time(&field(event, &["/ScheduledDepartureTime", "/ScheduledArrivalTime"])).map(|t| t.timestamp_millis())
                         }));
                 }
                 events_by_stop.entry(id).or_default().push(EventInfo {
@@ -141,20 +149,28 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
                     trip_key: key,
                 });
             }
+            // A stop-event board can contain duplicate records and run the same
+            // trip identifier more than once. Never repeat identical calls.
+            for calls in calls_by_trip.values_mut() {
+                calls.sort_by_key(|call| call["scheduled"].as_i64().unwrap_or(i64::MAX));
+                let mut seen = HashSet::new();
+                calls.retain(|call| {
+                    seen.insert((call["stopId"].to_string(), call["scheduled"].as_i64()))
+                });
+            }
+            let mut seen_stops = HashSet::new();
             for stop in stops {
                 let id = field(stop, &["/StopLabel"]);
+                if !seen_stops.insert(id.clone()) {
+                    continue;
+                }
                 let Some((_, (lat, lng))) = locations.get(&id) else {
                     continue;
                 };
                 let mut rows = vec![];
                 let mut departures = vec![];
-                let mut entries: Vec<(i64, usize, Value, String)> = vec![];
-                for (index, info) in events_by_stop
-                    .get(id.as_str())
-                    .into_iter()
-                    .flatten()
-                    .enumerate()
-                {
+                let mut seen_departures = HashSet::new();
+                for info in events_by_stop.get(id.as_str()).into_iter().flatten() {
                     let e = info.event;
                     if e["ScheduledDepartureTime"]["StopActivity"] == "setDownOnly" {
                         continue;
@@ -184,20 +200,19 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
                         ],
                     ))
                     .map(|t| t.timestamp_millis());
-                    let sort_key = expected.or(scheduled).unwrap_or(i64::MAX);
-                    let dep = serde_json::json!({"scheduled":scheduled,"expected":expected,"tripId":trip["TripId"],"serviceId":trip["Service"]["ServiceId"],"line":trip["Service"]["ServiceNumber"],"operator":trip["Operator"].as_str().unwrap_or("Stagecoach"),"destination":trip["DestinationBoard"],"time":info.text,"calls":calls});
-                    let row = format!(
+                    if !seen_departures.insert((info.trip_key, scheduled))
+                        && info.trip_key.is_some()
+                    {
+                        continue;
+                    }
+                    let kml = kml_reference(&e["KML"]).or_else(|| kml_reference(&trip["KML"]));
+                    departures.push(serde_json::json!({"kmlUrl":kml,"scheduled":scheduled,"expected":expected,"tripId":trip["TripId"],"serviceId":trip["Service"]["ServiceId"],"line":trip["Service"]["ServiceNumber"],"operator":trip["Operator"].as_str().unwrap_or("Stagecoach"),"destination":trip["DestinationBoard"],"time":info.text,"calls":calls}));
+                    rows.push(format!(
                         "{}   {}   ·   {}",
                         field(e, &["/Trip/Service/ServiceNumber"]),
                         field(e, &["/Trip/DestinationBoard", "/Trip/Service/Description"]),
                         info.text
-                    );
-                    entries.push((sort_key, index, dep, row));
-                }
-                entries.sort_by_key(|(sort_key, index, _, _)| (*sort_key, *index));
-                for (_, _, dep, row) in entries {
-                    departures.push(dep);
-                    rows.push(row);
+                    ));
                 }
                 if rows.is_empty() {
                     rows.push("No departures returned for this stop".into())
@@ -318,21 +333,4 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
 fn timetable() {
     let v = serde_json::json!({"Departure":{"TimetabledTime":{"value":"2026-07-01T10:00:00Z"},"EstimatedTime":"2026-07-01T10:04:00Z"}});
     assert_eq!(departure(&v), "11:04 · 4 min late · scheduled 11:00");
-}
-#[test]
-fn shared_stop_departures_sort_chronologically() {
-    let data = serde_json::json!({
-        "Stops": {"Stop": [{"StopLabel": "670084909", "Name": "Nairn, Bus Station", "Geocode": {"Latitude": 57.5848, "Longitude": -3.8709}}]},
-        "Events": {"Event": [
-            {"StopLabel": "670084909", "Trip": {"TripId": "sc-1", "DestinationBoard": "Elgin", "Service": {"ServiceId": "S10", "ServiceNumber": "10"}}, "ScheduledDepartureTime": {"value": "2026-12-19T23:37:00Z"}},
-            {"StopLabel": "670084909", "Trip": {"TripId": "em-1", "Operator": "Ember", "DestinationBoard": "Aberdeen", "Service": {"ServiceId": "ember-E7", "ServiceNumber": "E7"}}, "ScheduledDepartureTime": {"value": "2026-12-19T22:44:00Z"}, "EstimatedDepartureTime": {"value": "2026-12-19T22:49:00Z"}}
-        ]}
-    });
-    let pins = parse(&data, false).unwrap();
-    let deps = &pins[0].departures;
-    assert_eq!(deps.len(), 2);
-    assert_eq!(deps[0]["operator"], "Ember");
-    assert_eq!(deps[0]["line"], "E7");
-    assert_eq!(deps[1]["operator"], "Stagecoach");
-    assert_eq!(deps[1]["line"], "10");
 }

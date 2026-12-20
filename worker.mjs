@@ -241,18 +241,9 @@ export default {
    const extra=await ember;
    if(extra){
     if(stops){
-     const existing=data.Stops?.Stop||[],byId=new Map(existing.map(s=>[s.StopLabel,s]));
-     const extraStops=[];
-     for(const s of extra.Stops.Stop){
-      const match=byId.get(s.StopLabel);
-      if(!match)extraStops.push(s);
-      else if(typeof match.WalkLeg?.LegPath?.TotalDistance!=='number'&&s.WalkLeg)match.WalkLeg=s.WalkLeg;
-     }
-     data.Stops={Stop:[...existing,...extraStops]};
-     const timeKey=e=>e.EstimatedDepartureTime?.value||e.ScheduledDepartureTime?.value||'';
-     const merged=[...(data.Events?.Event||[]),...extra.Events.Event];
-     merged.sort((a,b)=>timeKey(a).localeCompare(timeKey(b)));
-     data.Events={Event:merged};
+     const existing=data.Stops?.Stop||[],known=new Set(existing.map(s=>s.StopLabel));
+     data.Stops={Stop:[...existing,...extra.Stops.Stop.filter(s=>!known.has(s.StopLabel))]};
+     data.Events={Event:[...(data.Events?.Event||[]),...extra.Events.Event]};
      if(data.ResponseMessages)delete data.ResponseMessages;
     }else data.services=[...(data.services||[]),...extra.services];
    }

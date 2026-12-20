@@ -16,6 +16,9 @@ pub fn model(input: &str) -> String {
 }
 
 pub fn model_value(kind: &str, d: &Value) -> Value {
+    if kind == "version" {
+        return json!(env!("CARGO_PKG_VERSION"));
+    }
     if kind == "lookup" {
         return address::lookup(d["q"].as_str().unwrap_or(""));
     }

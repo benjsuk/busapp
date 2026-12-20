@@ -381,13 +381,6 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                             24.,
                         )
                     }
-                    let operator = l["operator"].as_str().unwrap_or("Bus");
-                    let dest = l["destination"].as_str().unwrap_or("");
-                    let booking = if operator == "Ember" {
-                        " · Check booking at ember.to"
-                    } else {
-                        ""
-                    };
                     a.row(
                         &format!(
                             "{}  ·  {}  ·  {}",
@@ -397,16 +390,6 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                         ),
                         json!(["map", l["from"]]),
                     );
-                    if !dest.is_empty() || operator == "Ember" {
-                        a.label(
-                            &format!(
-                                "{operator} {} towards {dest}{booking}",
-                                l["line"].as_str().unwrap_or("")
-                            ),
-                            14.,
-                            24.,
-                        );
-                    }
                     a.row(
                         &format!(
                             "{}  ·  {}",
@@ -489,6 +472,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                     json!(["set", k, a.prefs[k] != true]),
                 )
             }
+            a.label(concat!("Busmap ", env!("CARGO_PKG_VERSION")), 14., 36.);
         }
         4..=6 => {
             a.input("Address, postcode or stop", &a.filter.clone());
@@ -714,7 +698,7 @@ unsafe fn search(s: &mut State) {
             .collect();
         let walking = walk.and_then(|job| job.join().ok()).flatten();
         let answer = planner::search(
-            &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"now":t,"arriveBy":a_arrive_by,"hubs":changes,"direct":direct,"walking":walking,"fromPoint":from,"toPoint":to,"busAvailable":bus_available}),
+            &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"now":t,"arriveBy":a_arrive_by,"hubs":changes,"direct":direct,"walking":walking,"busAvailable":bus_available}),
         );
         let _ = tx.send(json!({"request":request,"plan":answer}));
         objc_autoreleasePoolPop(pool);
@@ -750,7 +734,7 @@ pub(super) unsafe fn receive(s: &mut State, data: &Value) {
             "No matching journeys. Try another stop or time."
         } else if a.results["busAvailable"] == false {
             "Bus timetables unavailable · Walking times are approximate."
-        } else if a.results["walkingAvailable"] == false && a.results["walkingTooFar"] != true {
+        } else if a.results["walkingAvailable"] == false {
             "Walking route unavailable · Scheduled UK times."
         } else {
             "Scheduled UK times · Walking times are approximate."

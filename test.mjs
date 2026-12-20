@@ -186,9 +186,21 @@ const faviconIco=await fetchLocal('/favicon.ico');
 assert.equal(faviconIco.status,200);
 assert.equal(faviconIco.headers.get('content-type'),'image/x-icon');
 assert.ok((await faviconIco.arrayBuffer()).byteLength>100);
-const sharedBoard={Stops:{Stop:[{...realStop,StopLabel:'670084909'}]},Events:{Event:[
- {StopLabel:'670084909',Trip:{TripId:'s1',DestinationBoard:'Elgin',Service:{ServiceId:'S10',ServiceNumber:'10'}},ScheduledDepartureTime:{value:'2026-12-19T23:37:00Z'}},
- {StopLabel:'670084909',Trip:{TripId:'e1',Operator:'Ember',DestinationBoard:'Aberdeen',Service:{ServiceId:'ember-E7',ServiceNumber:'E7'}},ScheduledDepartureTime:{value:'2026-12-19T22:44:00Z'},EstimatedDepartureTime:{value:'2026-12-19T22:49:00Z'}}
-]}};
-assert.deepEqual(parse('stops',sharedBoard).pins[0].departures.map(d=>d.line),['E7','10']);
-console.log('Favicon and shared-stop sorting checks passed');
+console.log('Favicon checks passed');
+
+// A scheduled Stagecoach departure provides its own KML, even without a live bus.
+const routeUrl='https://tis-kml-stagecoach.s3.amazonaws.com/kml/12345678-1234-1234-1234-123456789abc.kml';
+const scheduledEvent={...event,StopLabel:realStop.StopLabel,KML:routeUrl,Trip:{TripId:'scheduled-1',Service:{ServiceId:'line-1',ServiceNumber:'3'}},ScheduledDepartureTime:{value:'2026-12-21T09:00:00Z'}};
+const routeBoard=parse('stops',{Stops:{Stop:[realStop,realStop]},Events:{Event:[scheduledEvent,scheduledEvent]}});
+assert.equal(routeBoard.pins.length,1);
+assert.equal(routeBoard.pins[0].departures.length,1);
+const scheduledDeparture=routeBoard.pins[0].departures[0];
+assert.equal(scheduledDeparture.kmlUrl,routeUrl);
+assert.equal(scheduledDeparture.calls.length,1);
+const wholeRoute=parse('scheduledJourney',{calls:scheduledDeparture.calls,origin:[57.479,-4.222],route,exactRoute:true,scheduled:scheduledDeparture.scheduled});
+assert.equal(wholeRoute.rows.length,route.rows.length);
+assert.deepEqual(wholeRoute.line,route.line);
+const fallback=parse('scheduledJourney',{calls:[...scheduledDeparture.calls,...scheduledDeparture.calls],origin:[57.479,-4.222]});
+assert.equal(fallback.rows.length,1);
+assert.equal(parse('version',null),'0.3.0');
+console.log('Scheduled departure KML, full preview, duplicate removal and version passed');

@@ -249,7 +249,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    input.onchange=()=>{preferences[key]=input.checked;put('settings',preferences);apply();if(key==='direct')shown=[]};
    line.append(input);box.append(line);
   }
-  page.append(box,el('p','hint','Grey markers show last known positions. Times use the UK local time zone.'));
+  page.append(box,el('p','hint','Grey markers show last known positions. Times use the UK local time zone.'),el('p','hint','Busmap '+process('version',null)));
  }
  const dateValue=ms=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(ms).replace(' ','T');
  function departurePicker(value,done,arrival=false){
@@ -419,7 +419,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const busAvailable=a.status==='fulfilled'&&b.status==='fulfilled';
    const value=r=>r.status==='fulfilled'?r.value:null;
    if(ticket!==run)return;
-   const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],direct:preferences.direct,at,now:Date.now(),arriveBy,walking:value(w),fromPoint:from,toPoint:to,busAvailable});
+   const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],direct:preferences.direct,at,now:Date.now(),arriveBy,walking:value(w),busAvailable});
    planInfo=answer;shown=answer.routes;expanded=0;
    if(!shown.length)throw Error(busAvailable?'No matching journeys found. Try a different departure time or nearby stop.':'Bus timetable and walking route unavailable. Try again shortly.');
    plan();
@@ -432,9 +432,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const card=el('article','itinerary'),b=btn('',()=>{expanded=expanded===i?-1:i;results();document.querySelectorAll('.tripSummary')[i].focus({preventScroll:true})},null,'tripSummary');
    b.setAttribute('aria-expanded',i===expanded);
    const walk=r.mode==='walk';
-   const operators=walk?[]:[...new Set(r.legs.map(l=>l.operator).filter(Boolean))];
-   const opLabel=operators.includes('Ember')?(operators.length>1?'Ember + Stagecoach · ':'Ember · '):'';
-   const title=el('span','');title.append(el('strong','',r.leave+' → '+r.finish),el('small','',r.duration+' min · '+(walk?(r.fastest?'Walk · Fastest':'Walk'):opLabel+(r.legs.length>1?(r.legs.length-1)+' change'+(r.legs.length>2?'s':''):'Direct'))));
+   const title=el('span','');title.append(el('strong','',r.leave+' → '+r.finish),el('small','',r.duration+' min · '+(walk?(r.fastest?'Walk · Fastest':'Walk'):(r.legs.length>1?(r.legs.length-1)+' change'+(r.legs.length>2?'s':''):'Direct'))));
    b.append(title);
    if(walk){const badge=el('span','walkBadge');badge.append(icon('walk'));b.append(badge)}
    for(const l of r.legs){const badge=el('span','badge',l.line);badge.style.background=colour(l.line);b.append(badge)}
@@ -459,7 +457,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    out.append(card);
   });
   if(planInfo&&!planInfo.busAvailable)out.append(el('p','hint','Bus timetables unavailable. Walking can still be planned.'));
-  if(planInfo&&!planInfo.walkingAvailable&&!planInfo.walkingTooFar)out.append(el('p','hint','Walking route unavailable for this journey.'));
+  if(planInfo&&!planInfo.walkingAvailable)out.append(el('p','hint','Walking route unavailable for this journey.'));
   out.append(el('p','hint','Scheduled UK times. Walking times are approximate. Some bus trips may be missing.'));
   if(shown.some(r=>r.mode==='walk')){
    const credit=el('p','hint','Walking routes · OSRM · © OpenStreetMap contributors. ');
