@@ -140,7 +140,7 @@ function googleLayers(native,host){
     this.setRadius(options.radius||4);this.setStyle(options);
     if(options.interactive===false)el.style.pointerEvents='none';
    }
-   if(options.interactive!==false)g.OverlayView.preventMapHitsAndGesturesFrom(el);
+   if(options.interactive!==false)g.OverlayView.preventMapHitsFrom(el);
   }
   addTo(layer){layer.addLayer(this);return this}
   onAdd(){this.getPanes().overlayMouseTarget.append(this.node)}
