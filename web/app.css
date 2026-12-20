@@ -222,4 +222,4 @@ body[data-accent=forest]{--accent:#007363;--wash:#e1f6ef}
 @media(prefers-reduced-motion:reduce){#page *,#tabs *{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 
 /* Council white number badges need a contrasting edge on light surfaces. */
-.badge[style*="rgb(255, 255, 255)"],.badge[style*="#ffffff"],.badge[style*="#fff"]{box-shadow:inset 0 0 0 1.5px #111}
+.badge.council{box-shadow:inset 0 0 0 1.5px #111}

@@ -448,7 +448,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const title=el('span','');title.append(el('strong','',r.leave+' → '+r.finish),el('small','',r.duration+' min · '+(walk?(r.fastest?'Walk · Fastest':'Walk'):(r.legs.length>1?(r.legs.length-1)+' change'+(r.legs.length>2?'s':''):'Direct'))));
    b.append(title);
    if(walk){const badge=el('span','walkBadge');badge.append(icon('walk'));b.append(badge)}
-   for(const l of r.legs){const badge=el('span','badge',l.line);badge.style.background=colour(l.line,l.operator);badge.style.color=colourText(l.line,l.operator);b.append(badge)}
+   for(const l of r.legs){const badge=el('span','badge',l.line);badge.classList.toggle('council',l.operator==='Highland Council');badge.style.background=colour(l.line,l.operator);badge.style.color=colourText(l.line,l.operator);b.append(badge)}
    b.append(icon('arrow'));card.append(b);
    {
     const body=el('div','tripBody');body.id='trip-body-'+i;body.inert=i!==expanded;body.setAttribute('aria-hidden',String(i!==expanded));
@@ -489,7 +489,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const box=el('div','options clusterOptions');
   for(const p of items){
    const row=btn('',()=>{show('Map');choosePin(p)},null,'option clusterOption');
-   const marker=el('span',p.line?'badge':'clusterStop',p.line||'');if(p.line){marker.style.background=colour(p.line,p.trip?.operator);marker.style.color=colourText(p.line,p.trip?.operator)}else marker.append(icon('stop'));
+   const marker=el('span',p.line?'badge':'clusterStop',p.line||'');if(p.line){marker.classList.toggle('council',p.trip?.operator==='Highland Council');marker.style.background=colour(p.line,p.trip?.operator);marker.style.color=colourText(p.line,p.trip?.operator)}else marker.append(icon('stop'));
    const title=el('span','clusterLabel',p.title);
    title.append(el('small','summary',p.line?(p.estimated?'Estimated position · timetable':p.stale?'Last known bus':'Live bus')+(p.trip?.operator?' · '+p.trip.operator:''):'Bus stop'));
    row.append(marker,title,icon('arrow'));box.append(row);

@@ -68,7 +68,7 @@ window.mountMap = async (load,bearing,process) => {
   return minutes?minutes+'m ago':'just now';
  }
  const element=(tag,cls,txt)=>{const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el};
- const badge=(line,operator)=>{const el=element('span','badge',line);el.style.background=colour(line,operator);el.style.color=colourText(line,operator);return el};
+ const badge=(line,operator)=>{const el=element('span','badge',line);el.classList.toggle('council',operator==='Highland Council');el.style.background=colour(line,operator);el.style.color=colourText(line,operator);return el};
  function match(d){
   return models.buses?.pins.find(p=>d.tripId&&d.serviceId&&p.trip.tripId===d.tripId&&p.trip.serviceId===d.serviceId);
  }
