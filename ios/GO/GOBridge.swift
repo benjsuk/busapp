@@ -12,11 +12,13 @@ import UserNotifications
     var buses = [[String: Any]](), position: [String: Any] = [:]
     var activity: Any?, timer: Timer?, lastFetch = Date.distantPast
     var fetching = false, alertStep = -1, generation = 0
+    var xml: [String: String] = [:], xmlLoading = Set<String>(), advanceSince: Date?
     override init() { super.init(); location.delegate = self }
     func start(_ payload: String) {
         guard let data = payload.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = object["steps"] as? [[String: Any]] else { return }
         generation += 1; steps = list; index = object["index"] as? Int ?? 0
+        UserDefaults.standard.set(index, forKey: "busmap-go-index")
         guard steps.indices.contains(index) else { end(); return }
         UserDefaults.standard.set(payload, forKey: "busmap-go-platform")
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
@@ -46,7 +48,7 @@ import UserNotifications
         }
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        if let p = locations.last, p.horizontalAccuracy >= 0 { position = ["lat": p.coordinate.latitude, "lng": p.coordinate.longitude, "accuracy": p.horizontalAccuracy, "time": p.timestamp.timeIntervalSince1970 * 1000] }
+        if let p = locations.last, p.horizontalAccuracy >= 0 { position = ["lat": p.coordinate.latitude, "lng": p.coordinate.longitude, "accuracy": p.horizontalAccuracy, "speed": p.speed, "time": p.timestamp.timeIntervalSince1970 * 1000] }
         refresh()
     }
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -58,6 +60,19 @@ import UserNotifications
         guard steps.indices.contains(index) else { return }
         render()
         let step = steps[index]
+        if let reference = step["routeRef"] as? String, xml[reference] == nil, !xmlLoading.contains(reference) {
+            let key = reference.components(separatedBy: "/").last!.replacingOccurrences(of: ".kml", with: "")
+            if key.range(of: "^[A-Za-z0-9_~.-]+$", options: .regularExpression) != nil, let url = URL(string: "https://busapp.benjs.uk/api/journey/" + key) {
+                xmlLoading.insert(reference); let ticket = generation
+                URLSession.shared.dataTask(with: url) { data, response, _ in
+                    Task { @MainActor in
+                        self.xmlLoading.remove(reference)
+                        guard ticket == self.generation, let data, (response as? HTTPURLResponse)?.statusCode == 200, let text = String(data: data, encoding: .utf8) else { return }
+                        self.xml[reference] = text; self.render()
+                    }
+                }.resume()
+            }
+        }
         let matched = buses.first { ($0["tripId"] as? String) != nil && ($0["tripId"] as? String) == (step["tripId"] as? String) }
         func number(_ value: Any?) -> Double? { if let n = value as? Double { return n }; if let s = value as? String { return Double(s) }; return nil }
         let point = step["boardingPoint"] as? [String: Any] ?? step["point"] as? [String: Any] ?? [:]
@@ -76,15 +91,34 @@ import UserNotifications
     }
     func render() {
         guard steps.indices.contains(index) else { return }
-        let step = steps[index], input: [String: Any] = ["step": step, "buses": buses, "position": position, "now": Date().timeIntervalSince1970 * 1000]
+        let step = steps[index]
+        var input: [String: Any] = ["step": step, "buses": buses, "position": position, "now": Date().timeIntervalSince1970 * 1000]
+        if let reference = step["routeRef"] as? String, let text = xml[reference] { input["xml"] = text }
         guard let data = try? JSONSerialization.data(withJSONObject: input), let json = String(data: data, encoding: .utf8) else { return }
         let output = json.withCString { String(cString: evaluate($0)) }
         let status = (try? JSONSerialization.jsonObject(with: Data(output.utf8))) as? [String: Any] ?? [:]
-        let title = step["title"] as? String ?? "Journey", detail = status["hint"] as? String ?? "Open Busmap for guidance"
+        let title = status["headline"] as? String ?? step["title"] as? String ?? "Journey"
+        var detail = status["hint"] as? String ?? "Open Busmap for guidance"
+        if let current = status["currentStop"] as? String { detail += "\nCurrent: " + current }
+        if let next = status["nextStop"] as? String { detail += "\nNext: " + next }
+        if let left = status["stopsLeft"] as? Int { detail += "\n\(left) stops left" }
+        if let eta = status["etaMinutes"] as? Int { detail += " · ETA \(eta) min" }
+        if let delay = status["delayMinutes"] as? Int { detail += delay == 0 ? " · On time" : " · \(abs(delay)) min \(delay > 0 ? "late" : "early")" }
+        else { detail += " · Delay unknown" }
+        if status["autoAdvance"] as? Bool == true {
+            if advanceSince == nil { advanceSince = Date() }
+            if Date().timeIntervalSince(advanceSince!) > 6 {
+                advanceSince = nil; index += 1
+                UserDefaults.standard.set(index, forKey: "busmap-go-index")
+                if let payload = try? JSONSerialization.data(withJSONObject: ["steps": steps, "index": index]), let text = String(data: payload, encoding: .utf8) { UserDefaults.standard.set(text, forKey: "busmap-go-platform") }
+                if index >= steps.count { end() } else { scheduleReminders(); refresh() }; return
+            }
+        } else { advanceSince = nil }
         UserDefaults.standard.set(detail, forKey: "busmap-go-hint")
+        UserDefaults.standard.set(title, forKey: "busmap-go-title")
         if status["alert"] as? Bool == true && alertStep != index {
             alertStep = index
-            let content = UNMutableNotificationContent(); content.title = "Your stop is close"; content.body = title; content.sound = .default
+            let content = UNMutableNotificationContent(); content.title = status["getOff"] as? Bool == true ? "Get off now" : "Your stop is next"; content.body = title; content.sound = .default
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "go-near-\(index)", content: content, trigger: nil))
         }
         if #available(iOS 16.2, *) {

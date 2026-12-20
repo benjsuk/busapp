@@ -253,7 +253,8 @@ pub fn plan(data: &Value) -> Value {
                 }
             }
         }
-        rows.push(json!({"name":s["name"],"time":label,"point":s["point"]}));
+        let predicted=t.and_then(|time|ember_calls.and_then(|calls|calls[i]["expected"].as_i64()).and_then(|v|crate::feed::ember_expected(time,v)).or_else(||delta.map(|(ms,_)|time+ms)));
+        rows.push(json!({"name":s["name"],"time":label,"point":s["point"],"scheduled":t,"expected":predicted}));
     }
     json!({"rows":rows,"next":next,"due":due_idx})
 }

@@ -481,15 +481,16 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   }
  }
  const actions=el('div','stopActions');$('#detail').append(actions);
- let guide,guideWatch,guideTimer,wakeLock,guidePosition,guideBuses=[],guideFetchAt=0,guideFetching=false;
+ let guide,guideWatch,guideTimer,wakeLock,guidePosition,guideBuses=[],guideFetchAt=0,guideFetching=false,guideXml=new Map(),guideXmlLoading=new Set(),guideAutoSince=0,guideVoice=false,guideLastAlert='';
  const guideCard=el('section','goCard');guideCard.hidden=true;guideCard.setAttribute('aria-label','Active journey');document.body.append(guideCard);
  function stopGuide(){guide=null;guideBuses=[];guideFetchAt=0;guideCard.hidden=true;if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{}}
  function drawGuide(){
   if(!guide)return;const step=guide.steps[guide.index];guideCard.replaceChildren();
   if(!step){guideCard.append(el('strong','','You’ve arrived'),btn('Finish journey',stopGuide,'check'));return}
-  const top=el('div','goTop');top.append(el('small','','GO · Step '+(guide.index+1)+' of '+guide.steps.length),btn('End',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round'));guideCard.append(top);
+  const top=el('div','goTop');top.append(el('small','','GO · Step '+(guide.index+1)+' of '+guide.steps.length),btn(guideVoice?'Sound on':'Sound off',()=>{guideVoice=!guideVoice;if(guideVoice&&window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance('Journey alerts on'));drawGuide()},'clock','round'),btn('End',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round'));guideCard.append(top);
   const title=el('strong','goTitle',step.title);title.setAttribute('aria-live','polite');guideCard.append(title,el('p','',step.detail));
   const hint=el('p','goHint',guide.hint||'Tracking your journey…');guideCard.append(hint);
+  const stats=el('div','goStats');for(const [key,label] of [['currentStop','Current'],['nextStop','Next'],['stopsLeft','Stops left'],['etaMinutes','ETA'],['delayMinutes','Delay']]){const box=el('div','');box.append(el('small','',label),el('strong','goStat-'+key,'—'));stats.append(box)}guideCard.append(stats);
   const actions=el('div','goActions');if(guide.index)actions.append(btn('Back',()=>{guide.index--;guide.hint='';drawGuide()},'back'));
   actions.append(btn(step.action,()=>{guide.index++;guide.hint='';drawGuide()},'check','primary'),btn('View map',()=>{show('Map');const p=step.point;if(p?.lat&&p?.lng)map.panTo([p.lat,p.lng])},'map'));guideCard.append(actions);
   try{storage?.setItem('active-guide',JSON.stringify(guide))}catch{}
@@ -498,6 +499,12 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   navigator.wakeLock?.request('screen').then(lock=>wakeLock=lock).catch(()=>{});
   const refresh=()=>{if(!guide)return;const step=guide.steps[guide.index];if(!step)return;
    const buses=[...guideBuses,...cache.buses.values()];
+   if(step.routeRef&&!guideXml.has(step.routeRef)&&!guideXmlLoading.has(step.routeRef)&&!new URLSearchParams(location.search).has('demo')){
+    const key=step.routeRef.split('/').pop().replace(/\.kml$/,'');
+    if(/^(?:[a-f0-9-]{36}|sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9-]+|ember-[A-Za-z0-9_-]+)$/.test(key)){
+     guideXmlLoading.add(step.routeRef);fetch('/api/journey/'+key,{signal:AbortSignal.timeout(12000)}).then(r=>{if(!r.ok)throw Error();return r.text()}).then(xml=>guideXml.set(step.routeRef,xml)).catch(()=>{}).finally(()=>guideXmlLoading.delete(step.routeRef));
+    }
+   }
    if(!guideFetching&&Date.now()-guideFetchAt>15000&&!new URLSearchParams(location.search).has('demo')){
     const matched=buses.find(p=>(p.trip||p).tripId===step.tripId),trip=matched?.trip||matched,point=trip?{lat:Number(trip.latitude),lng:Number(trip.longitude)}:step.boardingPoint||step.point;
     if(Number.isFinite(point?.lat)&&Number.isFinite(point?.lng)){
@@ -505,10 +512,14 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
      fetch('/api/buses?lat='+point.lat+'&lng='+point.lng,{cache:'no-store',signal:AbortSignal.timeout(10000)}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{if(guide===active)guideBuses=process('buses',data).pins}).catch(()=>{}).finally(()=>{guideFetching=false});
     }
    }
-   const status=process('guideStatus',{step,buses,position:guidePosition,now:Date.now()});guide.hint=status.hint;
+   const status=process('guideStatus',{step,buses,xml:guideXml.get(step.routeRef),position:guidePosition,now:Date.now()});guide.hint=status.hint;
    const hint=guideCard.querySelector('.goHint');if(hint&&hint.textContent!==status.hint)hint.textContent=status.hint;
+   if(status.alert&&guideVoice&&window.speechSynthesis){const key=guide.index+':'+status.headline;if(key!==guideLastAlert){guideLastAlert=key;speechSynthesis.speak(new SpeechSynthesisUtterance((status.headline||'Your stop is close')+'. '+step.point.title));}}
+   const title=guideCard.querySelector('.goTitle');if(title&&title.textContent!==(status.headline||step.title))title.textContent=status.headline||step.title;
+   for(const key of ['currentStop','nextStop','stopsLeft','etaMinutes','delayMinutes']){const node=guideCard.querySelector('.goStat-'+key);if(node){let value=status[key]??'—';if(key==='etaMinutes'&&value!=='—')value+=' min';if(key==='delayMinutes')value=value==='—'?'Unknown':value===0?'On time':Math.abs(value)+' min '+(value>0?'late':'early');if(node.textContent!==String(value))node.textContent=value;}}
+   if(status.autoAdvance){if(!guideAutoSince)guideAutoSince=Date.now();if(Date.now()-guideAutoSince>6000){guide.index++;guideAutoSince=0;drawGuide();}}else guideAutoSince=0;
   };guideTimer=setInterval(refresh,3000);refresh();
-  if(navigator.geolocation)guideWatch=navigator.geolocation.watchPosition(({coords:c})=>{guidePosition={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,time:Date.now()};refresh()},()=>{guidePosition=null;refresh()},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});
+  if(navigator.geolocation)guideWatch=navigator.geolocation.watchPosition(({coords:c})=>{guidePosition={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,speed:c.speed,time:Date.now()};refresh()},()=>{guidePosition=null;refresh()},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});
  }
  try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps.slice(saved.index),saved.segments),0)}catch{}
  const selectActions=p=>{

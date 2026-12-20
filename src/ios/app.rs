@@ -344,8 +344,9 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             if let Some(step)=steps.get(a.guide_index){
                 a.label(&format!("GO · Step {} of {}",a.guide_index+1,steps.len()),17.,32.);
                 a.label(step["title"].as_str().unwrap_or("Journey"),26.,70.);
+                let labels=msg!(a.view,"subviews"=>Id);let title=msg!(labels,"lastObject"=>Id);msg!(title,"setTag:"=>(),88002=>isize);
                 a.label(step["detail"].as_str().unwrap_or(""),17.,60.);
-                a.label("Tracking your journey…",14.,80.);
+                a.label("Tracking your journey…",14.,190.);
                 let labels=msg!(a.view,"subviews"=>Id);let hint=msg!(labels,"lastObject"=>Id);msg!(hint,"setTag:"=>(),88001=>isize);
                 a.row(step["action"].as_str().unwrap_or("Continue"),json!(["goNext"]));
                 a.row("View this stop on map",json!(["map",step["point"]]));
@@ -1114,7 +1115,14 @@ unsafe extern "C" fn search_finished(block: *const SearchBlock, response: Id, er
     });
 }
 pub(super) unsafe fn poll_search(s: &mut State) {
+    if !s.app.guide.is_null(){
+        let index=msg!(defaults(),"integerForKey:"=>usize,ns("busmap-go-index")=>Id);
+        if index!=s.app.guide_index && index<=s.app.guide.as_array().map_or(0,Vec::len){s.app.guide_index=index;if s.app.screen==11{render_inner(s,false);}}
+    }
     if s.app.screen==11 {
+        let title=msg!(s.app.view,"viewWithTag:"=>Id,88002=>isize);
+        let heading=msg!(defaults(),"stringForKey:"=>Id,ns("busmap-go-title")=>Id);
+        if !title.is_null()&&!heading.is_null(){msg!(title,"setText:"=>(),heading=>Id);}
         let hint=msg!(s.app.view,"viewWithTag:"=>Id,88001=>isize);
         let text=msg!(defaults(),"stringForKey:"=>Id,ns("busmap-go-hint")=>Id);
         if !hint.is_null()&&!text.is_null(){msg!(hint,"setText:"=>(),text=>Id);}
