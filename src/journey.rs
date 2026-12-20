@@ -51,7 +51,9 @@ fn offset(v: &Value) -> Option<(i64, &'static str)> {
 }
 pub fn summary(v: &Value) -> Vec<String> {
     let mut rows = vec![];
-    if let Some((ms, label)) = offset(v) {
+    if v["positionEstimate"] == true {
+        rows.push("Estimated from published timetable".into());
+    } else if let Some((ms, label)) = offset(v) {
         rows.push(format!("{label} · {}", delay(ms / 60000)))
     } else {
         rows.push("Delay not confirmed".into())

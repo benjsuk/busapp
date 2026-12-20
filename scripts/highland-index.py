@@ -1,0 +1,124 @@
+"""Build a compact, timetable-derived position index for Highland Council buses.
+
+The council's Passenger open-data portal publishes TransXChange, but not public
+vehicle positions. Positions from this index are deliberately labelled estimates.
+"""
+import hashlib
+import io
+import json
+import re
+import sys
+import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
+from collections import defaultdict
+from pathlib import Path
+
+OUT = Path(sys.argv[1])
+URL = "https://data.discoverpassenger.com/operator/highlandcouncilbuses/dataset/current/download/txc"
+if len(sys.argv) > 2:
+    payload = Path(sys.argv[2]).read_bytes()
+else:
+    with urllib.request.urlopen(urllib.request.Request(URL, headers={"User-Agent": "Busmap timetable"}), timeout=90) as response:
+        payload = response.read()
+archive = zipfile.ZipFile(io.BytesIO(payload)) if payload[:2] == b"PK" else None
+files = [(name, archive.read(name)) for name in archive.namelist() if name.lower().endswith(".xml")] if archive else [("network.xml", payload)]
+
+def text(node, path, default=""):
+    item = node.find(path) if node is not None else None
+    return item.text.strip() if item is not None and item.text else default
+
+def seconds(value):
+    m = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?", value or "")
+    return round(float(m[1] or 0)*3600 + float(m[2] or 0)*60 + float(m[3] or 0)) if m else 0
+
+def clock(value):
+    try:
+        h,m,s = map(int, value.split(":")); return h*3600+m*60+s
+    except (ValueError, AttributeError):
+        return None
+
+def days(node):
+    d = node.find("OperatingProfile/RegularDayType/DaysOfWeek")
+    if d is None: return 127
+    order = {n:i for i,n in enumerate(["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"])}
+    groups = {"MondayToFriday":range(1,6),"MondayToSaturday":range(1,7),"MondayToSunday":range(7),"Weekend":(0,6)}
+    mask = 0
+    for item in d:
+        for day in groups.get(item.tag, [order[item.tag]] if item.tag in order else []): mask |= 1 << day
+    return mask or 127
+
+def special_dates(node, kind):
+    return [item.text.strip() for item in node.findall(f"OperatingProfile/SpecialDaysOperation/DaysOf{kind}/Date") if item.text]
+
+patterns = {}
+for filename, raw in files:
+    try: root = ET.fromstring(raw)
+    except ET.ParseError: continue
+    for el in root.iter(): el.tag = el.tag.rsplit("}",1)[-1]
+    names, locations, links = {}, {}, {}
+    for stop in root.findall(".//AnnotatedStopPointRef"):
+        ident = text(stop,"StopPointRef")
+        name, locality = text(stop,"CommonName",ident), text(stop,"LocalityName")
+        names[ident] = f"{locality}, {name}" if locality and locality not in name else name
+        lat = text(stop,"Latitude") or text(stop,"Location/Latitude")
+        lng = text(stop,"Longitude") or text(stop,"Location/Longitude")
+        try: locations[ident] = [round(float(lat),6),round(float(lng),6)]
+        except ValueError: pass
+    for link in root.findall(".//RouteLink"):
+        points=[]
+        for loc in link.findall("Track/Mapping/Location"):
+            try: points.append([round(float(text(loc,"Latitude")),6),round(float(text(loc,"Longitude")),6)])
+            except ValueError: pass
+        links[link.get("id")] = points
+    sections={s.get("id"):s.findall("JourneyPatternTimingLink") for s in root.findall(".//JourneyPatternSection")}
+    patterns_by_ref={}
+    service_by_id={}
+    for service in root.findall(".//Service"):
+        line = text(service,"Lines/Line/LineName") or text(service,"ServiceCode") or text(service,"Description") or "HC"
+        line = re.sub(r"[^A-Za-z0-9 -]", "", line).strip()[:24] or "HC"
+        start=text(service,"OperatingPeriod/StartDate","2000-01-01")
+        end=text(service,"OperatingPeriod/EndDate","2099-12-31")
+        service_by_id[service.get("id")]=(line,start,end)
+        by_ref={}
+        for pattern in service.findall(".//JourneyPattern"):
+            timing=[link for ref in text(pattern,"JourneyPatternSectionRefs").split() for link in sections.get(ref,[])]
+            calls=[]; path=[]; elapsed=0
+            for link in timing:
+                a=text(link,"From/StopPointRef"); b=text(link,"To/StopPointRef")
+                if not calls:
+                    point=locations.get(a)
+                    if not point: break
+                    calls.append([a,names.get(a,a),*point,0])
+                elapsed += seconds(text(link,"From/WaitTime"))+seconds(text(link,"RunTime"))
+                point=locations.get(b)
+                if not point: break
+                calls.append([b,names.get(b,b),*point,elapsed])
+                segment=links.get(text(link,"RouteLinkRef"),[])
+                if segment: path.extend(segment if not path or path[-1]!=segment[0] else segment[1:])
+            if len(calls)<2: continue
+            if len(path)<2: path=[[c[2],c[3]] for c in calls]
+            ident=hashlib.sha1((filename+"|"+str(pattern.get("id"))+"|"+line).encode()).hexdigest()[:12]
+            direction=text(pattern,"Direction")
+            dest=text(pattern,"DestinationDisplay") or calls[-1][1]
+            indexed={"id":ident,"line":line,"destination":dest,"direction":direction,"start":start,"end":end,"calls":calls,"shape":path,"trips":[]}
+            patterns[ident]=indexed
+            by_ref[pattern.get("id")]=indexed
+            patterns_by_ref[pattern.get("id")]=indexed
+    for trip in root.findall(".//VehicleJourney"):
+        ref=text(trip,"JourneyPatternRef")
+        direct=patterns_by_ref.get(ref)
+        depart=clock(text(trip,"DepartureTime"))
+        code=text(trip,"Operational/TicketMachine/JourneyCode") or text(trip,"VehicleJourneyCode") or ref
+        service=service_by_id.get(text(trip,"ServiceRef"))
+        if direct and depart is not None and (service is None or service[0]==direct["line"]):
+            direct["trips"].append([code,depart,days(trip),special_dates(trip,"Operation"),special_dates(trip,"NonOperation")])
+
+# Remove patterns with no usable public departures and keep one shared route shape per trip.
+records=[{k:v for k,v in p.items() if not k.startswith("_")} for p in patterns.values() if p["trips"]]
+OUT.mkdir(parents=True,exist_ok=True)
+(OUT/"network.json").write_text(json.dumps(records,separators=(",",":"),ensure_ascii=False))
+generation=hashlib.sha256(payload).hexdigest()[:20]
+(OUT/"manifest.json").write_text(json.dumps({"generation":generation,"patterns":len(records)},separators=(",",":")))
+print(f"Indexed {len(records)} Highland Council patterns")
+assert records, "No timetable patterns could be extracted"

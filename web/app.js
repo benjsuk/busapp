@@ -491,7 +491,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const row=btn('',()=>{show('Map');choosePin(p)},null,'option clusterOption');
    const marker=el('span',p.line?'badge':'clusterStop',p.line||'');if(p.line){marker.style.background=colour(p.line);marker.style.color=colourText(p.line)}else marker.append(icon('stop'));
    const title=el('span','clusterLabel',p.title);
-   title.append(el('small','summary',p.line?(p.stale?'Last known bus':'Live bus')+(p.trip?.operator?' · '+p.trip.operator:''):'Bus stop'));
+   title.append(el('small','summary',p.line?(p.estimated?'Estimated position · timetable':p.stale?'Last known bus':'Live bus')+(p.trip?.operator?' · '+p.trip.operator:''):'Bus stop'));
    row.append(marker,title,icon('arrow'));box.append(row);
   }
   page.append(box);

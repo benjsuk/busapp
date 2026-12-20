@@ -1,5 +1,6 @@
 import worker from './worker.mjs';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 const fetchLocal=p=>worker.fetch(new Request('https://busapp.benjs.uk'+p));
 const {instance:{exports:w}}=await WebAssembly.instantiateStreaming(fetchLocal('/bus.wasm'));
 function parse(kind,data){
@@ -262,3 +263,25 @@ assert.equal(parse('serviceForeground','E8'),'#ffffff');
 assert.equal(parse('serviceColour','E8'),parse('serviceColour','E9'));
 assert.notEqual(parse('serviceColour','3'),parse('serviceColour','E8'));
 console.log('Route stop clipping and standardised route colours passed');
+
+// Highland Council's public timetable is rendered as a clearly marked
+// between-stop estimate with a direction bearing and a selectable full route.
+const savedFetch=globalThis.fetch,savedCaches=globalThis.caches;
+const now=new Date(),localParts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now),local=n=>Number(localParts.find(p=>p.type===n)?.value);
+const date=local('year')+'-'+String(local('month')).padStart(2,'0')+'-'+String(local('day')).padStart(2,'0'),day=date.replaceAll('-','');
+const departure=local('hour')*3600+local('minute')*60+local('second')-30;
+const councilPattern={id:'012345abcdef',line:'HC1',destination:'End',direction:'outbound',start:'2000-01-01',end:'2099-12-31',calls:[['A','Start',57.477,-4.225,0],['B','End',57.480,-4.220,600]],shape:[[57.477,-4.225],[57.480,-4.220]],trips:[['T1',departure,127]]};
+globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
+globalThis.fetch=async input=>{const url=String(input);if(url.includes('/highland-data/network.json'))return Response.json([councilPattern]);if(url.includes('stagecoachbus.com')||url.includes('stagecoach-technology.net'))return Response.json({services:[]});throw Error('simulated unavailable upstream')};
+try{
+ const response=await worker.fetch(new Request('https://busapp.benjs.uk/api/buses?lat=57.48&lng=-4.22'),{}, {waitUntil(){}}),payload=await response.json();
+ const estimate=payload.services.find(service=>service.operator==='Highland Council');
+ assert.equal(estimate.positionEstimate,true);assert.equal(estimate.serviceNumber,'HC1');assert.equal(estimate.nextStopName,'End');assert.ok(Number.isFinite(estimate.heading));
+ const stopResponse=await worker.fetch(new Request('https://busapp.benjs.uk/api/stops?lat=57.48&lng=-4.22'),{}, {waitUntil(){}}),stopData=await stopResponse.json(),board=parse('stops',stopData).pins.find(pin=>pin.title==='Start');
+ assert.ok(board?.departures.some(d=>d.operator==='Highland Council'&&d.routeRef?.startsWith('hc-')),JSON.stringify({stops:stopData.Stops,pins:parse('stops',stopData).pins}));
+ const tripId='hc-'+councilPattern.id+'-'+day+'-'+departure;
+ const routeResponse=await worker.fetch(new Request('https://busapp.benjs.uk/api/journey/'+tripId+'.kml'),{}, {waitUntil(){}});
+ assert.equal(routeResponse.status,200);assert.match(await routeResponse.text(),/<LineString>/);
+ console.log('Highland Council estimated position, direction and route preview passed');
+}finally{globalThis.fetch=savedFetch;if(savedCaches===undefined)delete globalThis.caches;else globalThis.caches=savedCaches}
+execFileSync('python3',['checks/highland-index-fixture.py'],{stdio:'inherit'});

@@ -319,6 +319,66 @@ async function stagecoachJourney(key){
  return new Response('<kml><Document><Placemark><LineString><coordinates>'+points+'</coordinates></LineString></Placemark>'+stops+'</Document></kml>',{headers:{'Content-Type':'application/vnd.google-earth.kml+xml','Cache-Control':'no-store'}});
 }
 
+// The council publishes timetables but no public vehicle position feed. The
+// resulting positions are interpolated between timed stops and marked as estimates.
+const highlandBase='https://raw.githubusercontent.com/benjsuk/busapp/highland-data/';
+let highlandNetwork={value:null,expires:0};
+async function highlandIndex(){
+ if(highlandNetwork.value&&highlandNetwork.expires>Date.now())return highlandNetwork.value;
+ const r=await fetch(highlandBase+'network.json',{signal:AbortSignal.timeout(7000),cf:{cacheTtl:1800,cacheEverything:true}});
+ if(!r.ok)throw Error('Highland Council timetable unavailable');
+ const value=await r.json();if(!Array.isArray(value))throw Error('Invalid Highland Council index');
+ highlandNetwork={value,expires:Date.now()+60000};return value;
+}
+const highlandTripId=(p,day,depart)=>'hc-'+p.id+'-'+day+'-'+depart;
+function highlandKml(p,day,depart){
+ const start=emberTime(day,depart),path=p.shape.map(c=>c[1]+','+c[0]).join(' ');
+ const stops=p.calls.map(c=>'<Placemark><name>'+escapeXml(c[1])+'</name><description>'+Math.round(start+c[4]*1000)+'</description><Point><coordinates>'+c[3]+','+c[2]+'</coordinates></Point></Placemark>').join('');
+ return new Response('<kml><Document><Placemark><LineString><coordinates>'+path+'</coordinates></LineString></Placemark>'+stops+'</Document></kml>',{headers:{'Content-Type':'application/vnd.google-earth.kml+xml','Cache-Control':'no-store'}});
+}
+async function highlandJourney(key){
+ const m=key.match(/^hc-([a-f0-9]{12})-(\d{8})-(\d{1,6})$/);if(!m)return new Response('Invalid trip',{status:400});
+ const [,id,day,departure]=m,depart=Number(departure),patterns=await highlandIndex(),p=patterns.find(x=>x.id===id&&x.trips.some(t=>t[1]===depart));
+ if(!p)return new Response('Route unavailable',{status:404});return highlandKml(p,day,depart);
+}
+function highlandLocalDay(time){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(time),get=t=>parts.find(x=>x.type===t)?.value;
+ return get('year')+get('month')+get('day');
+}
+function highlandPoint(p,now,start){
+ const calls=p.calls,times=calls.map(c=>start+c[4]*1000);let next=times.findIndex(t=>t>=now);if(next<0)next=calls.length-1;
+ const a=Math.max(0,next-1),b=Math.min(calls.length-1,next),span=times[b]-times[a],f=span>0?Math.max(0,Math.min(1,(now-times[a])/span)):0;
+ const lat=calls[a][2]+(calls[b][2]-calls[a][2])*f,lng=calls[a][3]+(calls[b][3]-calls[a][3])*f;
+ const y=Math.sin((calls[b][3]-calls[a][3])*Math.PI/180)*Math.cos(calls[b][2]*Math.PI/180),x=Math.cos(calls[a][2]*Math.PI/180)*Math.sin(calls[b][2]*Math.PI/180)-Math.sin(calls[a][2]*Math.PI/180)*Math.cos(calls[b][2]*Math.PI/180)*Math.cos((calls[b][3]-calls[a][3])*Math.PI/180);
+ return {lat,lng,bearing:(Math.atan2(y,x)*180/Math.PI+360)%360,next,previous:a};
+}
+async function highlandServices(lat,lng,at,stops){
+ const patterns=await highlandIndex(),now=at??Date.now(),day=highlandLocalDay(now),previous=new Date(Date.parse(day.slice(0,4)+'-'+day.slice(4,6)+'-'+day.slice(6,8)+'T00:00:00Z')-86400000).toISOString().slice(0,10).replaceAll('-','');
+ const serviceDays=[previous,day],services=[],stopMap=new Map(),eventKeys=new Set();
+ for(const p of patterns)for(const serviceDay of serviceDays){
+  const mask=1<<new Date(serviceDay.slice(0,4)+'-'+serviceDay.slice(4,6)+'-'+serviceDay.slice(6,8)+'T12:00:00Z').getUTCDay();
+  if(serviceDay<p.start.replaceAll('-','')||serviceDay>p.end.replaceAll('-',''))continue;
+  for(const trip of p.trips){
+   const [code,depart,daysMask=127,operates=[],doesNotOperate=[]]=trip;
+   if(doesNotOperate.includes(serviceDay)||(!operates.includes(serviceDay)&&!(daysMask&mask)))continue;
+   const start=emberTime(serviceDay,depart),end=start+p.calls.at(-1)[4]*1000,tripId=highlandTripId(p,serviceDay,depart),callTimes=p.calls.map(c=>start+c[4]*1000);
+   if(stops){
+    for(let i=0;i<p.calls.length;i++){
+     const c=p.calls[i],when=callTimes[i];if(when<now-60000||when>now+8*3600000||distanceMeters(lat,lng,c[2],c[3])>20000)continue;
+     const stopId='hc-'+c[0];stopMap.set(stopId,{StopLabel:stopId,Name:c[1],Geocode:{Latitude:c[2],Longitude:c[3]}});
+     const eventKey=stopId+'|'+tripId+'|'+when;if(eventKeys.has(eventKey))continue;eventKeys.add(eventKey);
+     services.push({StopLabel:stopId,ScheduledDepartureTime:{value:new Date(when).toISOString()},Trip:{TripId:tripId,Operator:'Highland Council',positionEstimate:true,Service:{ServiceId:'hc-'+p.id,ServiceNumber:p.line,Direction:p.direction,Description:p.destination},DestinationBoard:p.destination,originStopName:p.calls[0][1],finalStopName:p.calls.at(-1)[1],aimedOriginStopDepartureTime:start,aimedNextStopArrivalTime:when,aimedFinalStopArrivalTime:end,kmlUrl:'/api/journey/'+tripId+'.kml'}});
+    }
+   }else if(now>=start-60000&&now<=end+180000){
+    const point=highlandPoint(p,now,start);if(distanceMeters(lat,lng,point.lat,point.lng)>20000)continue;
+    const next=p.calls[point.next];
+    services.push({operator:'Highland Council',vehicleId:tripId,tripId,serviceId:'hc-'+p.id,serviceNumber:p.line,latitude:point.lat,longitude:point.lng,heading:point.bearing,calculatedHeading:point.bearing,lastSeenAtTelemetrySource:now,positionEstimate:true,positionEstimateSource:'Published timetable · interpolated between stops',originStopName:p.calls[0][1],nextStopName:next?.[1]||p.calls.at(-1)[1],finalStopName:p.calls.at(-1)[1],aimedOriginStopDepartureTime:start,aimedNextStopArrivalTime:callTimes[point.next]||end,aimedFinalStopArrivalTime:end,kmlUrl:'/api/journey/'+tripId+'.kml',serviceDescription:p.destination});
+   }
+  }
+ }
+ return stops?{Stops:{Stop:[...stopMap.values()]},Events:{Event:services}}:{services};
+}
+
 export default {
  async fetch(req,env,ctx){
   const url=new URL(req.url), path=url.pathname;
@@ -339,6 +399,7 @@ export default {
    return new Response(payload,{headers});
   }
   if(path.startsWith('/api/journey/sc-'))return stagecoachJourney(path.split('/').pop()).catch(()=>new Response('Route unavailable',{status:502}));
+  if(path.startsWith('/api/journey/hc-'))return highlandJourney(path.split('/').pop().replace(/\.kml$/,'')).catch(error=>{console.warn('Highland journey',error.message);return new Response('Route unavailable',{status:502})});
   if(/^\/api\/journey\/ember-[A-Za-z0-9_-]+-\d{8}$/.test(path))return emberJourney(path.split('/').pop());
   if(/^\/api\/journey\/[a-f0-9-]{36}$/.test(path)){
    const r=await fetch("https://tis-kml-stagecoach.s3.amazonaws.com/kml/"+path.split("/").pop()+".kml",{redirect:"manual",cf:{cacheTtl:3600}});
@@ -370,13 +431,14 @@ export default {
    ResponseCharacteristics:{MaxLaterEvents:{value:300},StopCoordinates:true,GenerateKML:!at},RequestId:'bus-stop-query-stagecoach'
   };
   const ember=emberRealtime().catch(()=>null).then(live=>stops?emberStops(lat,lng,at,live):emberBuses(lat,lng,live)).catch(error=>{console.warn('Ember feed',error.message);return null});
+  const highland=highlandServices(lat,lng,at,stops).catch(error=>{console.warn('Highland Council timetable',error.message);return null});
   try{
    const response=await fetch(stops?'https://api.stagecoachbus.com/tis/v3/stop-event-query':
     'https://api.stagecoach-technology.net/vehicle-tracking/v1/vehicles?client_version=UKBUS_APP&descriptive_fields=1&lat='+lat+'&lng='+lng+'&radius=20000',
     {signal:AbortSignal.timeout(10000),redirect:'manual',...(stops?{method:'POST',headers:{accept:'application/json','content-type':'application/json','x-sc-apikey':env.SC_KEY,'x-sc-securitymethod':'API',Referer:'https://www.stagecoachbus.com/'},body:JSON.stringify(query)}:{})});
    if(!response.ok)throw Error(response.status);
    const data=await response.json();
-   const extra=await ember;
+   const [extra,council]=await Promise.all([ember,highland]);
    if(extra){
     if(stops){
      const existing=data.Stops?.Stop||[],known=new Set(existing.map(s=>s.StopLabel));
@@ -385,9 +447,17 @@ export default {
      if(data.ResponseMessages)delete data.ResponseMessages;
     }else data.services=[...(data.services||[]),...extra.services];
    }
+   if(council){
+    if(stops){
+     const existing=data.Stops?.Stop||[],known=new Set(existing.map(s=>s.StopLabel));
+     data.Stops={Stop:[...existing,...council.Stops.Stop.filter(s=>!known.has(s.StopLabel))]};
+     data.Events={Event:[...(data.Events?.Event||[]),...council.Events.Event]};
+     if(data.ResponseMessages)delete data.ResponseMessages;
+    }else data.services=[...(data.services||[]),...council.services];
+   }
    const result=Response.json(data,{headers:{'Cache-Control':'public, max-age='+(at?300:stops?25:10)}});
    ctx.waitUntil(caches.default.put(key,result.clone()));
    return clientResponse(result);
-  }catch(e){const extra=await ember;if(extra)return Response.json(extra,{headers:{'Cache-Control':'no-store'}});console.warn(path,e.message);return Response.json({error:'Feed unavailable',status:Number(e.message)||null},{status:502})}
+  }catch(e){const [extra,council]=await Promise.all([ember,highland]);if(extra&&council){return Response.json(stops?{...extra,Stops:{Stop:[...(extra.Stops?.Stop||[]),...council.Stops.Stop]},Events:{Event:[...(extra.Events?.Event||[]),...council.Events.Event]}}:{services:[...(extra.services||[]),...council.services]},{headers:{'Cache-Control':'no-store'}})}if(council)return Response.json(council,{headers:{'Cache-Control':'no-store'}});if(extra)return Response.json(extra,{headers:{'Cache-Control':'no-store'}});console.warn(path,e.message);return Response.json({error:'Feed unavailable',status:Number(e.message)||null},{status:502})}
  }
 }

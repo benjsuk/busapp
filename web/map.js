@@ -175,7 +175,7 @@ window.mountMap = async (load,bearing,process) => {
  async function draw(p,version){
   const info=element('section','timeline','');
   const planned=!!p.planned;
-  const key=p.trip?.kmlUrl?.match(/([a-f0-9-]{36}|ember-[A-Za-z0-9_-]+-\d{8}|sc-[A-Za-z0-9_~.-]+)[.]kml/)?.[1];
+  const key=p.trip?.kmlUrl?.match(/([a-f0-9-]{36}|ember-[A-Za-z0-9_-]+-\d{8}|sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9]{12}-\d{8}-\d{1,6})[.]kml/)?.[1];
   let j;
   if(key)try{j=await load('journey',p.trip,key)}catch{}
   if(planned&&!j?.line?.length&&p.trip?.fallbackKml){
@@ -273,13 +273,14 @@ window.mountMap = async (load,bearing,process) => {
     }
     moveMarker(m,p,bus);
     const node=m.getElement();
-    const signature=JSON.stringify([chosen,p.line,p.title,p.stale,p.routeBearing??p.bearing]);
+    const signature=JSON.stringify([chosen,p.line,p.title,p.stale,p.estimated,p.routeBearing??p.bearing]);
     if(node.dataset.signature===signature)continue;
     node.dataset.signature=signature;
     m.setZIndexOffset(chosen?5000:bus?500:0);
     node.classList.toggle('chosen',chosen);
+    node.classList.toggle('estimated',!!p.estimated);
     node.tabIndex=-1;
-    node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(p.stale?', last known position':''));
+    node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(p.estimated?', estimated from timetable':p.stale?', last known position':''));
     if(!node.hasAttribute('aria-pressed')||node.ariaPressed!==String(chosen))node.setAttribute('aria-pressed',String(chosen));
     if(bus){
      node.style.background=p.stale?routePalette.stale:colour(p.line);node.style.color=p.stale?'#fff':colourText(p.line);

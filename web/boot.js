@@ -9,7 +9,7 @@ try{
   const journey=kind==='journey';
   let data;
   if(journey){
-   const scheduled=lng.startsWith('sc-'),now=Date.now();
+   const scheduled=lng.startsWith('sc-')||lng.startsWith('hc-'),now=Date.now();
    let cached=routes.get(lng);
    if(!cached||cached.expires<=now){
     routes.delete(lng);

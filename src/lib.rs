@@ -107,7 +107,7 @@ pub(crate) fn feed_model(data: &Value, bus: bool) -> Value {
     let mut pins = Vec::with_capacity(items.len());
     for p in items {
         pins.push(
-            json!({"id":p.id,"lat":p.lat,"lng":p.lng,"line":p.line,"title":p.title,"rows":p.rows,"bearing":direction::reported(&p.trip),"trip":p.trip,"departures":p.departures}),
+            json!({"id":p.id,"lat":p.lat,"lng":p.lng,"line":p.line,"title":p.title,"rows":p.rows,"bearing":direction::reported(&p.trip),"estimated":p.trip["positionEstimate"]==true,"trip":p.trip,"departures":p.departures}),
         );
     }
     json!({"message":format!("{} {label}",pins.len()),"pins":pins})

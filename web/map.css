@@ -84,6 +84,10 @@ body.fullscreen #panel #status{display:none}
 
 #panel .call.next{color:var(--ink-text,var(--ink))}
 .leaflet-marker-icon.bus,.leaflet-marker-icon.stop{transition:box-shadow .18s ease,filter .18s ease,outline-color .18s ease}
+.bus.estimated{opacity:.76;border-style:dashed;border-color:#fff}
+.bus.estimated.chosen{opacity:.9}
+.bus.estimated:after{content:"≈";position:absolute;right:-6px;top:-7px;width:15px;height:15px;display:grid;place-items:center;border:1px solid #cbd5e0;border-radius:50%;background:#fff;color:#526b80;font:700 11px/1 system-ui;box-shadow:0 1px 3px #102d4835}
+.pointer:before{width:15px;height:12px;top:-13px;filter:drop-shadow(0 0 1.5px white) drop-shadow(0 0 1.5px white) drop-shadow(0 1px 2px #102d4850)}
 .bus{box-shadow:0 2px 5px #15355135,0 5px 12px #15355118}
 .bus.chosen{outline:3px solid white;box-shadow:0 0 0 6px #1456ac65,0 5px 14px #102d4840}
 .stop.chosen{outline:3px solid white;box-shadow:0 0 0 5px #1456ac50,0 4px 12px #102d4835}

@@ -166,6 +166,8 @@ unsafe fn board(s: &mut State, p: &Value) {
         };
         let subtitle = if row["operator"] == "Ember" {
             format!("Ember · {subtitle}")
+        } else if row["operator"] == "Highland Council" {
+            format!("Highland Council · Timetable estimate · {subtitle}")
         } else {
             subtitle
         };
@@ -1108,13 +1110,15 @@ fn bus_glyph(p: &Value) -> String {
         .unwrap_or("");
     format!(
         "{}{}{arrow}",
-        if p["stale"] == true { "·" } else { "" },
+        if p["estimated"] == true { "≈" } else if p["stale"] == true { "·" } else { "" },
         p["line"].as_str().unwrap_or("")
     )
 }
 unsafe fn style_bus(view: Id, label: &str) {
     let stale = label.starts_with('·');
-    msg!(view,"setMarkerTintColor:"=>(),if stale{colour_ink(crate::appearance::STALE)}else{service_ink(label)}=>Id);
+    msg!(view,"setAlpha:"=>(),if label.starts_with('≈'){0.78}else{1.0}=>f64);
+    let service=label.trim_start_matches(['·','≈']);
+    msg!(view,"setMarkerTintColor:"=>(),if stale{colour_ink(crate::appearance::STALE)}else{service_ink(service)}=>Id);
     msg!(view,"setGlyphTintColor:"=>(),colour_ink(if stale{crate::appearance::LIGHT_TEXT}else{crate::appearance::service_foreground(label)})=>Id);
     msg!(view,"setGlyphText:"=>(),ns(label.trim_start_matches('·'))=>Id);
 }

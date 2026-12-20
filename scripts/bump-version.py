@@ -7,7 +7,9 @@ cargo = Path("Cargo.toml")
 text = cargo.read_text()
 old = re.search(r'^version = "(\d+\.\d+\.\d+)"',text,re.M).group(1)
 major,minor,patch = map(int,old.split("."))
-version = f"{major}.{minor+1}.0" if "--minor" in sys.argv else f"{major}.{minor}.{patch+1}"
+version = (f"{major+1}.0.0" if "--major" in sys.argv else
+           f"{major}.{minor+1}.0" if "--minor" in sys.argv else
+           f"{major}.{minor}.{patch+1}")
 cargo.write_text(text.replace(f'version = "{old}"',f'version = "{version}"',1))
 lock = Path("Cargo.lock")
 lock.write_text(lock.read_text().replace(f'name = "busapp"\nversion = "{old}"',f'name = "busapp"\nversion = "{version}"',1))
