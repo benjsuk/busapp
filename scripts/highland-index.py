@@ -52,7 +52,7 @@ def special_dates(node, kind):
     return [item.text.strip() for item in node.findall(f"OperatingProfile/SpecialDaysOperation/DaysOf{kind}/Date") if item.text]
 
 patterns = {}
-stats={"files":len(files),"services":0,"patterns":0,"vehicleJourneys":0,"matchedJourneys":0,"timetableTrips":0,"patternRefs":[],"journeyRefs":[]}
+stats={"files":len(files),"services":0,"patterns":0,"vehicleJourneys":0,"matchedJourneys":0,"timetableTrips":0,"patternRefs":[],"journeyRefs":[],"firstPattern":None,"firstStops":[]}
 for filename, raw in files:
     try: root = ET.fromstring(raw)
     except ET.ParseError: continue
@@ -66,6 +66,7 @@ for filename, raw in files:
         lng = text(stop,"Longitude") or text(stop,"Location/Longitude")
         try: locations[ident] = [round(float(lat),6),round(float(lng),6)]
         except ValueError: pass
+        if len(stats["firstStops"])<3: stats["firstStops"].append({"id":ident,"location":locations.get(ident),"children":[child.tag for child in stop]})
     for link in root.findall(".//RouteLink"):
         points=[]
         for loc in link.findall("Track/Mapping/Location"):
@@ -85,7 +86,9 @@ for filename, raw in files:
         by_ref={}
         for pattern in service.findall(".//JourneyPattern"):
             stats["patterns"]+=1
-            timing=[link for ref in text(pattern,"JourneyPatternSectionRefs").split() for link in sections.get(ref,[])]
+            refs=text(pattern,"JourneyPatternSectionRefs").split() or [text(ref,".") for ref in pattern.findall("JourneyPatternSectionRefs/JourneyPatternSectionRef")]
+            timing=[link for ref in refs for link in sections.get(ref,[])]
+            if stats["firstPattern"] is None: stats["firstPattern"]={"id":pattern.get("id"),"refs":refs,"sections":list(sections)[:3],"timing":len(timing),"sectionChildren":[child.tag for child in pattern.find("JourneyPatternSectionRefs") or []]}
             calls=[]; path=[]; elapsed=0
             for link in timing:
                 a=text(link,"From/StopPointRef"); b=text(link,"To/StopPointRef")
