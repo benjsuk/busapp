@@ -7,7 +7,7 @@ import AVFoundation
 import os
 @_silgen_name("busapp_go_evaluate") private func evaluate(_ input: UnsafePointer<CChar>) -> UnsafePointer<CChar>
 
-@MainActor final class GOPlatform: NSObject, CLLocationManagerDelegate {
+@MainActor final class GOPlatform: NSObject, @preconcurrency CLLocationManagerDelegate {
     static let shared = GOPlatform()
     let location = CLLocationManager()
     var steps = [[String: Any]](), index = 0
@@ -15,6 +15,8 @@ import os
     private let logger = Logger(subsystem: "uk.benjs.busapp", category: "GO")
     private let speech = AVSpeechSynthesizer()
     private var activityUpdate: Task<Void, Never>?
+    private var lastActivityState: Any?
+    private var lastActivityWrite = Date.distantPast
     var activity: Any?, timer: Timer?, lastFetch = Date.distantPast
     var fetching = false, alertStep = -1, generation = 0
     var xml: [String: String] = [:], xmlLoading = Set<String>(), advanceSince: Date?
@@ -28,7 +30,7 @@ import os
         if !steps.isEmpty { refresh() }
     }
     func activityStatus(_ message: String) {
-        UserDefaults.standard.set(message, forKey: "busmap-go-activity-status")
+        if UserDefaults.standard.string(forKey:"busmap-go-activity-status") != message { UserDefaults.standard.set(message, forKey: "busmap-go-activity-status") }
     }
     func start(_ payload: String) {
         guard let data = payload.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -134,9 +136,9 @@ import os
                 if index >= steps.count { end() } else { scheduleReminders(); refresh() }; return
             }
         } else { advanceSince = nil }
-        UserDefaults.standard.set(detail, forKey: "busmap-go-hint")
+        if UserDefaults.standard.string(forKey:"busmap-go-hint") != detail {UserDefaults.standard.set(detail, forKey: "busmap-go-hint")}
         if let encoded = try? JSONSerialization.data(withJSONObject: status), let text = String(data: encoded, encoding: .utf8) { UserDefaults.standard.set(text, forKey: "busmap-go-status") }
-        UserDefaults.standard.set(title, forKey: "busmap-go-title")
+        if UserDefaults.standard.string(forKey:"busmap-go-title") != title {UserDefaults.standard.set(title, forKey: "busmap-go-title")}
         let alertKey = index * 2 + (status["getOff"] as? Bool == true ? 1 : 0)
         if status["alert"] as? Bool == true && alertStep != alertKey {
             alertStep = alertKey
@@ -156,6 +158,13 @@ import os
         if let current = existing.first {
             activity = current
             activityStatus("Live Activity active")
+            let previous=lastActivityState as? GOAttributes.ContentState
+            let elapsed=Date().timeIntervalSince(lastActivityWrite)
+            let important=previous?.step != content.state.step || previous?.title != content.state.title || previous?.nextStop != content.state.nextStop
+            // Coalesce fluctuating GPS distance while keeping new stops and
+            // get-off instructions immediate, and renew the stale deadline.
+            guard important || (previous != content.state && elapsed >= 8) || elapsed >= 60 else {return}
+            lastActivityState=content.state;lastActivityWrite=Date()
             activityUpdate?.cancel()
             activityUpdate = Task {
                 guard !Task.isCancelled else { return }
@@ -177,6 +186,7 @@ import os
         }
         do {
             activity = try Activity.request(attributes: GOAttributes(journey: "Busmap GO"), content: content, pushType: nil)
+            lastActivityState=content.state;lastActivityWrite=Date()
             activityStatus("Live Activity active")
         } catch {
             logger.error("Live Activity request failed: \(String(describing: error), privacy: .public)")
@@ -185,7 +195,7 @@ import os
     }
     func end() {
         generation += 1; steps = []; timer?.invalidate(); timer = nil
-        activityUpdate?.cancel(); activityUpdate = nil; speech.stopSpeaking(at: .immediate)
+        activityUpdate?.cancel(); activityUpdate = nil; lastActivityState=nil;lastActivityWrite = .distantPast; speech.stopSpeaking(at: .immediate)
         activityStatus("No active journey")
         location.stopUpdatingLocation(); location.allowsBackgroundLocationUpdates = false
         UserDefaults.standard.removeObject(forKey: "busmap-go-platform")

@@ -1,5 +1,5 @@
-// Leave pinch zoom on documents and cards intact. Only claim a gesture if
-// a contact started on the map and the provider cannot handle it itself.
+// Map zoom is independent of document zoom. Claim mixed map/control
+// gestures when the map provider cannot handle them itself.
 function mapGestures(map){
  const host=map.getContainer();
  const touches=new Map();
@@ -73,3 +73,23 @@ function mapGestures(map){
   document.addEventListener(event,fn,{capture:true,passive:false});
  document.addEventListener('click',e=>{if(e.detail&&performance.now()<blockUntil)suppress(e)},true);
 }
+
+// Safari can begin an HTML drag or text selection on a long press even on a
+// button or its icon. Keep the native editing menu for genuine text fields.
+function appInteractions(){
+ const editing=target=>!!target.closest?.('input:not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]');
+ const app=target=>!!target.closest?.('#panel,#tabs,#page,.goCard,#pick,#toast,#map,dialog');
+ // iOS Safari may ignore user-scalable=no for native gesture events.
+ for(const type of ['gesturestart','gesturechange','gestureend']){
+  document.addEventListener(type,event=>{if(event.cancelable)event.preventDefault()},{passive:false,capture:true});
+ }
+ document.addEventListener('touchmove',event=>{
+  if(event.touches.length>1 && event.cancelable && !event.target.closest?.('#map'))event.preventDefault();
+ },{passive:false});
+ for(const type of ['dragstart','selectstart','contextmenu']){
+  document.addEventListener(type,event=>{
+   if(app(event.target)&&!editing(event.target))event.preventDefault();
+  },{capture:true});
+ }
+}
+appInteractions();

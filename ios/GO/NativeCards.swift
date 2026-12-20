@@ -44,14 +44,32 @@ private final class NativeCardHost:UIView {
         frame=CGRect(x:0,y:0,width:width,height:max(54,ceil(size.height)))
     }
     required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
-    override func layoutSubviews(){super.layoutSubviews();controller.view.frame=bounds}
+    func update(content:AnyView,width:CGFloat) {
+        controller.rootView=content
+        let size=controller.sizeThatFits(in:CGSize(width:width,height:10000))
+        frame.size=CGSize(width:width,height:max(54,ceil(size.height)))
+        setNeedsLayout()
+    }
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        if superview == nil {
+            if controller.parent != nil {controller.willMove(toParent:nil);controller.removeFromParent()}
+            return
+        }
+        var responder: UIResponder? = self
+        while let next = responder?.next {
+            if let parent=next as? UIViewController {
+                if controller.parent !== parent {parent.addChild(controller);controller.didMove(toParent:parent)}
+                break
+            }
+            responder=next
+        }
+    }
+    override func layoutSubviews(){super.layoutSubviews();if controller.view.frame != bounds {controller.view.frame=bounds}}
+
 }
 @MainActor
-@_cdecl("busmap_native_card")
-func nativeCard(_ pointer:UnsafePointer<CChar>,_ tintPointer:UnsafeMutableRawPointer)->UnsafeMutableRawPointer {
-    let data=Data(String(cString:pointer).utf8)
-    let object=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]
-    let tint=Unmanaged<UIColor>.fromOpaque(tintPointer).takeUnretainedValue()
+private func cardContent(_ object:[String:Any],tint:UIColor)->AnyView {
     let index=UInt(object["index"] as? Int ?? 0)
     let content:AnyView
     if object["kind"] as? String == "planner" {
@@ -62,6 +80,8 @@ func nativeCard(_ pointer:UnsafePointer<CChar>,_ tintPointer:UnsafeMutableRawPoi
         content=AnyView(DepartureRows(data:object))
     } else if object["kind"] as? String == "timeline" {
         content=AnyView(RouteTimeline(data:object))
+    } else if object["kind"] as? String == "goDashboard" {
+        content=AnyView(GuideDashboard(data:object,index:index,tint:Color(tint)))
     } else if object["kind"] as? String == "goStats" {
         content=AnyView(GuideStatsCard(tint:Color(tint)))
     } else if object["kind"] as? String == "goExpand" {
@@ -77,10 +97,26 @@ func nativeCard(_ pointer:UnsafePointer<CChar>,_ tintPointer:UnsafeMutableRawPoi
     } else {
         content=AnyView(NativeActionCard(title:object["title"] as? String ?? "",icon:object["icon"] as? String ?? "",primary:object["primary"] as? Bool ?? false,index:index,tint:Color(tint)))
     }
-    let view=NativeCardHost(content:content,width:object["width"] as? Double ?? 350)
+    return content
+}
+@MainActor
+@_cdecl("busmap_native_card")
+func nativeCard(_ pointer:UnsafePointer<CChar>,_ tintPointer:UnsafeMutableRawPointer)->UnsafeMutableRawPointer {
+    let object=(try? JSONSerialization.jsonObject(with:Data(String(cString:pointer).utf8))) as? [String:Any] ?? [:]
+    let tint=Unmanaged<UIColor>.fromOpaque(tintPointer).takeUnretainedValue()
+    let view=NativeCardHost(content:cardContent(object,tint:tint),width:object["width"] as? Double ?? 350)
     view.tag=10+(object["index"] as? Int ?? 0)
     return Unmanaged.passRetained(view).toOpaque()
 }
+@MainActor
+@_cdecl("busmap_native_update")
+func nativeUpdate(_ viewPointer:UnsafeMutableRawPointer,_ pointer:UnsafePointer<CChar>,_ tintPointer:UnsafeMutableRawPointer) {
+    let view=Unmanaged<NativeCardHost>.fromOpaque(viewPointer).takeUnretainedValue()
+    let object=(try? JSONSerialization.jsonObject(with:Data(String(cString:pointer).utf8))) as? [String:Any] ?? [:]
+    let tint=Unmanaged<UIColor>.fromOpaque(tintPointer).takeUnretainedValue()
+    view.update(content:cardContent(object,tint:tint),width:object["width"] as? Double ?? 350)
+}
+
 
 
 private struct PlannerCard: View {
@@ -259,7 +295,7 @@ private struct DepartureRows:View {
                         }.frame(maxWidth:.infinity,alignment:.leading)
                         Text(time).font(.subheadline.weight(.bold)).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
                         Image(systemName:"chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
-                    }.padding(.vertical,12).padding(.horizontal,8).contentShape(Rectangle())
+                    }.padding(.vertical,8).padding(.horizontal,8).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 Divider()
             }
@@ -293,10 +329,97 @@ private struct RouteTimeline:View {
                         Text(parts.count>1 && parts[1].hasPrefix("est. ") ? parts[1].replacingOccurrences(of:"est. ",with:"~") : (parts.first ?? "")).font(.subheadline.weight(.bold)).foregroundStyle(busmapInk)
                         if let delay=parts.last,parts.count>2 {Text(delay).font(.caption.weight(.semibold)).foregroundStyle(delay.contains("late") ? Color(red:0.65,green:0.25,blue:0.12) : Color.secondary)}
                     }.multilineTextAlignment(.trailing).frame(minWidth:64,alignment:.trailing)
-                }.frame(minHeight:56).padding(.horizontal,6)
+                }.frame(minHeight:44).padding(.horizontal,6)
                  .background(highlighted ? ink.opacity(0.10) : Color.clear,in:RoundedRectangle(cornerRadius:12))
                 }.buttonStyle(.plain)
             }
+        }
+    }
+}
+
+
+private struct GuideDashboard: View {
+    let data:[String:Any]
+    let index:UInt
+    let tint:Color
+    private var expanded:Bool {data["expanded"] as? Bool ?? false}
+    private var current:Int {data["current"] as? Int ?? 0}
+    private var steps:[[String:Any]] {data["steps"] as? [[String:Any]] ?? []}
+    private var step:[String:Any] {data["step"] as? [String:Any] ?? [:]}
+    private func metric(_ label:String,_ value:String) -> some View {
+        VStack(alignment:.leading,spacing:3) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.system(.title3,design:.rounded).weight(.bold)).foregroundStyle(busmapInk).lineLimit(1).minimumScaleFactor(0.7)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(9).background(tint.opacity(0.07),in:RoundedRectangle(cornerRadius:12))
+    }
+    private func control(_ icon:String,_ name:String,_ offset:UInt) -> some View {
+        Button {nativeAction(index+offset)} label: {Image(systemName:icon).font(.body.weight(.semibold)).foregroundStyle(busmapInk).frame(width:44,height:44).background(Color(red:0.94,green:0.95,blue:0.97),in:Circle())}
+            .buttonStyle(.plain).accessibilityLabel(name)
+    }
+    var body: some View {
+        TimelineView(.periodic(from:.now,by:2)) { _ in
+            let status=(UserDefaults.standard.string(forKey:"busmap-go-status").flatMap{try? JSONSerialization.jsonObject(with:Data($0.utf8))} as? [String:Any]) ?? [:]
+            let delay=status["delayMinutes"] as? Int
+            VStack(alignment:.leading,spacing:10) {
+                VStack(spacing:5) {
+                    Button {nativeAction(index)} label: {
+                         Capsule().fill(busmapInk.opacity(0.45)).frame(width:42,height:5).frame(maxWidth:.infinity,minHeight:20).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel(expanded ? "Collapse journey":"Expand journey")
+                    HStack {
+                        Text("GO").font(.caption.bold()).padding(.horizontal,10).padding(.vertical,5).foregroundStyle(.white).background(tint,in:Capsule())
+                        Text("Step \(min(current+1,steps.count)) of \(steps.count)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Spacer()
+                        control((data["voice"] as? Bool ?? false) ? "speaker.wave.2.fill":"speaker.slash","Toggle sound",1)
+                        control("xmark","End journey",2)
+                    }
+                }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:15).onEnded{v in
+                    if (v.translation.height < -20 && !expanded)||(v.translation.height > 20 && expanded){nativeAction(index)}
+                }).accessibilityAction(named:Text(expanded ? "Collapse journey":"Expand journey")){nativeAction(index)}
+                if step.isEmpty {
+                    Text("You've arrived").font(.title2.bold()).foregroundStyle(busmapInk)
+                } else {
+                    Text(status["headline"] as? String ?? step["title"] as? String ?? "Journey").font(.title2.weight(.bold)).foregroundStyle(busmapInk).lineLimit(expanded ? nil : 2)
+                    Text(step["detail"] as? String ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    HStack(spacing:8) {
+                        metric("Stops left",(status["stopsLeft"] as? Int).map(String.init) ?? "—")
+                        metric("ETA",(status["etaMinutes"] as? Int).map{"\($0)m"} ?? "—")
+                        metric("Delay",delay.map{$0==0 ? "On time":"\(abs($0))m \($0>0 ? "late":"early")"} ?? "—")
+                    }
+                    VStack(alignment:.leading,spacing:5) {
+                        Label(status["currentStop"] as? String ?? "Current stop —",systemImage:"circle").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Label(status["nextStop"] as? String ?? ((step["point"] as? [String:Any])?["title"] as? String ?? "Next stop —"),systemImage:"arrow.down.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(tint).lineLimit(1)
+                    }.frame(minHeight:42,alignment:.leading)
+                    Text(status["hint"] as? String ?? "Tracking your journey…").font(.caption).foregroundStyle(.secondary).lineLimit(expanded ? nil : 2)
+                }
+                Button {nativeAction(index+3)} label: {
+                    Text(step["action"] as? String ?? "Finish journey").font(.body.weight(.semibold)).foregroundStyle(.white).frame(maxWidth:.infinity,minHeight:46).background(tint,in:RoundedRectangle(cornerRadius:15))
+                }.buttonStyle(.plain)
+                if let next=steps.dropFirst(current+1).first(where:{$0["mode"] as? String == "board"}) {
+                    Label(next["title"] as? String ?? "Change buses",systemImage:"arrow.triangle.turn.up.right.circle").font(.caption.weight(.semibold)).foregroundStyle(tint).lineLimit(1)
+                }
+                if let departures=data["later"] as? [String],!departures.isEmpty {
+                    HStack(spacing:6) {
+                        Text("Later").font(.caption).foregroundStyle(.secondary)
+                        ForEach(departures,id:\.self){time in Text(time).font(.caption.weight(.semibold)).foregroundStyle(tint).padding(6).background(tint.opacity(0.08),in:RoundedRectangle(cornerRadius:8))}
+                    }
+                }
+                if expanded {
+                    if current>0 {Button("Previous step"){nativeAction(index+4)}.font(.subheadline.weight(.semibold)).tint(tint)}
+                    Divider()
+                    Text("Journey timeline").font(.headline).foregroundStyle(busmapInk)
+                    ForEach(steps.indices,id:\.self) { i in
+                        HStack(alignment:.top,spacing:10) {
+                            Image(systemName:i<current ? "checkmark.circle.fill":i==current ? "largecircle.fill.circle":"circle").foregroundStyle(i<=current ? tint : Color.secondary)
+                            VStack(alignment:.leading,spacing:4) {
+                                Text(steps[i]["title"] as? String ?? "").font(.subheadline.weight(.semibold))
+                                Text(steps[i]["detail"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.frame(maxWidth:.infinity,alignment:.leading).padding(8)
+                         .background(i==current ? tint.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:10))
+                    }
+                    Text(UserDefaults.standard.string(forKey:"busmap-go-activity-status") ?? "").font(.caption).foregroundStyle(.secondary)
+                }
+            }.padding(4)
         }
     }
 }

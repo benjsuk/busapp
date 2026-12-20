@@ -32,13 +32,6 @@ impl Sheet {
         msg!(back,"setHidden:"=>(),true=>bool);
         msg!(grip,"addTarget:action:forControlEvents:"=>(),delegate=>Id,sel("resizeCard:")=>Id,64=>usize);
         msg!(grip,"setAccessibilityHint:"=>(),ns("Double tap to change the size of the details panel.")=>Id);
-        for direction in [4usize, 8] {
-            let g = msg!(class("UISwipeGestureRecognizer"),"alloc"=>Id);
-            let g = msg!(g,"initWithTarget:action:"=>Id,delegate=>Id,sel("resizeCard:")=>Id);
-            msg!(g,"setDirection:"=>(),direction=>usize);
-            msg!(grip,"addGestureRecognizer:"=>(),g=>Id);
-            release(g);
-        }
         msg!(view,"setBackgroundColor:"=>(),msg!(class("UIColor"),"systemBackgroundColor"=>Id)=>Id);
         msg!(view,"setClipsToBounds:"=>(),true=>bool);
         msg!(view,"setHidden:"=>(),true=>bool);
@@ -52,6 +45,13 @@ impl Sheet {
         msg!(subheading,"setNumberOfLines:"=>(),2=>isize);
         msg!(subheading,"setFont:"=>(),msg!(class("UIFont"),"systemFontOfSize:"=>Id,12.=>f64)=>Id);
         msg!(subheading,"setTextColor:"=>(),colour_ink("#526478")=>Id);
+        for label in [grip,heading,subheading] {
+            msg!(label,"setUserInteractionEnabled:"=>(),true=>bool);
+            let g=msg!(class("UIPanGestureRecognizer"),"alloc"=>Id);
+            let g=msg!(g,"initWithTarget:action:"=>Id,delegate=>Id,sel("panCard:")=>Id);
+            msg!(label,"addGestureRecognizer:"=>(),g=>Id);
+            release(g);
+        }
         for b in actions.into_iter().chain(stop_actions){msg!(b,"setHidden:"=>(),true=>bool);}
         for child in [grip, back, close, panel, board,actions[0],actions[1],stop_actions[0],stop_actions[1],stop_actions[2],heading,subheading] {
             msg!(view,"addSubview:"=>(),child=>Id)
@@ -95,7 +95,7 @@ impl Sheet {
         msg!(self.view,"setFrame:"=>(),Rect{x:(b.w-w)/2.,y,w,h}=>Rect);
         msg!(self.view,"setAccessibilityViewIsModal:"=>(),full=>bool);
         msg!(msg!(self.view,"layer"=>Id),"setCornerRadius:"=>(),if full{0.}else{26.}=>f64);
-        msg!(self.grip,"setFrame:"=>(),Rect{x:w/2.-60.,y:top,w:120.,h:30.}=>Rect);
+        msg!(self.grip,"setFrame:"=>(),Rect{x:12.,y:top,w:w-24.,h:32.}=>Rect);
         msg!(self.grip,"setTitle:forState:"=>(),ns(if full{"━━━━  ⌄"}else{"━━━━  ⌃"})=>Id,0=>usize);
         msg!(self.grip,"setAccessibilityLabel:"=>(),ns(if full{"Collapse details"}else{"Expand details to full screen"})=>Id);
         let header_y=top+32.;
@@ -150,6 +150,30 @@ pub(super) unsafe extern "C" fn resize(_: Id, _: Id, sender: Id) {
             if animate {
                 msg!(class("UIView"),"commitAnimations"=>());
             }
+        }
+    });
+}
+
+
+pub(super) unsafe extern "C" fn pan(_:Id,_:Id,sender:Id) {
+    state(|s|{
+        let phase=msg!(sender,"state"=>isize);
+        let translation=msg!(sender,"translationInView:"=>Size,s.sheet.root=>Id);
+        let velocity=msg!(sender,"velocityInView:"=>Size,s.sheet.root=>Id);
+        if phase==1||phase==2 {
+            let dy=if s.sheet.full{translation.h.max(-12.)}else{translation.h.min(0.).max(-260.)};
+            msg!(s.sheet.view,"setTransform:"=>(),Affine{a:1.,b:0.,c:0.,d:1.,tx:0.,ty:dy}=>Affine);
+        }else if phase==3||phase==4||phase==5 {
+            let full=if phase==3&&(translation.h.abs()>45.||velocity.h.abs()>400.){translation.h<0.}else{s.sheet.full};
+            let animate=!UIAccessibilityIsReduceMotionEnabled();
+            if animate{
+                msg!(class("UIView"),"beginAnimations:context:"=>(),null_mut()=>Id,null_mut()=>Id);
+                msg!(class("UIView"),"setAnimationDuration:"=>(),0.24=>f64);
+                msg!(class("UIView"),"setAnimationBeginsFromCurrentState:"=>(),true=>bool);
+            }
+            msg!(s.sheet.view,"setTransform:"=>(),Affine{a:1.,b:0.,c:0.,d:1.,tx:0.,ty:0.}=>Affine);
+            s.sheet.layout(s.panel,s.board,full);
+            if animate{msg!(class("UIView"),"commitAnimations"=>());}
         }
     });
 }

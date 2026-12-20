@@ -1,77 +1,98 @@
-import SwiftUI
+import UIKit
 import MapKit
-
-private struct MarkerDesign: View {
-    var line: String
-    var ink: Color
-    var foreground: Color
-    var bearing: Double?
-    var estimated: Bool
-    var stale: Bool
-    var width: CGFloat
-    var body: some View {
-        Group {
-            if line.isEmpty {
-                Circle().fill(.white).overlay(Circle().strokeBorder(Color(red:0.025,green:0.47,blue:0.47),lineWidth:3))
-            } else {
-                HStack(spacing:4) {
-                    Image(systemName:"bus.fill").font(.system(size:12,weight:.semibold))
-                    Text(line).font(.system(size:14,weight:.bold,design:.rounded)).lineLimit(1).minimumScaleFactor(0.8)
-                }.foregroundStyle(foreground).frame(width:width,height:31)
-                 .background(ink,in:RoundedRectangle(cornerRadius:10))
-                 .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(estimated ? Color.black : Color.white,style:StrokeStyle(lineWidth:estimated ? 1.5 : 2,dash:estimated ? [3,2] : [])))
-                 .overlay {
-                     if let bearing {
-                         GeometryReader { proxy in
-                             Image(systemName:"arrowtriangle.up.fill").font(.system(size:12,weight:.bold)).foregroundStyle(ink)
-                              .shadow(color:.white,radius:1.2).shadow(color:.white,radius:1.2)
-                              .position(x:proxy.size.width/2,y:-5)
-                              .rotationEffect(.degrees(bearing),anchor:.center)
-                         }.allowsHitTesting(false)
-                     }
-                 }
-                 .opacity(stale ? 0.65 : estimated ? 0.78 : 1)
-            }
-        }.shadow(color:.black.opacity(0.22),radius:3,x:0,y:2)
-    }
-}
 
 @objc(BusmapMarkerView)
 final class BusmapMarkerView: MKAnnotationView {
-    private var host: UIHostingController<MarkerDesign>?
+    private let badge = CAShapeLayer()
+    private let arrow = CAShapeLayer()
     private let selectionRing = CAShapeLayer()
+    private let numberLabel = UILabel()
+    private let vehicleIcon = UIImageView(image: UIImage(systemName:"bus.fill",withConfiguration:UIImage.SymbolConfiguration(pointSize:12,weight:.semibold)))
+
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation:annotation,reuseIdentifier:reuseIdentifier)
-        backgroundColor = .clear; clipsToBounds = false; centerOffset = .zero
-        canShowCallout = false; collisionMode = .rectangle
+        backgroundColor = .clear
+        clipsToBounds = false
+        canShowCallout = false
+        collisionMode = .rectangle
+        layer.addSublayer(badge)
+        layer.addSublayer(arrow)
+        layer.addSublayer(selectionRing)
+        vehicleIcon.contentMode = .center
+        vehicleIcon.isUserInteractionEnabled=false
+        numberLabel.font = UIFont.systemFont(ofSize:14,weight:.bold)
+        numberLabel.textAlignment = .center
+        numberLabel.adjustsFontSizeToFitWidth = true
+        numberLabel.minimumScaleFactor = 0.8
+        numberLabel.isUserInteractionEnabled=false
+        addSubview(vehicleIcon)
+        addSubview(numberLabel)
     }
     required init?(coder:NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     func configure(_ data:[String:Any]) {
         let line=data["line"] as? String ?? ""
-        let width:CGFloat=line.isEmpty ? 19 : max(48,CGFloat(line.count)*9+27)
-        let height:CGFloat=line.isEmpty ? 19 : 31
-        let design=MarkerDesign(line:line,ink:Color(UIColor(hex:data["colour"] as? String ?? "#067877")),foreground:Color(UIColor(hex:data["text"] as? String ?? "#ffffff")),bearing:data["bearing"] as? Double,estimated:data["estimated"] as? Bool ?? false,stale:data["stale"] as? Bool ?? false,width:width)
+        let stop=line.isEmpty
+        let width:CGFloat=stop ? 19 : max(48,CGFloat(line.count)*9+27)
+        let height:CGFloat=stop ? 19 : 31
+        let ink=UIColor(hex:data["colour"] as? String ?? "#067877")
+        let foreground=UIColor(hex:data["text"] as? String ?? "#ffffff")
+        let estimated=data["estimated"] as? Bool ?? false
+        let stale=data["stale"] as? Bool ?? false
         bounds=CGRect(x:0,y:0,width:width,height:height)
-        if let host { host.rootView=design }
-        else {let controller=UIHostingController(rootView:design);controller.view.backgroundColor = .clear;if #available(iOS 16.4, *) {controller.safeAreaRegions=[]};controller.view.isUserInteractionEnabled=false;addSubview(controller.view);host=controller}
-        host?.view.frame=bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let path=UIBezierPath(roundedRect:bounds.insetBy(dx:1,dy:1),cornerRadius:stop ? height/2 : 9)
+        badge.path=path.cgPath
+        badge.fillColor=(stop ? UIColor.white : ink).cgColor
+        badge.strokeColor=(stop ? UIColor(hex:"#307575") : estimated ? UIColor.black : UIColor.white).cgColor
+        badge.lineWidth=stop ? 3 : estimated ? 1.5 : 2
+        badge.lineDashPattern=estimated ? [3,2] : nil
+        badge.shadowPath=path.cgPath
+        badge.shadowColor=UIColor.black.cgColor
+        badge.shadowOpacity=0.22
+        badge.shadowRadius=3
+        badge.shadowOffset=CGSize(width:0,height:2)
+        vehicleIcon.isHidden=stop
+        numberLabel.isHidden=stop
+        vehicleIcon.frame=CGRect(x:6,y:0,width:14,height:height)
+        numberLabel.frame=CGRect(x:23,y:0,width:width-28,height:height)
+        vehicleIcon.tintColor=foreground
+        numberLabel.textColor=foreground
+        numberLabel.text=line
+        arrow.isHidden=stop || data["bearing"] == nil || data["bearing"] is NSNull
+        if let bearing=data["bearing"] as? Double {
+            let theta=CGFloat(bearing) * .pi / 180
+            let radius=min(width/2/max(abs(sin(theta)),0.0001),height/2/max(abs(cos(theta)),0.0001))
+            let center=CGPoint(x:width/2,y:height/2)
+            let tip=CGPoint(x:center.x+sin(theta)*(radius+8),y:center.y-cos(theta)*(radius+8))
+            let base=CGPoint(x:center.x+sin(theta)*(radius-2),y:center.y-cos(theta)*(radius-2))
+            let p=UIBezierPath()
+            p.move(to:tip);p.addLine(to:CGPoint(x:base.x+cos(theta)*6,y:base.y+sin(theta)*6));p.addLine(to:CGPoint(x:base.x-cos(theta)*6,y:base.y-sin(theta)*6));p.close()
+            arrow.path=p.cgPath
+            arrow.fillColor=ink.cgColor
+            arrow.strokeColor=UIColor.white.cgColor
+            arrow.lineWidth=1.4
+        }
+        alpha=stale ? 0.65 : estimated ? 0.78 : 1
         updateSelectionRing()
-        accessibilityLabel=line.isEmpty ? annotation?.title ?? "Bus stop" : "Bus \(line), \(annotation?.title ?? "")"
+        CATransaction.commit()
+        let destination=(annotation?.title ?? nil) ?? ""
+        accessibilityLabel=stop ? (destination.isEmpty ? "Bus stop" : destination) : "Bus \(line), \(destination)"
         isAccessibilityElement=true
+        accessibilityTraits = .button
     }
     override func setSelected(_ selected: Bool, animated: Bool) {
         super.setSelected(selected,animated:animated)
         updateSelectionRing()
     }
     private func updateSelectionRing() {
-        selectionRing.removeFromSuperlayer()
-        guard isSelected else { return }
+        selectionRing.isHidden = !isSelected
         let rect=bounds.insetBy(dx:-4,dy:-4)
         selectionRing.path=UIBezierPath(roundedRect:rect,cornerRadius:bounds.height<24 ? rect.height/2 : 13).cgPath
         selectionRing.fillColor=UIColor.clear.cgColor
         selectionRing.strokeColor=UIColor(red:0.31,green:0.46,blue:0.66,alpha:0.60).cgColor
         selectionRing.lineWidth=3
-        layer.addSublayer(selectionRing)
     }
     override func point(inside point:CGPoint,with event:UIEvent?)->Bool {
         bounds.insetBy(dx:-max(0,(44-bounds.width)/2),dy:-max(0,(44-bounds.height)/2)).contains(point)

@@ -77,18 +77,27 @@ window.mountMap = async (load,bearing,process) => {
   const stop=cache.stops.get(id);
   if(stop?.cached)refreshBoard(stop);
  }
- function selectMapTarget(id){
+ function selectMapTarget(id,event){
   appActions.dismissCluster();
   const items=[];
   for(const [key,marker] of markers){
    const node=marker.getElement();if(!node?.isConnected)continue;
    const r=node.getBoundingClientRect();
    if(!r.width||!r.height)continue;
-   const desktop=matchMedia('(min-width: 601px)').matches;
-   items.push({id:key,x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height,
-    // The marker artwork remains easy to click; desktop clump detection uses
-    // a tighter virtual target so nearby, distinct stops stay individually selectable.
-    hitW:desktop?22:44,hitH:desktop?22:44});
+   items.push({id:key,x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height,shape:node.classList.contains('stop')?'circle':'rect'});
+  }
+  // Expanded invisible touch areas make tapping easier. If they intersect,
+  // choose the closest visible artwork, then check only visible overlaps.
+  if(matchMedia('(pointer: coarse)').matches&&Number.isFinite(event?.clientX)){
+   const distance=p=>{
+    const dx=Math.abs(event.clientX-p.x),dy=Math.abs(event.clientY-p.y);
+    return p.shape==='circle'?Math.max(0,Math.hypot(dx,dy)-p.w/2):Math.hypot(Math.max(0,dx-p.w/2),Math.max(0,dy-p.h/2));
+   };
+   const current=items.find(p=>p.id===id);
+   if(current&&distance(current)>0){
+    const nearest=items.filter(p=>distance(p)<=10).sort((a,b)=>distance(a)-distance(b)||Math.hypot(event.clientX-a.x,event.clientY-a.y)-Math.hypot(event.clientX-b.x,event.clientY-b.y))[0];
+    if(nearest)id=nearest.id;
+   }
   }
   const ids=process('screenCluster',{selected:id,items});
   const pins=ids.map(key=>cache.stops.get(key)||cache.buses.get(key)).filter(Boolean);
@@ -291,8 +300,8 @@ window.mountMap = async (load,bearing,process) => {
      const marker=L.divIcon({html:el,className:bus?'bus':'stop',iconSize:bus?[Math.max(48,27+p.line.length*9),31]:[19,19]});
      m=L.marker([p.lat,p.lng],{icon:marker,title:p.line+' '+p.title}).addTo(group);
      const id=p.id;
-     m.on('click',()=>{
-      selectMapTarget(id);
+     m.on('click',e=>{
+      selectMapTarget(id,e);
      });
      markers.set(id,m);
     }

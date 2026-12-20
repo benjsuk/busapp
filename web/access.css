@@ -74,3 +74,22 @@ body.fullscreen #app #panel #detail #rows{align-self:stretch;max-height:none;hei
 #panel #grip:focus-visible{outline-offset:-4px}
 /* Enlarge the map's built-in keyboard help target without obscuring attribution. */
 #map button[aria-label="Keyboard shortcuts"]{min-width:24px!important;min-height:24px!important}
+
+/* App chrome behaves like native controls; editable fields retain selection. */
+html,body{width:100%;height:100%;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+#panel,#tabs,#page,.goCard,#dateDialog,#pick,#toast{
+ -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+}
+#panel input,#page input,#page textarea,.goCard input,[contenteditable=true]{
+ -webkit-user-select:text;user-select:text;-webkit-touch-callout:default;
+}
+button,svg,img,a{-webkit-user-drag:none}
+#page,#rows,.goCard{overscroll-behavior:contain;touch-action:pan-y}
+button{touch-action:manipulation}
+#grip,#detail h2,.goGrab{touch-action:none}
+@media(pointer:coarse){
+ #page button:hover,#panel button:hover,#tabs button:hover{filter:none}
+}
+
+#app{touch-action:pan-y}
+#map,#grip,#detail h2,.goGrab{touch-action:none}

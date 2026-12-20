@@ -56,6 +56,7 @@ pub(super) unsafe fn button(target: Id, label: &str, tag: usize) -> Id {
 pub(super) struct App {
     view: Id,
     root: Id,
+    #[cfg_attr(target_os="ios",allow(dead_code))]
     delegate: Id,
     buttons: Vec<Id>,
     actions: Vec<Value>,
@@ -316,7 +317,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
     let bounds=msg!(a.root,"bounds"=>Rect);
     let go=a.screen==11;
     msg!(s.map_toolbar,"setHidden:"=>(),go=>bool);
-    let go_top=if a.guide_expanded{bounds.h*0.12}else{bounds.h*0.5};
+    let go_top=if a.guide_expanded{bounds.h*0.10}else{bounds.h*0.46};
     msg!(a.view,"setFrame:"=>(),Rect{x:0.,y:if go{go_top}else{0.},w:bounds.w,h:if go{bounds.h-go_top}else{bounds.h-92.}}=>Rect);
     msg!(s.map,"setFrame:"=>(),Rect{x:0.,y:0.,w:bounds.w,h:if go{go_top}else{bounds.h}}=>Rect);
     if let Some(button)=a.buttons.first(){let bar=msg!(*button,"superview"=>Id);msg!(bar,"setHidden:"=>(),go=>bool);}
@@ -374,7 +375,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
         27.,
         42.,
     );
-    }else{a.y=16.;}
+    }else{a.y=8.;}
     if !a.note.is_empty() && a.screen!=11 && !(4..=6).contains(&a.screen) {
         a.label(&a.note.clone(), 15., 50.)
     }
@@ -389,6 +390,33 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             a.row("Back to map",json!(["screen",0]));
         }
         11 => {
+            #[cfg(target_os="ios")]
+            {
+                let index=a.actions.len();
+                let voice=msg!(defaults(),"boolForKey:"=>bool,ns("busmap-go-voice")=>Id);
+                let step=a.guide[a.guide_index].clone();
+                let resume=!step.is_null();
+                let next_action=if resume{json!(["goNext"])}else{json!(["goEnd"])};
+                a.actions.extend([json!(["goExpand"]),json!(["goVoice"]),json!(["goEnd"]),next_action,json!(["goBack"])]);
+                let mut later=Vec::new();
+                if step["mode"]=="board"||step["mode"]=="walk" {
+                    let id=step["point"]["id"].as_str().unwrap_or("").trim_start_matches("stop-");
+                    later=s.timetable["Events"]["Event"].as_array().into_iter().flatten().filter_map(|event|{
+                        if event["StopLabel"]!=id||event["Trip"]["Service"]["ServiceNumber"]!=step["line"]||event["Trip"]["TripId"]==step["tripId"]||event["Trip"]["DestinationBoard"]!=step["destination"]{return None;}
+                        let time=chrono::DateTime::parse_from_rfc3339(event["ScheduledDepartureTime"]["value"].as_str()?).ok()?;
+                        (time.timestamp_millis()>now()).then_some(time.timestamp_millis())
+                    }).collect();
+                    later.sort();later.dedup();later.truncate(3);
+                }
+                let later:Vec<_>=later.into_iter().map(planner::clock).collect();
+                let data=json!({"kind":"goDashboard","index":index,"width":a.w-32.,"step":step,"steps":a.guide,"current":a.guide_index,"expanded":a.guide_expanded,"voice":voice,"later":later});
+                let text=CString::new(data.to_string()).unwrap();
+                let card=busmap_native_card(text.as_ptr(),msg!(a.root,"tintColor"=>Id));
+                a.add(card,msg!(card,"frame"=>Rect).h);
+                release(card);
+            }
+            #[cfg(not(target_os="ios"))]
+            {
             a.row(if a.guide_expanded {"Collapse journey"} else {"Expand journey"},json!(["goExpand"]));
             let steps=a.guide.as_array().cloned().unwrap_or_default();
             if let Some(step)=steps.get(a.guide_index){
@@ -431,6 +459,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 }
             }
             a.row("End journey",json!(["goEnd"]));
+            }
         }
         1 => {
             if !a.guide.is_null(){a.row("Resume GO journey",json!(["screen",11]));}
@@ -951,7 +980,7 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
     let tag = msg!(b,"tag"=>usize);
     state(|s| {
         if tag==200003||tag==200004 {let i=tag-200003;s.show_kinds[i]=!s.show_kinds[i];return;}
-        if tag==200001 {s.follow_bus=s.selected.clone();return;}
+        if tag==200001 {s.follow_bus=s.selected.clone();s.last_follow=None;return;}
         if tag==200002 {s.follow_bus.clear();s.app.screen=12;render(s);return;}
         let a = &mut s.app;
         a.capture();
@@ -1245,33 +1274,41 @@ unsafe extern "C" fn search_finished(block: *const SearchBlock, response: Id, er
     });
 }
 pub(super) unsafe fn poll_search(s: &mut State) {
-    for (&ptr,p) in &s.markers {if !p["trip"].is_null(){
+    let query=string(msg!(s.map_filter,"text"=>Id)).trim().to_lowercase();
+    for (&ptr,p) in &s.markers {
+        if p["trip"].is_null(){continue}
         let active=s.app.screen==11&&s.app.guide[s.app.guide_index]["tripId"].is_string()&&p["trip"]["tripId"]==s.app.guide[s.app.guide_index]["tripId"];
-        let scale=if active{1.35}else{1.0};let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);
-        msg!(view,"setTransform:"=>(),Affine{a:scale,b:0.,c:0.,d:scale,tx:0.,ty:0.}=>Affine);
-        msg!(view,"setHidden:"=>(),(s.app.screen==11&&!active)||(p["stale"]==true&&!s.app.stale()&&!active)=>bool);
-    }}
+        let selected=p["id"]==s.selected;
+        let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);
+        if view.is_null(){continue}
+        let scale=if active{1.35}else{1.0};
+        let current=msg!(view,"transform"=>Affine);
+        if current.a!=scale||current.d!=scale{msg!(view,"setTransform:"=>(),Affine{a:scale,b:0.,c:0.,d:scale,tx:0.,ty:0.}=>Affine);}
+        let filtered=!s.show_kinds[0]||(!query.is_empty()&&!format!("{} {}",p["line"],p["title"]).to_lowercase().contains(&query));
+        let hidden=(s.app.screen==11&&!active)||(p["stale"]==true&&!s.app.stale()&&!active&&!selected)||(filtered&&!active&&!selected);
+        if msg!(view,"isHidden"=>bool)!=hidden{msg!(view,"setHidden:"=>(),hidden=>bool);}
+    }
     if !s.app.guide.is_null(){
         let index=msg!(defaults(),"integerForKey:"=>usize,ns("busmap-go-index")=>Id);
         if index!=s.app.guide_index && index<=s.app.guide.as_array().map_or(0,Vec::len){s.app.guide_index=index;if s.app.screen==11{render_inner(s,false);}}
     }
+    if s.app.screen!=11&&s.follow_bus.is_empty(){s.last_follow=None;}
     if s.app.screen==11 {
         let step=&s.app.guide[s.app.guide_index];
         if let Some((&ptr,p))=s.markers.iter().find(|(_,p)|step["tripId"].is_string()&&p["trip"]["tripId"]==step["tripId"]){
             let pos=Coord{lat:p["lat"].as_f64().unwrap_or(0.),lng:p["lng"].as_f64().unwrap_or(0.)};
-            let current=msg!(s.map,"centerCoordinate"=>Coord);
-            if (current.lat-pos.lat).abs()+(current.lng-pos.lng).abs()>0.00015{msg!(s.map,"setCenterCoordinate:animated:"=>(),pos=>Coord,true=>bool);}
+            if s.last_follow.is_none_or(|last|(last.lat-pos.lat).abs()+(last.lng-pos.lng).abs()>0.0003){s.last_follow=Some(pos);msg!(s.map,"setCenterCoordinate:animated:"=>(),pos=>Coord,true=>bool);}
             let annotation=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);msg!(annotation,"setDisplayPriority:"=>(),1000.0=>f32);
         }
         let activity=msg!(s.app.view,"viewWithTag:"=>Id,88003=>isize);
         let activity_status=msg!(defaults(),"stringForKey:"=>Id,ns("busmap-go-activity-status")=>Id);
-        if !activity.is_null()&&!activity_status.is_null(){msg!(activity,"setText:"=>(),activity_status=>Id);}
+        if !activity.is_null()&&!activity_status.is_null()&&!msg!(msg!(activity,"text"=>Id),"isEqualToString:"=>bool,activity_status=>Id){msg!(activity,"setText:"=>(),activity_status=>Id);}
         let title=msg!(s.app.view,"viewWithTag:"=>Id,88002=>isize);
         let heading=msg!(defaults(),"stringForKey:"=>Id,ns("busmap-go-title")=>Id);
-        if !title.is_null()&&!heading.is_null(){msg!(title,"setText:"=>(),heading=>Id);}
+        if !title.is_null()&&!heading.is_null()&&!msg!(msg!(title,"text"=>Id),"isEqualToString:"=>bool,heading=>Id){msg!(title,"setText:"=>(),heading=>Id);}
         let hint=msg!(s.app.view,"viewWithTag:"=>Id,88001=>isize);
         let text=msg!(defaults(),"stringForKey:"=>Id,ns("busmap-go-hint")=>Id);
-        if !hint.is_null()&&!text.is_null(){msg!(hint,"setText:"=>(),text=>Id);}
+        if !hint.is_null()&&!text.is_null()&&!msg!(msg!(hint,"text"=>Id),"isEqualToString:"=>bool,text=>Id){msg!(hint,"setText:"=>(),text=>Id);}
     }
     let a = &mut s.app;
     if !(4..=6).contains(&a.screen) || a.field.is_null() {
@@ -1289,7 +1326,6 @@ pub(super) unsafe fn poll_search(s: &mut State) {
         }
         a.note.clear();
         a.search_due = Some(Instant::now() + Duration::from_millis(400));
-        render_inner(s, true);
         return;
     }
     if !a.search_due.is_some_and(|due| due <= Instant::now()) {

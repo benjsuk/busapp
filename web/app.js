@@ -482,29 +482,54 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  }
  const actions=el('div','stopActions');$('#detail').append(actions);
  let guide,guideWatch,guideTimer,wakeLock,guidePosition,guideBuses=[],guideFetchAt=0,guideFetching=false,guideXml=new Map(),guideXmlLoading=new Set(),guideAutoSince=0,guideVoice=false,guideLastAlert='';
+ let ignoreGuideClick=0;
  const guideCard=el('section','goCard');guideCard.hidden=true;guideCard.setAttribute('aria-label','Active journey');document.body.append(guideCard);
- function stopGuide(){document.body.classList.remove('go-active');document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));stopSelection();document.dispatchEvent(new CustomEvent('followbus',{detail:null}));if(window.speechSynthesis)speechSynthesis.cancel();guide=null;guideBuses=[];guideFetchAt=0;guideCard.hidden=true;guideCard.classList.remove('expanded');if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{}}
- function setGuideExpanded(expanded){guideCard.classList.toggle('expanded',expanded);drawGuide();guideCard.scrollTop=0;}
+ function stopGuide(){document.body.classList.remove('go-active');document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));stopSelection();document.dispatchEvent(new CustomEvent('followbus',{detail:null}));if(window.speechSynthesis)speechSynthesis.cancel();guide=null;guideBuses=[];guideFetchAt=0;guideAutoSince=0;guideLastAlert='';guideCard.hidden=true;guideCard.classList.remove('expanded');if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{}}
+ function setGuideExpanded(expanded){
+  guideCard.classList.toggle('expanded',expanded);
+  const grab=guideCard.querySelector('.goGrab');if(grab){grab.setAttribute('aria-expanded',String(expanded));grab.textContent=expanded?'Collapse journey':'Expand journey'}
+  if(!expanded)guideCard.scrollTop=0;
+ }
  function drawGuide(){
   if(!guide)return;const step=guide.steps[guide.index];guideCard.replaceChildren();
-  const grab=btn(guideCard.classList.contains('expanded')?'Collapse journey':'Expand journey',()=>setGuideExpanded(!guideCard.classList.contains('expanded')),'','goGrab');
+  const grab=btn(guideCard.classList.contains('expanded')?'Collapse journey':'Expand journey',()=>{if(performance.now()>ignoreGuideClick)setGuideExpanded(!guideCard.classList.contains('expanded'))},'','goGrab');
   grab.setAttribute('aria-expanded',String(guideCard.classList.contains('expanded')));
-  let dragY=null;
-  grab.onpointerdown=e=>{dragY=e.clientY;grab.setPointerCapture(e.pointerId)};
-  grab.onpointerup=e=>{if(dragY!==null&&Math.abs(e.clientY-dragY)>35){setGuideExpanded(e.clientY<dragY);grab.onclick=null;}dragY=null};
+  function dragHandle(node){
+   let pointer=null;
+   node.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||e.button!==0||e.target.closest('button')&&e.target.closest('button')!==grab)return;
+    pointer={id:e.pointerId,y:e.clientY,x:e.clientX};node.setPointerCapture(e.pointerId);
+   });
+   node.addEventListener('pointermove',e=>{
+    if(!pointer||pointer.id!==e.pointerId)return;
+    const dy=e.clientY-pointer.y,dx=e.clientX-pointer.x;
+    if(Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>7)guideCard.style.transform='translate3d(0,'+(Math.max(-120,Math.min(120,dy))*.45)+'px,0)';
+   });
+   function finish(e){
+    if(!pointer||pointer.id!==e.pointerId)return;
+    const dy=e.clientY-pointer.y,dx=e.clientX-pointer.x;pointer=null;
+    guideCard.style.transform='';
+    if(e.type==='pointerup'&&Math.abs(dy)>32&&Math.abs(dy)>Math.abs(dx)){
+     setGuideExpanded(dy<0);
+     ignoreGuideClick=performance.now()+350;
+    }
+   }
+   node.addEventListener('pointerup',finish);node.addEventListener('pointercancel',finish);
+  }
+  dragHandle(grab);
   guideCard.append(grab);
   if(!step){guideCard.append(el('strong','','You’ve arrived'),btn('Finish journey',stopGuide,'check'));return}
   const top=el('div','goTop');top.append(el('small','','GO '+(step.line||'')+' · Step '+(guide.index+1)+' of '+guide.steps.length),btn(guideVoice?'Sound on':'Sound off',()=>{guideVoice=!guideVoice;if(guideVoice&&window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance('Journey alerts on'));drawGuide()},'clock','round'),btn('End',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round'));guideCard.append(top);
-  const title=el('strong','goTitle',step.title);title.setAttribute('aria-live','polite');guideCard.append(title,el('p','',step.detail));
+  const title=el('strong','goTitle',step.title);title.setAttribute('aria-live','polite');const heading=el('div','goHeading');heading.append(title,el('p','goDetail',step.detail));guideCard.append(heading);dragHandle(heading);
   const hint=el('p','goHint',guide.hint||'Tracking your journey…');guideCard.append(hint);
-  const stats=el('div','goStats');for(const [key,label] of [['currentStop','Current'],['nextStop','Next'],['stopsLeft','Stops left'],['etaMinutes','ETA'],['delayMinutes','Delay']]){const box=el('div','');box.append(el('small','',label),el('strong','goStat-'+key,'—'));stats.append(box)}guideCard.append(stats);
+  const stats=el('div','goStats');for(const [key,label] of [['stopsLeft','Stops left'],['etaMinutes','ETA'],['delayMinutes','Delay'],['currentStop','Current'],['nextStop','Next']]){const box=el('div','');box.append(el('small','',label),el('strong','goStat-'+key,'—'));stats.append(box)}guideCard.append(stats);
   const onward=el('div','goNext');
   const nextBoards=guide.steps.slice(guide.index+1).filter(s=>s.mode==='board').slice(0,2);
   if(nextBoards.length)onward.append(el('small','','Next in your journey'),...nextBoards.map(s=>el('strong','',s.title+' · '+s.point.title)));
   guideCard.append(onward);
   const timeline=el('ol','goTimeline');guide.steps.forEach((s,i)=>{const item=el('li',i===guide.index?'current':i<guide.index?'done':'');item.append(el('strong','',s.title),el('small','',s.detail||s.point?.title||''));item.setAttribute('aria-current',i===guide.index?'step':'false');timeline.append(item)});guideCard.append(timeline);
   const actions=el('div','goActions');if(guide.index)actions.append(btn('Back',()=>{guide.index--;guide.hint='';drawGuide()},'back'));
-  actions.append(btn(step.action,()=>{guide.index++;guide.hint='';drawGuide()},'check','primary'),btn('View map',()=>{show('Map');const p=step.point;if(p?.lat&&p?.lng)map.panTo([p.lat,p.lng])},'map'));guideCard.append(actions);
+  actions.append(btn(step.action,()=>{guide.index++;guide.hint='';drawGuide()},'check','primary'),btn('View map',()=>{show('Map');const p=step.point;if(p?.lat&&p?.lng)map.panTo([p.lat,p.lng])},'map'));guideCard.insertBefore(actions,onward);
   try{storage?.setItem('active-guide',JSON.stringify(guide))}catch{}
  }
  function startGuide(steps,segments,index=0){stopGuide();guide={steps,index,hint:'',segments};show('Map');cancelLocate();showJourney(segments);guideCard.hidden=false;document.body.classList.add('go-active');drawGuide();

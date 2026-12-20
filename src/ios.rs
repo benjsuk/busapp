@@ -123,6 +123,22 @@ struct Range {
     start: usize,
     length: usize,
 }
+#[cfg(target_os="ios")]
+unsafe fn update_board_card(board:Id,data:&Value)->f64 {
+    let text=CString::new(data.to_string()).unwrap();
+    let tint=msg!(board,"tintColor"=>Id);
+    let current=msg!(board,"viewWithTag:"=>Id,88005=>isize);
+    if !current.is_null(){
+        busmap_native_update(current,text.as_ptr(),tint);
+        return msg!(current,"frame"=>Rect).h;
+    }
+    let card=busmap_native_card(text.as_ptr(),tint);
+    msg!(card,"setTag:"=>(),88005=>isize);
+    msg!(board,"addSubview:"=>(),card=>Id);
+    let h=msg!(card,"frame"=>Rect).h;
+    release(card);
+    h
+}
 unsafe fn board(s: &mut State, p: &Value) {
     let vehicles: Vec<_> = s
         .markers
@@ -146,10 +162,13 @@ unsafe fn board(s: &mut State, p: &Value) {
         s.origin = p.clone();
         return;
     }
-    let old = msg!(s.board,"subviews"=>Id);
-    for i in (0..msg!(old,"count"=>usize)).rev() {
-        let view = msg!(old,"objectAtIndex:"=>Id,i=>usize);
-        msg!(view,"removeFromSuperview"=>());
+    #[cfg(not(target_os="ios"))]
+    {
+        let old = msg!(s.board,"subviews"=>Id);
+        for i in (0..msg!(old,"count"=>usize)).rev() {
+            let view = msg!(old,"objectAtIndex:"=>Id,i=>usize);
+            msg!(view,"removeFromSuperview"=>());
+        }
     }
     s.origin = p.clone();
     let width = msg!(s.board,"bounds"=>Rect).w;
@@ -164,12 +183,8 @@ unsafe fn board(s: &mut State, p: &Value) {
             row["colour"]=json!(colour);row["foreground"]=json!(foreground);
         }
         let data=json!({"kind":"departures","rows":rows,"width":width});
-        let text=CString::new(data.to_string()).unwrap();
-        let card=busmap_native_card(text.as_ptr(),msg!(s.board,"tintColor"=>Id));
-        msg!(s.board,"addSubview:"=>(),card=>Id);
-        let h=msg!(card,"frame"=>Rect).h;
+        let h=update_board_card(s.board,&data);
         msg!(s.board,"setContentSize:"=>(),Size{w:width,h}=>Size);
-        release(card);
         msg!(s.board,"setHidden:"=>(),false=>bool);
         msg!(s.panel,"setHidden:"=>(),true=>bool);
         return;
@@ -317,6 +332,8 @@ struct State {
     map_locate:Id,
     filter_buttons:[Id;2],
     show_kinds:[bool;2],
+    last_map_ui:Value,
+    last_follow:Option<Coord>,
     last_shape: String,
     route_version: u64,
     route_line: String,
@@ -324,6 +341,7 @@ struct State {
     route_stop_key: String,
     route_cache: VecDeque<(String, Arc<str>)>,
     board: Id,
+    #[cfg_attr(target_os="ios",allow(dead_code))]
     delegate: Id,
     origin: Value,
     focus: bool,
@@ -578,7 +596,7 @@ unsafe extern "C" fn select(_: Id, _: Id, _: Id, view: Id) {
                 let coordinate = msg!(annotation,"coordinate"=>Coord);
                 let center = msg!(s.map,"convertCoordinate:toPointToView:"=>Size,coordinate=>Coord,s.map=>Id);
                 let bounds=msg!(v,"bounds"=>Rect);
-                Some(json!({"id":pin["id"],"x":center.w,"y":center.h,"w":bounds.w,"h":bounds.h}))
+                Some(json!({"id":pin["id"],"x":center.w,"y":center.h,"w":bounds.w,"h":bounds.h,"shape":if pin["trip"].is_null(){"circle"}else{"rect"}}))
             }).collect();
             let ids = crate::cluster::members(&json!({"selected":p["id"],"items":candidates}));
             let items: Vec<Value> = ids
@@ -988,20 +1006,14 @@ unsafe fn receive(s: &mut State, data: Value) {
             let key=json!({"rows":rows,"focus":target,"next":r["next"],"colour":colour});
             if s.timeline_key!=key || msg!(s.board,"isHidden"=>bool) {
                 let old_offset=msg!(s.board,"contentOffset"=>Size);
-                let old=msg!(s.board,"subviews"=>Id);
-                for i in (0..msg!(old,"count"=>usize)).rev(){let v=msg!(old,"objectAtIndex:"=>Id,i=>usize);msg!(v,"removeFromSuperview"=>());}
                 let width=msg!(s.board,"bounds"=>Rect).w;
                 let data=json!({"kind":"timeline","rows":rows,"focus":target,"next":r["next"],"colour":colour,"width":width});
-                let text=CString::new(data.to_string()).unwrap();
-                let card=busmap_native_card(text.as_ptr(),msg!(s.board,"tintColor"=>Id));
-                msg!(s.board,"addSubview:"=>(),card=>Id);
-                let h=msg!(card,"frame"=>Rect).h;
+                let h=update_board_card(s.board,&data);
                 msg!(s.board,"setContentSize:"=>(),Size{w:width,h}=>Size);
                 let offset=if _should_focus||s.timeline_key.is_null(){(target as f64*56.-56.).max(0.)}else{old_offset.h};
                 let viewport=msg!(s.board,"bounds"=>Rect).h;
                 msg!(s.board,"setContentOffset:"=>(),Size{w:0.,h:offset.min((h-viewport).max(0.))}=>Size);
                 s.timeline_key=key;
-                release(card);
             }
             msg!(s.board,"setHidden:"=>(),false=>bool);msg!(s.panel,"setHidden:"=>(),true=>bool);
         }
@@ -1101,6 +1113,7 @@ unsafe fn receive(s: &mut State, data: Value) {
             release(pt)
         }
     }
+    s.last_map_ui=Value::Null;
     let mut remove = vec![];
     for (&ptr, p) in &mut s.markers {
         let seen = p["seen"].as_u64().unwrap_or_default();
@@ -1273,32 +1286,43 @@ unsafe extern "C" fn tick(_: Id, _: Id, _: Id) {
         if msg!(application,"applicationState"=>isize) != 0 {
             return;
         }
-        if !s.follow_bus.is_empty(){if let Some(p)=s.markers.values().find(|p|p["id"]==s.follow_bus){let pos=Coord{lat:p["lat"].as_f64().unwrap_or_default(),lng:p["lng"].as_f64().unwrap_or_default()};let c=msg!(s.map,"centerCoordinate"=>Coord);if (pos.lat-c.lat).abs()+(pos.lng-c.lng).abs()>0.0003{msg!(s.map,"setCenterCoordinate:animated:"=>(),pos=>Coord,true=>bool);}}}
+        if !s.follow_bus.is_empty(){if let Some(p)=s.markers.values().find(|p|p["id"]==s.follow_bus){let pos=Coord{lat:p["lat"].as_f64().unwrap_or_default(),lng:p["lng"].as_f64().unwrap_or_default()};let c=msg!(s.map,"centerCoordinate"=>Coord);if s.last_follow.is_none_or(|last|(pos.lat-last.lat).abs()+(pos.lng-last.lng).abs()>0.0003){s.last_follow=Some(pos);if (pos.lat-c.lat).abs()+(pos.lng-c.lng).abs()>0.0003{msg!(s.map,"setCenterCoordinate:animated:"=>(),pos=>Coord,true=>bool);}}}}
         let c = msg!(s.map,"centerCoordinate"=>Coord);
-        let mut stops:Vec<_>=s.markers.iter().filter(|(_,p)|p["trip"].is_null()).collect();
-        stops.sort_by(|(_,a),(_,b)| {
-            let score=|p:&Value|{let lat=p["lat"].as_f64().unwrap_or(0.);let lng=p["lng"].as_f64().unwrap_or(0.);(lat-c.lat).powi(2)+((lng-c.lng)*c.lat.to_radians().cos()).powi(2)};
-            score(a).total_cmp(&score(b))
-        });
         let compact=!msg!(s.sheet.view,"isHidden"=>bool);
-        let toolbar=msg!(s.map_toolbar,"frame"=>Rect);
-        let safe=msg!(msg!(s.map_toolbar,"superview"=>Id),"safeAreaInsets"=>Rect).x;
-        let wide=msg!(msg!(s.map_toolbar,"superview"=>Id),"bounds"=>Rect).w-24.;
-        let width=if compact{196.}else{wide};
-        msg!(s.map_toolbar,"setFrame:"=>(),Rect{x:toolbar.x,y:safe+12.,w:width,h:if compact{56.}else{142.}}=>Rect);
-        msg!(s.map_nearby,"setHidden:"=>(),compact=>bool);
-        msg!(s.map_nearby,"setFrame:"=>(),Rect{x:wide-144.,y:6.,w:82.,h:44.}=>Rect);
-        msg!(s.map_locate,"setFrame:"=>(),Rect{x:width-52.,y:6.,w:44.,h:44.}=>Rect);
-        for v in [s.map_status,s.map_filter,s.filter_buttons[0],s.filter_buttons[1]]{msg!(v,"setHidden:"=>(),compact=>bool);}
         let raw=msg!(s.map_filter,"text"=>Id);
         let query=if raw.is_null(){String::new()}else{std::ffi::CStr::from_ptr(msg!(raw,"UTF8String"=>*const c_char)).to_string_lossy().to_lowercase()};
-        let matches=|p:&Value|query.is_empty()||format!("{} {}",p["line"],p["title"]).to_lowercase().contains(&query);
-        let stop_count=stops.len();
-        let bus_count=s.markers.values().filter(|p|!p["trip"].is_null()).count();
-        msg!(s.map_status,"setText:"=>(),ns(&format!("●  {stop_count} stops · {bus_count} buses"))=>Id);
-        for (i,(&ptr,p)) in stops.iter().enumerate(){let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);msg!(view,"setHidden:"=>(),i>=140||ROUTE_FOCUSED.with(Cell::get)||!s.show_kinds[1]||!matches(p)=>bool);}
-        for (&ptr,p) in &s.markers {if !p["trip"].is_null()&&p["id"]!=s.selected&&(!s.show_kinds[0]||!matches(p)){let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);msg!(view,"setHidden:"=>(),true=>bool);}}
-        for (i,b) in s.filter_buttons.iter().enumerate(){msg!(*b,"setBackgroundColor:"=>(),colour_ink(if !s.show_kinds[i]{"#69798a"}else if i==0{"#192d43"}else{"#307575"})=>Id);}
+        let key=json!({"compact":compact,"query":query,"kinds":s.show_kinds,"count":s.markers.len(),"lat":(c.lat*10000.).round(),"lng":(c.lng*10000.).round(),"route":ROUTE_FOCUSED.with(Cell::get)});
+        if key!=s.last_map_ui {
+            let old=std::mem::replace(&mut s.last_map_ui,key);
+            if old["compact"]!=compact || old.is_null(){
+                let toolbar=msg!(s.map_toolbar,"frame"=>Rect);
+                let safe=msg!(msg!(s.map_toolbar,"superview"=>Id),"safeAreaInsets"=>Rect).x;
+                let wide=msg!(msg!(s.map_toolbar,"superview"=>Id),"bounds"=>Rect).w-24.;
+                let width=if compact{196.}else{wide};
+                msg!(s.map_toolbar,"setFrame:"=>(),Rect{x:toolbar.x,y:safe+12.,w:width,h:if compact{56.}else{142.}}=>Rect);
+                msg!(s.map_nearby,"setHidden:"=>(),compact=>bool);
+                msg!(s.map_nearby,"setFrame:"=>(),Rect{x:wide-144.,y:6.,w:82.,h:44.}=>Rect);
+                msg!(s.map_locate,"setFrame:"=>(),Rect{x:width-52.,y:6.,w:44.,h:44.}=>Rect);
+                for v in [s.map_status,s.map_filter,s.filter_buttons[0],s.filter_buttons[1]]{msg!(v,"setHidden:"=>(),compact=>bool);}
+            }
+            let matches=|p:&Value|query.is_empty()||format!("{} {}",p["line"],p["title"]).to_lowercase().contains(&query);
+            let mut stops:Vec<_>=s.markers.iter().filter(|(_,p)|p["trip"].is_null()&&matches(p)).collect();
+            let cos=c.lat.to_radians().cos();
+            let score=|p:&Value|{let lat=p["lat"].as_f64().unwrap_or(0.);let lng=p["lng"].as_f64().unwrap_or(0.);(lat-c.lat).powi(2)+((lng-c.lng)*cos).powi(2)};
+            stops.sort_by(|(_,a),(_,b)|score(a).total_cmp(&score(b)));
+            let shown:std::collections::HashSet<_>=stops.iter().take(140).map(|(ptr,_)|**ptr).collect();
+            let bus_count=s.markers.values().filter(|p|!p["trip"].is_null()).count();
+            let status=format!("●  {} stops · {bus_count} buses",s.markers.len()-bus_count);
+            if !msg!(msg!(s.map_status,"text"=>Id),"isEqualToString:"=>bool,ns(&status)=>Id){msg!(s.map_status,"setText:"=>(),ns(&status)=>Id);}
+            for (&ptr,p) in &s.markers {
+                let bus=!p["trip"].is_null();
+                if bus {continue}
+                let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);
+                let hidden=!shown.contains(&ptr)||ROUTE_FOCUSED.with(Cell::get)||!s.show_kinds[1];
+                if msg!(view,"isHidden"=>bool)!=hidden{msg!(view,"setHidden:"=>(),hidden=>bool);}
+            }
+            for (i,b) in s.filter_buttons.iter().enumerate(){msg!(*b,"setBackgroundColor:"=>(),colour_ink(if !s.show_kinds[i]{"#69798a"}else if i==0{"#192d43"}else{"#307575"})=>Id);}
+        }
 
         for (feed, k, interval) in [(0, "buses", 15), (1, "stops", 30)] {
             let center = s.centers[feed];
@@ -1465,7 +1489,7 @@ unsafe extern "C" fn scene_connect(delegate:Id,_:Id,scene:Id,_:Id,_:Id) {
             active_route_id: String::new(),
             timeline_key:Value::Null,
             follow_bus: String::new(),
-            map_status:status,map_filter:filter,map_toolbar:toolbar,map_nearby:nearby,map_locate:locate,filter_buttons,show_kinds:[true,true],
+            map_status:status,map_filter:filter,map_toolbar:toolbar,map_nearby:nearby,map_locate:locate,filter_buttons,show_kinds:[true,true],last_map_ui:Value::Null,last_follow:None,
             last_shape: String::new(),
             route_version: 0,
             route_line: String::new(),
@@ -1512,6 +1536,7 @@ pub unsafe extern "C" fn busapp_main(argc: i32, argv: *mut *mut c_char) -> i32 {
             "v@:@",
         ),
         ("resizeCard:", sheet::resize as *const c_void, "v@:@"),
+        ("panCard:", sheet::pan as *const c_void, "v@:@"),
         ("appAction:", app::action as *const c_void, "v@:@"),
         ("departure:", departure as *const c_void, "v@:@"),
         (
@@ -1553,7 +1578,7 @@ pub unsafe extern "C" fn busapp_main(argc: i32, argv: *mut *mut c_char) -> i32 {
 }
 
 #[cfg(target_os="ios")]
-extern "C" { fn busmap_go_sync(value:*const c_char); fn busmap_marker_style(view:Id,value:*const c_char); fn busmap_native_card(value:*const c_char,tint:Id)->Id; }
+extern "C" { fn busmap_go_sync(value:*const c_char); fn busmap_marker_style(view:Id,value:*const c_char); fn busmap_native_card(value:*const c_char,tint:Id)->Id; fn busmap_native_update(view:Id,value:*const c_char,tint:Id); }
 unsafe fn sync_go(value:&Value){
  #[cfg(target_os="ios")]
  {let text=CString::new(value.to_string()).unwrap();busmap_go_sync(text.as_ptr());}
