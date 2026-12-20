@@ -182,6 +182,53 @@ async function emberJourney(id){
  return new Response('<kml><Document><Placemark><LineString><coordinates>'+points+'</coordinates></LineString></Placemark>'+calls+'</Document></kml>',{headers:{'Content-Type':'application/vnd.google-earth.kml+xml','Cache-Control':'public, max-age=300'}});
 }
 
+const stagecoachBase='https://raw.githubusercontent.com/benjsuk/busapp/stagecoach-data/';
+async function stagecoachIndex(path){
+ const r=await fetch(stagecoachBase+path+'.json',{signal:AbortSignal.timeout(7000),cf:{cacheTtl:3600,cacheEverything:true}});
+ return r.ok?await r.json():null;
+}
+async function stagecoachJourney(key){
+ const match=key.match(/^sc-([A-Za-z0-9_-]{1,40})~([A-Za-z0-9_-]{1,40})~([A-Za-z0-9_-]{1,40})~(\d{13})~([IOU])~([a-f0-9]{0,128})$/);
+ if(!match)return new Response('Invalid trip',{status:400});
+ const [,line,trip,stop,stamp,direction,destinationHex]=match,at=Number(stamp);
+ const destination=new TextDecoder().decode(Uint8Array.from(destinationHex.match(/../g)||[],p=>parseInt(p,16))).trim().toLowerCase();
+ const variants=await stagecoachIndex('route/'+line.toUpperCase());
+ if(!variants?.length)return new Response('Route unavailable',{status:404});
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at);
+ const component=type=>parts.find(p=>p.type===type)?.value;
+ const date=component('year')+'-'+component('month')+'-'+component('day');
+ const prev=new Date(Date.parse(date+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+ const candidates=[];
+ for(const variant of variants){
+  const [id,departure,offsets,start,end,dir,dest,code,stopIds,terminal]=variant;
+  if(direction!=='U'&&dir!==(direction==='I'?'inbound':'outbound'))continue;
+  for(const day of [date,prev]){
+   if(day<start||day>end)continue;
+   for(let i=0;i<stopIds.length;i++){
+    if(stopIds[i]!==stop)continue;
+    const time=emberTime(day.replaceAll('-',''),departure+offsets[i]);
+    const error=Math.abs(time-at);
+    if(error<=180000){
+     const destinationMatch=!!destination&&[dest,terminal].some(v=>String(v).toLowerCase().includes(destination));
+     candidates.push({variant,day,error,shift:at-time,codeMatch:code===trip,destinationMatch});
+    }
+   }
+  }
+ }
+ candidates.sort((a,b)=>a.error-b.error||Number(b.codeMatch)-Number(a.codeMatch)||Number(b.destinationMatch)-Number(a.destinationMatch)||b.variant[3].localeCompare(a.variant[3]));
+ const best=candidates[0];
+ if(!best)return new Response('Matching route unavailable',{status:404});
+ const conflicting=candidates.some(c=>c.error===best.error&&c.codeMatch===best.codeMatch&&c.destinationMatch===best.destinationMatch&&c.variant[3]===best.variant[3]&&c.variant[0]!==best.variant[0]);
+ if(conflicting)return new Response('Matching route ambiguous',{status:404});
+ best.shape=await stagecoachIndex('shape/'+best.variant[0]);
+ if(!best.shape)return new Response('Route unavailable',{status:404});
+ const [calls,shape]=best.shape,[,departure,offsets]=best.variant;
+ const start=emberTime(best.day.replaceAll('-',''),departure)+best.shift;
+ const points=shape.map(p=>p[1]+','+p[0]).join(' ');
+ const stops=calls.map((c,i)=>'<Placemark><name>'+escapeXml(c[1])+'</name><description>'+(start+offsets[i]*1000)+'</description><Point><coordinates>'+c[3]+','+c[2]+'</coordinates></Point></Placemark>').join('');
+ return new Response('<kml><Document><Placemark><LineString><coordinates>'+points+'</coordinates></LineString></Placemark>'+stops+'</Document></kml>',{headers:{'Content-Type':'application/vnd.google-earth.kml+xml','Cache-Control':'public, max-age=3600'}});
+}
+
 export default {
  async fetch(req,env,ctx){
   const url=new URL(req.url), path=url.pathname;
@@ -201,6 +248,7 @@ export default {
    const payload=type==="application/wasm"?new Blob([binary()]).stream().pipeThrough(new DecompressionStream("gzip")):type==="image/png"||type==="image/x-icon"?binary():body;
    return new Response(payload,{headers});
   }
+  if(path.startsWith('/api/journey/sc-'))return stagecoachJourney(path.split('/').pop()).catch(()=>new Response('Route unavailable',{status:502}));
   if(/^\/api\/journey\/ember-[A-Za-z0-9_-]+-\d{8}$/.test(path))return emberJourney(path.split('/').pop());
   if(/^\/api\/journey\/[a-f0-9-]{36}$/.test(path)){
    const r=await fetch("https://tis-kml-stagecoach.s3.amazonaws.com/kml/"+path.split("/").pop()+".kml",{redirect:"manual",cf:{cacheTtl:3600}});

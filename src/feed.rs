@@ -25,14 +25,6 @@ fn field(v: &Value, keys: &[&str]) -> String {
         })
         .unwrap_or_default()
 }
-fn kml_reference(v: &Value) -> Option<&str> {
-    match v {
-        Value::String(s) if s.contains(".kml") => Some(s.as_str()),
-        Value::Object(values) => values.values().find_map(kml_reference),
-        Value::Array(values) => values.iter().find_map(kml_reference),
-        _ => None,
-    }
-}
 fn coords(v: &Value) -> Option<(f64, f64)> {
     let a = field(v, &["/latitude", "/Latitude", "/lat"])
         .parse::<f64>()
@@ -205,8 +197,35 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
                     {
                         continue;
                     }
-                    let kml = kml_reference(&e["KML"]).or_else(|| kml_reference(&trip["KML"]));
-                    departures.push(serde_json::json!({"kmlUrl":kml,"scheduled":scheduled,"expected":expected,"tripId":trip["TripId"],"serviceId":trip["Service"]["ServiceId"],"line":trip["Service"]["ServiceNumber"],"operator":trip["Operator"].as_str().unwrap_or("Stagecoach"),"destination":trip["DestinationBoard"],"time":info.text,"calls":calls}));
+                    let route_ref = scheduled.and_then(|at| {
+                        let code = trip["TripId"].as_str()?;
+                        let service = trip["Service"]["ServiceNumber"].as_str()?;
+                        let direction = match trip["Service"]["Direction"].as_str() {
+                            Some("inbound") => "I",
+                            Some("outbound") => "O",
+                            _ => "U",
+                        };
+                        let safe = |v: &str| {
+                            !v.is_empty()
+                                && v.len() <= 40
+                                && v.bytes()
+                                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                        };
+                        let destination = trip["DestinationBoard"].as_str().unwrap_or("");
+                        let dest = destination
+                            .as_bytes()
+                            .iter()
+                            .take(64)
+                            .map(|b| format!("{b:02x}"))
+                            .collect::<String>();
+                        (at > 0
+                            && safe(code)
+                            && safe(service)
+                            && safe(&id)
+                            && !code.starts_with("ember-"))
+                        .then(|| format!("sc-{service}~{code}~{id}~{at}~{direction}~{dest}.kml"))
+                    });
+                    departures.push(serde_json::json!({"routeRef":route_ref,"scheduled":scheduled,"expected":expected,"tripId":trip["TripId"],"serviceId":trip["Service"]["ServiceId"],"line":trip["Service"]["ServiceNumber"],"operator":trip["Operator"].as_str().unwrap_or("Stagecoach"),"destination":trip["DestinationBoard"],"time":info.text,"calls":calls}));
                     rows.push(format!(
                         "{}   {}   ·   {}",
                         field(e, &["/Trip/Service/ServiceNumber"]),

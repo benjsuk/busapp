@@ -232,12 +232,20 @@ unsafe extern "C" fn departure(_: Id, _: Id, b: Id) {
             show(s, &p)
         } else {
             s.selected = "scheduled".into();
-            let pattern = s.markers.values().find(matches);
+            let pattern = s.markers.values().filter(matches).find(|p| {
+                let dest = d["destination"].as_str().unwrap_or("").to_lowercase();
+                !dest.is_empty()
+                    && p["trip"]["finalStopName"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&dest)
+            });
             let path =
                 if let Some(trip) = d["tripId"].as_str().filter(|id| id.starts_with("ember-")) {
                     json!(format!("{trip}.kml"))
-                } else if d["kmlUrl"].is_string() {
-                    d["kmlUrl"].clone()
+                } else if d["routeRef"].is_string() {
+                    d["routeRef"].clone()
                 } else {
                     pattern
                         .map(|v| v["trip"]["kmlUrl"].clone())
@@ -248,7 +256,7 @@ unsafe extern "C" fn departure(_: Id, _: Id, b: Id) {
             } else {
                 "Typical route · no live position"
             };
-            let p = json!({"line":d["line"],"title":d["destination"],"rows":[d["time"],label],"trip":{"kmlUrl":path}});
+            let p = json!({"line":d["line"],"title":d["destination"],"rows":[d["time"],label],"trip":{"kmlUrl":path,"fallbackKml":pattern.map(|v| v["trip"]["kmlUrl"].clone())}});
             show(s, &p);
         }
     })
@@ -332,7 +340,7 @@ unsafe fn show(s: &mut State, p: &Value) {
     msg!(s.panel,"setHidden:"=>(),false=>bool);
     s.route_version += 1;
     let planned = s.selected == "scheduled";
-    let preview = json!({"calls":s.departure["calls"],"origin":[s.origin["lat"],s.origin["lng"]],"exactRoute":s.departure["kmlUrl"].is_string(),"scheduled":s.departure["scheduled"]});
+    let preview = json!({"calls":s.departure["calls"],"origin":[s.origin["lat"],s.origin["lng"]],"scheduled":s.departure["scheduled"]});
     let Some(url) = p["trip"]["kmlUrl"].as_str() else {
         if planned {
             receive(
@@ -354,6 +362,11 @@ unsafe fn show(s: &mut State, p: &Value) {
             && key
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+        && !(key.starts_with("sc-")
+            && key.len() <= 300
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_~".contains(&b)))
     {
         return;
     }
@@ -379,6 +392,23 @@ unsafe fn show(s: &mut State, p: &Value) {
         let fetched = cached.is_none();
         let xml = cached.or_else(|| {
             get(&path)
+                .and_then(|b| String::from_utf8(b).ok())
+                .map(Arc::from)
+        });
+        let xml = xml.or_else(|| {
+            if !planned {
+                return None;
+            }
+            let fallback = trip["fallbackKml"]
+                .as_str()?
+                .rsplit('/')
+                .next()?
+                .strip_suffix(".kml")?;
+            if fallback.len() != 36 || !fallback.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+            {
+                return None;
+            }
+            get(&format!("journey/{fallback}"))
                 .and_then(|b| String::from_utf8(b).ok())
                 .map(Arc::from)
         });
@@ -611,18 +641,7 @@ unsafe fn receive(s: &mut State, data: Value) {
             msg!(s.panel,"scrollRangeToVisible:"=>(),Range{start:focus_at,length:1}=>Range);
             s.focus = false;
         }
-        let fallback;
-        let geometry = if r["line"].as_array().is_some_and(|line| line.len() > 1) {
-            &r["line"]
-        } else {
-            fallback = json!(r["rows"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|row| &row["point"])
-                .collect::<Vec<_>>());
-            &fallback
-        };
+        let geometry = &r["line"];
         let coords: Vec<Coord> = geometry
             .as_array()
             .into_iter()

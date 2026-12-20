@@ -124,14 +124,18 @@ window.mountMap = async (load,bearing,process) => {
  async function draw(p,version){
   const info=element('section','timeline','');
   const planned=!!p.planned;
-  const key=p.trip?.kmlUrl?.match(/([a-f0-9-]{36}|ember-[A-Za-z0-9_-]+-\d{8})[.]kml/)?.[1];
+  const key=p.trip?.kmlUrl?.match(/([a-f0-9-]{36}|ember-[A-Za-z0-9_-]+-\d{8}|sc-[A-Za-z0-9_~.-]+)[.]kml/)?.[1];
   let j;
   if(key)try{j=await load('journey',p.trip,key)}catch{}
+  if(planned&&!j?.line?.length&&p.trip?.fallbackKml){
+   const fallback=p.trip.fallbackKml.match(/([a-f0-9-]{36})[.]kml/)?.[1];
+   if(fallback)try{j=await load('journey',p.trip,fallback)}catch{}
+  }
   if(version!==revision)return;
   if(!planned&&Number.isFinite(j?.bearing)){p.routeBearing=j.bearing;direction(markers.get(p.id),j.bearing)}
   const atOrigin=r=>origin?L.latLng(origin.lat,origin.lng).distanceTo(r.point):Infinity;
   if(planned){
-   j=process('scheduledJourney',{calls:departure.calls,origin:[origin.lat,origin.lng],route:j,exactRoute:!!departure.kmlUrl,scheduled:departure.scheduled});
+   j=process('scheduledJourney',{calls:departure.calls,origin:[origin.lat,origin.lng],route:j,scheduled:departure.scheduled});
    info.textContent=j.summary;
   }
   const timeline=$('#rows .timeline');
@@ -141,7 +145,7 @@ window.mountMap = async (load,bearing,process) => {
    return;
   }
   if(info.textContent)info.replaceChildren(element('small','summary',info.textContent));
-  const line=j.line.length?j.line:j.rows.map(r=>r.point);
+  const line=j.line;
   let split=0,best=Infinity,target=j.next??0,nearest=70;
   const ink=colour(p.line);
   if(!planned&&Number.isInteger(j.progress))split=j.progress;
@@ -150,7 +154,7 @@ window.mountMap = async (load,bearing,process) => {
    line.forEach((point,i)=>{const d=pos.distanceTo(point);if(d<best){best=d;split=i}});
   }
   j.rows.forEach((r,i)=>{const d=atOrigin(r);if(d<nearest){nearest=d;target=i}});
-  trace(line,split,ink,!j.line.length);
+  trace(line,split,ink,false);
   while(dots.length>j.rows.length)route.removeLayer(dots.pop());
   let focusRow;
   j.rows.forEach((r,i)=>{
@@ -235,7 +239,12 @@ window.mountMap = async (load,bearing,process) => {
    }
   }
   for(const [id,m] of markers)if(!visible.has(id)){group.removeLayer(m);markers.delete(id)}
-  if(departure&&!active)active={planned:true,trip:departure.tripId?.startsWith('ember-')?{kmlUrl:departure.tripId+'.kml'}:departure.kmlUrl?{kmlUrl:departure.kmlUrl}:patterns.get(departure.serviceId),line:departure.line,title:departure.destination};
+  if(departure&&!active){
+   const dest=(departure.destination||"").toLowerCase();
+   const pattern=dest&&[...patterns.entries()].find(([k])=>k.startsWith(departure.serviceId+"|")&&k.split("|")[1].toLowerCase().includes(dest))?.[1];
+   const trip=departure.tripId?.startsWith('ember-')?{kmlUrl:departure.tripId+'.kml'}:departure.routeRef?{kmlUrl:departure.routeRef,fallbackKml:pattern?.kmlUrl}:pattern;
+   active={planned:true,trip,line:departure.line,title:departure.destination};
+  }
   const detail=$('#detail'),rows=$('#rows');
   if(!active&&!detail.hidden)sheet.close();
   detail.hidden=!active;back.hidden=!origin;
@@ -275,7 +284,7 @@ window.mountMap = async (load,bearing,process) => {
    if(seq[k]!==n)return;
    const pins=cache.merge(k,result.pins,Date.now(),[selected,origin?.id],bearing);
    models[k]={message:result.message,pins};
-   if(k==='buses')for(const p of result.pins)if(p.trip?.kmlUrl)patterns.set(p.trip.serviceId,{kmlUrl:p.trip.kmlUrl});
+   if(k==='buses')for(const p of result.pins)if(p.trip?.kmlUrl){const pattern={kmlUrl:p.trip.kmlUrl};patterns.set(p.trip.serviceId+"|"+p.trip.finalStopName,pattern);}
    render();
   }finally{
    inFlight[k]=false;

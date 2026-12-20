@@ -114,9 +114,14 @@ for filename in archive.namelist():
         index[(line.upper(),code)].append([key,departure,offsets,start,end,direction,txt(trip,"DestinationDisplay",dest)])
 for key,shape in shapes.items():
     write("shape/"+key,shape)
+routes = defaultdict(list)
 for (line,code),variants in index.items():
-    write("trip/"+line+"/"+code,variants)
+    for variant in variants:
+        calls=shapes[variant[0]][0]
+        routes[line].append([*variant,code,[c[0] for c in calls],calls[-1][1]])
+for line,variants in routes.items():
+    write("route/"+line,variants)
 print(f"Indexed {len(shapes)} full route patterns and {len(index)} Stagecoach journey codes")
 # This is an actual Inverness 26A trip code reported by the Stagecoach feed.
-print("26A/1847 candidates:", index.get(("26A","1847"),[])[:2])
+print("26A route timetable variants:",len(routes.get("26A",[])))
 assert len(shapes)>100 and len(index)>1000

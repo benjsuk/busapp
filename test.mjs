@@ -195,12 +195,12 @@ const routeBoard=parse('stops',{Stops:{Stop:[realStop,realStop]},Events:{Event:[
 assert.equal(routeBoard.pins.length,1);
 assert.equal(routeBoard.pins[0].departures.length,1);
 const scheduledDeparture=routeBoard.pins[0].departures[0];
-assert.equal(scheduledDeparture.kmlUrl,routeUrl);
+assert.equal(scheduledDeparture.kmlUrl,undefined);
 assert.equal(scheduledDeparture.calls.length,1);
 const wholeRoute=parse('scheduledJourney',{calls:scheduledDeparture.calls,origin:[57.479,-4.222],route,exactRoute:true,scheduled:scheduledDeparture.scheduled});
 assert.equal(wholeRoute.rows.length,route.rows.length);
 assert.deepEqual(wholeRoute.line,route.line);
 const fallback=parse('scheduledJourney',{calls:[...scheduledDeparture.calls,...scheduledDeparture.calls],origin:[57.479,-4.222]});
 assert.equal(fallback.rows.length,1);
-assert.equal(parse('version',null),'0.3.0');
-console.log('Scheduled departure KML, full preview, duplicate removal and version passed');
+assert.equal(parse('version',null),'0.3.1');
+console.log('Scheduled departure board KML exclusion, full preview, duplicate removal and version passed');
