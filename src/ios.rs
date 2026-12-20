@@ -1118,6 +1118,11 @@ unsafe fn style_bus(view: Id, label: &str) {
     let stale = label.starts_with('·');
     msg!(view,"setAlpha:"=>(),if label.starts_with('≈'){0.78}else{1.0}=>f64);
     let service=label.trim_start_matches(['·','≈']);
+    let layer=msg!(view,"layer"=>Id);
+    msg!(layer,"setBorderWidth:"=>(),if label.starts_with('≈'){1.5}else{0.0}=>f64);
+    let border=msg!(class("UIColor"),"blackColor"=>Id);
+    msg!(layer,"setBorderColor:"=>(),msg!(border,"CGColor"=>Id)=>Id);
+    msg!(layer,"setCornerRadius:"=>(),10.0=>f64);
     msg!(view,"setMarkerTintColor:"=>(),if stale{colour_ink(crate::appearance::STALE)}else if label.starts_with('≈'){colour_ink("#ffffff")}else{service_ink(service)}=>Id);
     msg!(view,"setGlyphTintColor:"=>(),colour_ink(if stale{crate::appearance::LIGHT_TEXT}else if label.starts_with('≈'){"#000000"}else{crate::appearance::service_foreground(label)})=>Id);
     msg!(view,"setGlyphText:"=>(),ns(label.trim_start_matches('·'))=>Id);
