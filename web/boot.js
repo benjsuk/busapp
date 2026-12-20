@@ -8,19 +8,23 @@ try{
   const journey=kind==='journey';
   let data;
   if(journey){
-   if(!routes.has(lng)){
+   const scheduled=lng.startsWith('sc-'),now=Date.now();
+   let cached=routes.get(lng);
+   if(!cached||cached.expires<=now){
+    routes.delete(lng);
     if(routes.size>=12)routes.delete(routes.keys().next().value);
-    const request=fetch('/api/journey/'+lng,{signal:AbortSignal.timeout(12000)}).then(r=>{
+    const request=fetch('/api/journey/'+lng,{signal:AbortSignal.timeout(12000),cache:scheduled?'no-store':'default'}).then(r=>{
      if(!r.ok)throw Error();
      return r.text();
     }).catch(e=>{routes.delete(lng);throw e});
-    routes.set(lng,request);
+    cached={request,expires:scheduled?now+90000:Infinity};routes.set(lng,cached);
    }
-   const xml=await routes.get(lng);
+   const xml=await cached.request;
    const memo=computed.get(lat);
-   if(memo&&memo.key===lng&&memo.timetable===timetable)return structuredClone(memo.result);
+   if(memo&&memo.key===lng&&memo.xml===xml&&memo.timetable===timetable)return structuredClone(memo.result);
    const result=process('journey',{trip:lat,xml,timetable});
-   computed.set(lat,{key:lng,timetable,result});
+   if(scheduled&&!result.line?.length)routes.delete(lng);
+   computed.set(lat,{key:lng,xml,timetable,result});
    return structuredClone(result);
   }else{
    const response=await fetch('/api/'+kind+'?lat='+lat.toFixed(4)+'&lng='+lng.toFixed(4),{cache:'no-store',signal:AbortSignal.timeout(12000)});

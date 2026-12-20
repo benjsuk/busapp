@@ -13,7 +13,8 @@ from pathlib import Path
 out = Path(sys.argv[1])
 url = "https://opendata.stagecoachbus.com/stagecoach-sblb-route-schedule-data-transxchange_2_4.zip"
 with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent":"Busmap timetable"}), timeout=90) as response:
-    archive = zipfile.ZipFile(io.BytesIO(response.read()))
+    archive_bytes = response.read()
+    archive = zipfile.ZipFile(io.BytesIO(archive_bytes))
 
 def write(name, value):
     path = out / (name + ".json")
@@ -133,6 +134,7 @@ for (line,code),variants in index.items():
         routes[line].append([*variant[:7],code,[c[0] for c in calls],calls[-1][1],variant[7]])
 for line,variants in routes.items():
     write("route/"+line,variants)
+write("manifest", {"generation":hashlib.sha256(archive_bytes).hexdigest()[:20]})
 print(f"Indexed {len(shapes)} full route patterns and {len(index)} Stagecoach journey codes")
 # This is an actual Inverness 26A trip code reported by the Stagecoach feed.
 print("26A route timetable variants:",len(routes.get("26A",[])))

@@ -183,8 +183,19 @@ async function emberJourney(id){
 }
 
 const stagecoachBase='https://raw.githubusercontent.com/benjsuk/busapp/stagecoach-data/';
-async function stagecoachIndex(path){
- const r=await fetch(stagecoachBase+path+'.json',{signal:AbortSignal.timeout(7000),cf:{cacheTtlByStatus:{'200-299':3600,'404':0,'500-599':0},cacheEverything:true}});
+let stagecoachGeneration={value:'release-0.4.2',expires:0};
+async function stagecoachRevision(){
+ if(stagecoachGeneration.expires>Date.now())return stagecoachGeneration.value;
+ try{
+  const response=await fetch(stagecoachBase+'manifest.json',{signal:AbortSignal.timeout(4000),cf:{cacheTtlByStatus:{'200-299':60,'404':0,'500-599':0},cacheEverything:true}});
+  const generation=response.ok?(await response.json()).generation:null;
+  if(typeof generation==='string'&&/^[a-f0-9]{20}$/.test(generation))stagecoachGeneration.value=generation;
+ }catch{}
+ stagecoachGeneration.expires=Date.now()+60000;
+ return stagecoachGeneration.value;
+}
+async function stagecoachIndex(path,revision){
+ const r=await fetch(stagecoachBase+path+'.json?v='+revision,{signal:AbortSignal.timeout(7000),cf:{cacheTtlByStatus:{'200-299':3600,'404':0,'500-599':0},cacheEverything:true}});
  return r.ok?await r.json():null;
 }
 async function stagecoachJourney(key){
@@ -192,7 +203,8 @@ async function stagecoachJourney(key){
  if(!match)return new Response('Invalid trip',{status:400});
  const [,line,trip,stop,stamp,direction,destinationHex,hintStop,hintStamp]=match,at=Number(stamp);
  const destination=new TextDecoder().decode(Uint8Array.from(destinationHex.match(/../g)||[],p=>parseInt(p,16))).trim().toLowerCase();
- const variants=await stagecoachIndex('route/'+line.toUpperCase());
+ const revision=await stagecoachRevision();
+ const variants=await stagecoachIndex('route/'+line.toUpperCase(),revision);
  if(!variants?.length)return new Response('Route unavailable',{status:404});
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at);
  const component=type=>parts.find(p=>p.type===type)?.value;
@@ -217,12 +229,12 @@ async function stagecoachJourney(key){
    }
   }
  }
- candidates.sort((a,b)=>Number(b.hintError<=120000)-Number(a.hintError<=120000)||a.error-b.error||Number(b.codeMatch)-Number(a.codeMatch)||Number(b.destinationMatch)-Number(a.destinationMatch)||b.variant[3].localeCompare(a.variant[3]));
+ candidates.sort((a,b)=>Number(b.hintError<=120000)-Number(a.hintError<=120000)||Number(b.destinationMatch)-Number(a.destinationMatch)||a.error-b.error||Number(b.codeMatch)-Number(a.codeMatch)||b.variant[3].localeCompare(a.variant[3]));
  const best=candidates[0];
  if(!best)return new Response('Matching route unavailable',{status:404});
  const conflicting=candidates.some(c=>(c.hintError<=120000)===(best.hintError<=120000)&&c.error===best.error&&c.codeMatch===best.codeMatch&&c.destinationMatch===best.destinationMatch&&c.variant[3]===best.variant[3]&&c.variant[0]!==best.variant[0]);
  if(conflicting)return new Response('Matching route ambiguous',{status:404});
- best.shape=await stagecoachIndex('shape/'+best.variant[0]);
+ best.shape=await stagecoachIndex('shape/'+best.variant[0],revision);
  if(!best.shape)return new Response('Route unavailable',{status:404});
  const [calls,shape]=best.shape,[,departure,offsets]=best.variant;
  const start=emberTime(best.day.replaceAll('-',''),departure)+best.shift;

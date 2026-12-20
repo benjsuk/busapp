@@ -375,7 +375,7 @@ unsafe fn show(s: &mut State, p: &Value) {
     let cached = s
         .route_cache
         .iter()
-        .position(|(k, _)| *k == key)
+        .position(|(k, _)| !key.starts_with("sc-") && *k == key)
         .and_then(|i| s.route_cache.remove(i))
         .map(|entry| {
             let xml = entry.1.clone();
@@ -395,7 +395,7 @@ unsafe fn show(s: &mut State, p: &Value) {
                 .and_then(|b| String::from_utf8(b).ok())
                 .map(Arc::from)
         });
-        let fetched = fetched && xml.is_some();
+        let fetched = fetched && xml.is_some() && !key.starts_with("sc-");
         let xml = xml.or_else(|| {
             if !planned {
                 return None;
