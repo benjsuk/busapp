@@ -13,7 +13,27 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  Object.assign(preferences,get('settings',{}));
  const places=get('places',[]),journeys=get('journeys',[]);
  let planInfo=null,lastWalkRequest=0;
- let presets=[],tab='Map',from=null,to=null,when='',arriveBy=false,run=0,shown=[],expanded=-1;
+ let presets=[],tab='Map',from=null,to=null,when='',arriveBy=false,run=0,shown=[],expanded=-1,sort='arrival',planArgs=null;
+ let plannerWorker=null,plannerSequence=0,planCalculation=0;
+ const plannerRequests=new Map();
+ try{
+  plannerWorker=new Worker('/planner-worker.js');
+  plannerWorker.onmessage=({data})=>{
+   const request=plannerRequests.get(data.id);if(!request)return;
+   plannerRequests.delete(data.id);
+   if(data.error)request.reject(Error(data.error));else request.resolve(data.result);
+  };
+  plannerWorker.onerror=event=>{
+   event.preventDefault();plannerWorker?.terminate();plannerWorker=null;
+   for(const request of plannerRequests.values())request.reject(Error('Journey worker unavailable'));
+   plannerRequests.clear();
+  };
+ }catch{}
+ function calculatePlan(data){
+  if(!plannerWorker)return Promise.resolve(process('plan',data));
+  const id=++plannerSequence;
+  return new Promise((resolve,reject)=>{plannerRequests.set(id,{resolve,reject});plannerWorker.postMessage({id,plan:data})});
+ }
  const id=p=>p.lat.toFixed(5)+','+p.lng.toFixed(5);
  const clean=p=>({lat:p.lat,lng:p.lng,title:p.title});
  const current=()=>new Promise((resolve,reject)=>{
@@ -336,6 +356,15 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   page.append(dialog);dialog.showModal();
   grid.querySelector('[data-day="'+day+'"]')?.focus({preventScroll:true});
  }
+ async function runPlan(){
+  if(!planArgs)return null;
+  sort=sort||'arrival';const ticket=++planCalculation;
+  let answer;
+  try{answer=await calculatePlan({...planArgs,sort})}
+  catch{answer=process('plan',{...planArgs,sort})}
+  if(ticket!==planCalculation)return null;
+  planInfo=answer;shown=answer.routes;expanded=0;return answer;
+ }
  function plan(){
   run++;
   const top=header('Plan a journey');
@@ -422,9 +451,9 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const busAvailable=a.status==='fulfilled'&&b.status==='fulfilled';
    const value=r=>r.status==='fulfilled'?r.value:null;
    if(ticket!==run)return;
-   const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],direct:preferences.direct,at,now:Date.now(),arriveBy,walking:value(w),busAvailable});
-   planInfo=answer;shown=answer.routes;expanded=0;
-   if(!shown.length)throw Error(busAvailable?'No matching journeys found. Try a different departure time or nearby stop.':'Bus timetable and walking route unavailable. Try again shortly.');
+   planArgs={from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],direct:preferences.direct,at,now:Date.now(),arriveBy,walking:value(w),busAvailable};
+   const answer=await runPlan();if(ticket!==run)return;
+   if(!answer?.routes.length)throw Error(busAvailable?'No matching journeys found. Try a different departure time or nearby stop.':'Bus timetable and walking route unavailable. Try again shortly.');
    plan();requestAnimationFrame(()=>{
     const results=$('#results'),head=$('#page .pagehead');
     if(results&&head)page.scrollTo({top:results.offsetTop-head.offsetHeight,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
@@ -434,6 +463,21 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  }
  function results(){
   const out=$('#results');out.replaceChildren(el('h2','',when?(arriveBy?'Arrive by · ':'Leave after · ')+process('departureLabel',process('london',when)):'Upcoming journeys'));
+  const sortRow=el('div','sortRow');
+  const sortLabel=el('label','','Sort by');sortLabel.htmlFor='sortSelect';
+  const sortSelect=document.createElement('select');sortSelect.id='sortSelect';sortSelect.className='sortSelect';sortSelect.setAttribute('aria-label','Sort journeys');
+  for(const [key,label] of [['arrival',arriveBy?'Latest departure':'Soonest arrival'],['duration','Shortest journey'],['walking','Least walking'],['changes','Fewest changes']]){
+   const opt=document.createElement('option');opt.value=key;opt.textContent=label;sortSelect.append(opt);
+  }
+  sortSelect.value=sort;
+  sortSelect.addEventListener('change',async()=>{
+   if(sortSelect.value===sort)return;
+   sort=sortSelect.value;sortSelect.disabled=true;
+   await runPlan();
+   if(out.isConnected)results();
+  });
+  sortRow.append(sortLabel,sortSelect);
+  out.append(sortRow);
   function selectResult(index){
    expanded=expanded===index?-1:index;
    for(const [j,card] of [...out.querySelectorAll('.itinerary')].entries()){

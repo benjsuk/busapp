@@ -1,6 +1,6 @@
 [package]
 name = "busapp"
-version = "1.6.22"
+version = "1.6.26"
 edition = "2021"
 
 [lib]
