@@ -44,7 +44,10 @@ fn distance(a: &Value, b: &Value) -> f64 {
     let lng = |v: &Value| v["lng"].as_f64().unwrap_or_default();
     ((lat(a) - lat(b)).hypot((lng(a) - lng(b)) * lat(a).to_radians().cos())) * 111195.
 }
-// Request pedestrian routing only for a user-initiated journey search.
+// Request pedestrian routing only for a user-initiated journey search within walking range.
+const MAX_WALK_METRES: f64 = 15_000.0;
+const MAX_WALK_ROUTE_METRES: f64 = 20_000.0;
+const MAX_WALK_SECONDS: f64 = 18_000.0;
 pub fn walk_request(from: &Value, to: &Value) -> Option<String> {
     let point = |p: &Value| {
         let lat = p["lat"].as_f64()?;
@@ -54,7 +57,7 @@ pub fn walk_request(from: &Value, to: &Value) -> Option<String> {
     };
     let a = point(from)?;
     let b = point(to)?;
-    if a == b {
+    if a == b || distance(from, to) > MAX_WALK_METRES {
         return None;
     }
     Some(format!("https://routing.openstreetmap.de/routed-foot/route/v1/driving/{a};{b}?overview=false&steps=false&generate_hints=false"))
@@ -67,7 +70,8 @@ fn walking_option(data: &Value, at: i64) -> Option<Value> {
     let route = &data["routes"][0];
     let seconds = route["duration"].as_f64()?;
     let metres = route["distance"].as_f64()?;
-    if !(0.0..=604800.0).contains(&seconds) || !(0.0..=1_000_000.0).contains(&metres) {
+    if !(0.0..=MAX_WALK_SECONDS).contains(&seconds) || !(0.0..=MAX_WALK_ROUTE_METRES).contains(&metres)
+    {
         return None;
     }
     // Include time to reach the pedestrian network from each endpoint.
@@ -165,6 +169,7 @@ pub fn interchanges(from: &Value, to: &Value) -> Value {
         ("Aberdeen", 57.144, -2.097),
         ("Perth", 56.395, -3.438),
         ("Dundee", 56.462, -2.966),
+        ("Stirling", 56.1296, -3.9625),
         ("Fort William", 56.820, -5.106),
         ("Edinburgh", 55.956, -3.192),
         ("Glasgow", 55.865, -4.251),
@@ -175,7 +180,7 @@ pub fn interchanges(from: &Value, to: &Value) -> Value {
         let a = distance(from, &hub);
         let b = distance(to, &hub);
         let detour = a + b - direct;
-        (a > 300. && b > 300. && detour < (direct * 0.7 + 12000.).min(80000.))
+        (a > 750. && b > 750. && detour < (direct * 0.7 + 12000.).min(80000.))
             .then_some((detour, hub))
     })
     .collect::<Vec<_>>();
@@ -202,7 +207,7 @@ pub fn search(d: &Value) -> Value {
     let mut options = vec![];
     fn transfer(first: Leg<'_>, next: Leg<'_>) -> Option<i64> {
         let change = (next.start - first.end) / 60000;
-        if next.a.key == first.a.key || !(4..=90).contains(&change) {
+        if next.a.key == first.a.key || !(4..=120).contains(&change) {
             return None;
         }
         let metres = distance(&first.b.stop, &next.a.stop);
@@ -215,7 +220,7 @@ pub fn search(d: &Value) -> Value {
     }
     fn window<'a, 'b>(from: Leg<'a>, onward: &'b [Leg<'a>]) -> &'b [Leg<'a>] {
         let start = onward.partition_point(|leg| leg.start < from.end + 240000);
-        let end = onward.partition_point(|leg| leg.start <= from.end + 5400000);
+        let end = onward.partition_point(|leg| leg.start <= from.end + 7200000);
         &onward[start..end]
     }
     fn add<'a>(options: &mut Vec<OptionRow<'a>>, legs: &[Leg<'a>], changes: Vec<i64>, at: i64) {
@@ -234,14 +239,23 @@ pub fn search(d: &Value) -> Value {
             .join("/");
         options.push((reach, score, key, leave, changes, legs.to_vec()));
     }
-    for leg in legs(&from, &to) {
+    let direct_legs = legs(&from, &to);
+    let direct_keys: HashSet<&str> = direct_legs.iter().map(|leg| leg.a.key.as_str()).collect();
+    for leg in direct_legs {
         add(&mut options, &[leg], vec![], at);
     }
     let mut onward = legs(&hub, &to);
     onward.sort_by_key(|leg| leg.start);
     let firsts = legs(&from, &hub);
     for &first in &firsts {
+        // Skip pointless feeder/tail legs attached to a trip that already runs directly.
+        if direct_keys.contains(first.a.key.as_str()) {
+            continue;
+        }
         for &second in window(first, &onward) {
+            if direct_keys.contains(second.a.key.as_str()) {
+                continue;
+            }
             if let Some(change) = transfer(first, second) {
                 add(&mut options, &[first, second], vec![change], at);
             }
@@ -286,6 +300,15 @@ pub fn search(d: &Value) -> Value {
         }).collect();
     let walk = walking_option(&d["walking"], at);
     let walking_available = walk.is_some();
+    let walking_too_far = d["walking"]["routes"][0]["distance"]
+        .as_f64()
+        .is_some_and(|m| m > MAX_WALK_ROUTE_METRES)
+        || d["walking"]["routes"][0]["duration"]
+            .as_f64()
+            .is_some_and(|s| s > MAX_WALK_SECONDS)
+        || (!d["fromPoint"].is_null()
+            && !d["toPoint"].is_null()
+            && distance(&d["fromPoint"], &d["toPoint"]) > MAX_WALK_METRES);
     if let Some(mut walking) = walk {
         let end = walking["end"].as_i64().unwrap_or(i64::MAX);
         let index = routes
@@ -298,7 +321,7 @@ pub fn search(d: &Value) -> Value {
         routes.insert(index, walking);
     }
     json!({"routes":routes,"fromCount":from.len(),"toCount":to.len(),
-        "walkingAvailable":walking_available,
+        "walkingAvailable":walking_available,"walkingTooFar":walking_too_far,
         "busAvailable":d["busAvailable"].as_bool().unwrap_or(true)})
 }
 #[cfg(test)]
@@ -348,5 +371,61 @@ mod tests {
         let route = &search(&query)["routes"][0];
         assert_eq!(route["legs"].as_array().unwrap().len(), 3);
         assert_eq!(route["changes"], json!([7, 8]));
+    }
+    #[test]
+    fn interchanges_skip_endpoint_city_and_prunes_redundant_transfers() {
+        let hubs = interchanges(
+            &json!({"lat": 57.4732, "lng": -4.1908}),
+            &json!({"lat": 55.952, "lng": -3.189}),
+        );
+        let names: Vec<_> = hubs
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|h| h["title"].as_str())
+            .collect();
+        assert!(!names.contains(&"Edinburgh"));
+        assert!(names.contains(&"Inverness"));
+
+        let mut from = feed("a", 5, "direct");
+        from["Events"]["Event"]
+            .as_array_mut()
+            .unwrap()
+            .push(feed("a", 1, "feeder")["Events"]["Event"][0].clone());
+        let mut mid = feed("mid", 3, "feeder");
+        mid["Events"]["Event"]
+            .as_array_mut()
+            .unwrap()
+            .push(feed("mid", 10, "direct")["Events"]["Event"][0].clone());
+        let query = json!({
+            "at": london("2026-12-21T09:00"),
+            "direct": false,
+            "from": from,
+            "to": feed("b", 25, "direct"),
+            "hubs": [mid]
+        });
+        let routes = search(&query)["routes"].as_array().unwrap().clone();
+        assert_eq!(routes.len(), 1);
+        assert_eq!(routes[0]["legs"].as_array().unwrap().len(), 1);
+    }
+    #[test]
+    fn skips_absurd_long_distance_walking_routes() {
+        let cowan = json!({"lat": 57.48162, "lng": -4.18323});
+        let edinburgh = json!({"lat": 55.95325, "lng": -3.18827});
+        assert!(walk_request(&cowan, &edinburgh).is_none());
+        let far = json!({
+            "code": "Ok",
+            "routes": [{"duration": 195326.5, "distance": 240265.7}],
+            "waypoints": [{"distance": 0.0}, {"distance": 0.0}]
+        });
+        let result = search(&json!({
+            "at": london("2026-12-21T09:00"),
+            "walking": far,
+            "fromPoint": cowan,
+            "toPoint": edinburgh
+        }));
+        assert_eq!(result["routes"], json!([]));
+        assert_eq!(result["walkingAvailable"], false);
+        assert_eq!(result["walkingTooFar"], true);
     }
 }

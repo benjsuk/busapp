@@ -1,6 +1,7 @@
 use crate::feed::delay;
 use chrono::DateTime;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 fn num(v: &Value, k: &str) -> Option<i64> {
     v[k].as_str()
@@ -120,6 +121,10 @@ pub fn plan(data: &Value) -> Value {
         feed.pointer("/Events/Event").and_then(Value::as_array),
         feed.pointer("/Stops/Stop").and_then(Value::as_array),
     ) {
+        let place_index: HashMap<&str, &Value> = places
+            .iter()
+            .filter_map(|p| Some((p["StopLabel"].as_str()?, p)))
+            .collect();
         for e in events {
             if v["tripId"].is_null()
                 || e["Trip"]["TripId"] != v["tripId"]
@@ -127,7 +132,10 @@ pub fn plan(data: &Value) -> Value {
             {
                 continue;
             }
-            let Some(place) = places.iter().find(|p| p["StopLabel"] == e["StopLabel"]) else {
+            let Some(label) = e["StopLabel"].as_str() else {
+                continue;
+            };
+            let Some(&place) = place_index.get(label) else {
                 continue;
             };
             let Some(t) = e
@@ -252,7 +260,13 @@ pub fn route(data: &Value) -> Value {
         if placemark.contains("<LineString>") {
             line.extend(coords.split_whitespace().filter_map(point))
         } else if let Some(pt) = point(coords.trim()) {
-            stops.push(json!({"point":pt,"name":tag(placemark,"name").unwrap_or("Stop").replace("&amp;","&").replace("&apos;","'"),"scheduled":tag(placemark,"description").and_then(|s|s.parse::<i64>().ok())}));
+            let name = tag(placemark, "name")
+                .unwrap_or("Stop")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&apos;", "'")
+                .replace("&amp;", "&");
+            stops.push(json!({"point":pt,"name":name,"scheduled":tag(placemark,"description").and_then(|s|s.parse::<i64>().ok())}));
         }
     }
     let exact_schedule = !stops.is_empty() && stops.iter().all(|stop| stop["scheduled"].is_i64());

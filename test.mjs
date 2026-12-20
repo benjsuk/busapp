@@ -178,3 +178,17 @@ assert.equal(parse('london','2026-03-29T01:30'),null);
 const shell=await fetchLocal('/app.js'),etag=shell.headers.get('etag');
 assert.ok(etag);
 assert.equal((await worker.fetch(new Request('https://busapp.benjs.uk/app.js',{headers:{'If-None-Match':etag}}))).status,304);
+const faviconSvg=await fetchLocal('/favicon.svg');
+assert.equal(faviconSvg.status,200);
+assert.equal(faviconSvg.headers.get('content-type'),'image/svg+xml');
+assert.match(await faviconSvg.text(),/<svg/);
+const faviconIco=await fetchLocal('/favicon.ico');
+assert.equal(faviconIco.status,200);
+assert.equal(faviconIco.headers.get('content-type'),'image/x-icon');
+assert.ok((await faviconIco.arrayBuffer()).byteLength>100);
+const sharedBoard={Stops:{Stop:[{...realStop,StopLabel:'670084909'}]},Events:{Event:[
+ {StopLabel:'670084909',Trip:{TripId:'s1',DestinationBoard:'Elgin',Service:{ServiceId:'S10',ServiceNumber:'10'}},ScheduledDepartureTime:{value:'2026-12-19T23:37:00Z'}},
+ {StopLabel:'670084909',Trip:{TripId:'e1',Operator:'Ember',DestinationBoard:'Aberdeen',Service:{ServiceId:'ember-E7',ServiceNumber:'E7'}},ScheduledDepartureTime:{value:'2026-12-19T22:44:00Z'},EstimatedDepartureTime:{value:'2026-12-19T22:49:00Z'}}
+]}};
+assert.deepEqual(parse('stops',sharedBoard).pins[0].departures.map(d=>d.line),['E7','10']);
+console.log('Favicon and shared-stop sorting checks passed');

@@ -15,6 +15,7 @@ targets:
       - sdk: MapKit.framework
       - sdk: CoreLocation.framework
       - sdk: CoreGraphics.framework
+      - sdk: QuartzCore.framework
       - sdk: Security.framework
     settings:
       base:

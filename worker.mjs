@@ -198,7 +198,7 @@ export default {
    const headers={'Content-Type':type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff',...(etag?{ETag:etag}:{})};
    if(etag&&req.headers.get('If-None-Match')===etag)return new Response(null,{status:304,headers});
    const binary=()=>Uint8Array.from(atob(body),c=>c.charCodeAt(0));
-   const payload=type==="application/wasm"?new Blob([binary()]).stream().pipeThrough(new DecompressionStream("gzip")):type==="image/png"?binary():body;
+   const payload=type==="application/wasm"?new Blob([binary()]).stream().pipeThrough(new DecompressionStream("gzip")):type==="image/png"||type==="image/x-icon"?binary():body;
    return new Response(payload,{headers});
   }
   if(/^\/api\/journey\/ember-[A-Za-z0-9_-]+-\d{8}$/.test(path))return emberJourney(path.split('/').pop());
@@ -241,9 +241,18 @@ export default {
    const extra=await ember;
    if(extra){
     if(stops){
-     const existing=data.Stops?.Stop||[],known=new Set(existing.map(s=>s.StopLabel));
-     data.Stops={Stop:[...existing,...extra.Stops.Stop.filter(s=>!known.has(s.StopLabel))]};
-     data.Events={Event:[...(data.Events?.Event||[]),...extra.Events.Event]};
+     const existing=data.Stops?.Stop||[],byId=new Map(existing.map(s=>[s.StopLabel,s]));
+     const extraStops=[];
+     for(const s of extra.Stops.Stop){
+      const match=byId.get(s.StopLabel);
+      if(!match)extraStops.push(s);
+      else if(typeof match.WalkLeg?.LegPath?.TotalDistance!=='number'&&s.WalkLeg)match.WalkLeg=s.WalkLeg;
+     }
+     data.Stops={Stop:[...existing,...extraStops]};
+     const timeKey=e=>e.EstimatedDepartureTime?.value||e.ScheduledDepartureTime?.value||'';
+     const merged=[...(data.Events?.Event||[]),...extra.Events.Event];
+     merged.sort((a,b)=>timeKey(a).localeCompare(timeKey(b)));
+     data.Events={Event:merged};
      if(data.ResponseMessages)delete data.ResponseMessages;
     }else data.services=[...(data.services||[]),...extra.services];
    }

@@ -85,12 +85,18 @@ window.mountMap = async (load,bearing,process) => {
    if(moved)viewport.scrollTop+=moved.getBoundingClientRect().top-before;
   }
  }
- let strokes=[],dots=[],geometry='',lastSplit=-1,lastStyle='';
+ function lineKey(line){
+  const n=line.length;
+  if(!n)return '0';
+  const a=line[0],m=line[n>>1],b=line[n-1];
+  return n+':'+a[0]+','+a[1]+':'+m[0]+','+m[1]+':'+b[0]+','+b[1];
+ }
+ let strokes=[],dots=[],geometry='',lastSplit=-1,lastStyle='',lastHeading='';
  function resetPath(){
   route.clearLayers();strokes=[];dots=[];geometry='';lastSplit=-1;lastStyle='';
  }
  function trace(line,split,ink,dashed){
-  const shape=JSON.stringify(line);
+  const shape=lineKey(line);
   if(!strokes.length){
    strokes=['#98a6b5',ink].map(color=>L.polyline([],{color,weight:5,opacity:.92,interactive:false}).addTo(route));
   }
@@ -246,23 +252,29 @@ window.mountMap = async (load,bearing,process) => {
    resetPath();routeId=nextRoute;focus=true;
    rows.replaceChildren();rows.scrollTop=0;
   }
-  if(!active)return;
+  if(!active){lastHeading='';return}
   if(changed){appActions(active);sheet.open()}
   rows.ariaLabel=active.line?'Journey stops':'Departures';
   const h=$('#detail h2'),heading=element('div','','');
+  let headingKey;
   if(active.line){
-   heading.append(badge(active.line),element('span','heading',active.title));
-   const summary=element('small','summary',active.planned?departure.time:active.stale?'Last known position · '+(age(active)||'offline'):[active.rows[0].replace('At least · ','At least '),age(active)].filter(Boolean).join(' · '));
-   summary.prepend(icon('clock'));heading.lastElementChild.append(summary);
+   const summaryText=active.planned?departure.time:active.stale?'Last known position · '+(age(active)||'offline'):[active.rows[0].replace('At least · ','At least '),age(active)].filter(Boolean).join(' · ');
+   headingKey='L:'+active.line+':'+active.title+':'+summaryText;
+   if(headingKey!==lastHeading){
+    heading.append(badge(active.line),element('span','heading',active.title));
+    const summary=element('small','summary',summaryText);
+    summary.prepend(icon('clock'));heading.lastElementChild.append(summary);
+   }
    if(changed)rows.append(element('section','timeline loading','Loading journey…'));
    draw(active,revision);
   }else{
-   heading.append(icon('stop'),element('span','heading',active.title));
+   headingKey='S:'+active.title;
+   if(headingKey!==lastHeading)heading.append(icon('stop'),element('span','heading',active.title));
    const list=document.createElement('div');
    board(active,list);
    reconcile(rows,list);focus=false;
   }
-  if(h.innerHTML!==heading.innerHTML)h.replaceChildren(...heading.childNodes);
+  if(headingKey!==lastHeading){lastHeading=headingKey;h.replaceChildren(...heading.childNodes)}
  }
  async function update(k){
   if(document.hidden)return;
@@ -292,6 +304,7 @@ window.mountMap = async (load,bearing,process) => {
  },stopSelection:()=>$('#close').click(),cancelLocate,apply:()=>render()});
  render();
  setInterval(()=>{
+  if(document.hidden)return;
   const now=Date.now();let changed=false;
   for(const p of cache.buses.values()){
    const stamp=Number(p.trip.lastSeenAtTelemetrySource||p.trip.updateTime)||p.fetched;

@@ -40,6 +40,7 @@ extern "C" {
     fn UIApplicationMain(argc: i32, argv: *mut *mut c_char, principal: Id, delegate: Id) -> i32;
     fn objc_autoreleasePoolPush() -> Id;
     fn objc_autoreleasePoolPop(p: Id);
+    fn UIAccessibilityIsReduceMotionEnabled() -> bool;
 }
 unsafe fn class(s: &str) -> Id {
     objc_getClass(CString::new(s).unwrap().as_ptr())
@@ -62,6 +63,23 @@ unsafe fn new(s: &str) -> Id {
 }
 unsafe fn release(obj: Id) {
     msg!(obj,"release"=>())
+}
+// Apply a subtle fade transition when the user has not enabled Reduce Motion.
+unsafe fn subtle_fade(view: Id, duration: f64) {
+    if view.is_null() || UIAccessibilityIsReduceMotionEnabled() {
+        return;
+    }
+    let layer = msg!(view,"layer"=>Id);
+    if layer.is_null() {
+        return;
+    }
+    let transition = msg!(class("CATransition"),"animation"=>Id);
+    if transition.is_null() {
+        return;
+    }
+    msg!(transition,"setType:"=>(),ns("fade")=>Id);
+    msg!(transition,"setDuration:"=>(),duration=>f64);
+    msg!(layer,"addAnimation:forKey:"=>(),transition=>Id,ns("busmapFade")=>Id);
 }
 unsafe fn get(path: &str) -> Option<Vec<u8>> {
     download(&format!("https://busapp.benjs.uk/api/{path}"))
@@ -280,6 +298,7 @@ unsafe fn show(s: &mut State, p: &Value) {
     if msg!(s.sheet.view,"isHidden"=>bool) {
         s.sheet.layout(s.panel, s.board, false);
         msg!(s.sheet.view,"setHidden:"=>(),false=>bool);
+        subtle_fade(s.sheet.view, 0.18);
     }
     s.sheet
         .set_back(!p["trip"].is_null() && !s.departure.is_null() && !s.origin.is_null());
@@ -717,13 +736,16 @@ unsafe fn receive(s: &mut State, data: Value) {
             p["stale"] = json!(stale);
             let glyph = bus_glyph(p);
             let annotation = ptr as Id;
+            let view = msg!(s.map,"viewForAnnotation:"=>Id,annotation=>Id);
             if !msg!(msg!(annotation,"subtitle"=>Id),"isEqualToString:"=>bool,ns(&glyph)=>Id) {
                 msg!(annotation,"setSubtitle:"=>(),ns(&glyph)=>Id);
-                let view = msg!(s.map,"viewForAnnotation:"=>Id,annotation=>Id);
-                style_bus(view, &glyph);
+                if !view.is_null() {
+                    style_bus(view, &glyph);
+                }
             }
-            let view = msg!(s.map,"viewForAnnotation:"=>Id,annotation=>Id);
-            msg!(view,"setHidden:"=>(),stale&&!s.app.stale()&&p["id"]!=s.selected=>bool);
+            if !view.is_null() {
+                msg!(view,"setHidden:"=>(),stale&&!s.app.stale()&&p["id"]!=s.selected=>bool);
+            }
         }
         if p["id"] == s.selected && (!bus || buses) {
             s.focused_update = Some(p.clone());
@@ -785,6 +807,9 @@ fn bus_glyph(p: &Value) -> String {
     )
 }
 unsafe fn style_bus(view: Id, label: &str) {
+    if view.is_null() {
+        return;
+    }
     let stale = label.starts_with('·');
     msg!(view,"setMarkerTintColor:"=>(),msg!(class("UIColor"),if stale{"systemGrayColor"}else{"systemIndigoColor"}=>Id)=>Id);
     msg!(view,"setGlyphText:"=>(),ns(label.trim_start_matches('·'))=>Id);
@@ -932,10 +957,26 @@ unsafe extern "C" fn launch(delegate: Id, _: Id, _: Id, _: Id) -> bool {
     msg!(layer,"setShadowOpacity:"=>(),0.12f32=>f32);
     msg!(layer,"setShadowRadius:"=>(),10.=>f64);
     msg!(layer,"setShadowOffset:"=>(),Size{w:0.,h:4.}=>Size);
+    let mark = new("UIView");
+    msg!(mark,"setFrame:"=>(),Rect{x:12.,y:12.,w:32.,h:32.}=>Rect);
+    msg!(mark,"setBackgroundColor:"=>(),msg!(class("UIColor"),"colorWithRed:green:blue:alpha:"=>Id,1.0=>f64,0.471=>f64,0.298=>f64,1.0=>f64)=>Id);
+    let mark_layer = msg!(mark,"layer"=>Id);
+    msg!(mark_layer,"setCornerRadius:"=>(),9.=>f64);
+    msg!(mark_layer,"setMasksToBounds:"=>(),true=>bool);
+    let glyph = new("UIImageView");
+    msg!(glyph,"setFrame:"=>(),Rect{x:6.,y:6.,w:20.,h:20.}=>Rect);
+    msg!(glyph,"setTintColor:"=>(),msg!(class("UIColor"),"whiteColor"=>Id)=>Id);
+    msg!(glyph,"setContentMode:"=>(),1=>isize);
+    msg!(glyph,"setImage:"=>(),msg!(class("UIImage"),"systemImageNamed:"=>Id,ns("bus.fill")=>Id)=>Id);
+    msg!(mark,"addSubview:"=>(),glyph=>Id);
+    release(glyph);
+    msg!(mark,"setAccessibilityElementsHidden:"=>(),true=>bool);
+    msg!(toolbar,"addSubview:"=>(),mark=>Id);
+    release(mark);
     let title = new("UILabel");
     msg!(title,"setText:"=>(),ns("Busmap")=>Id);
     app::dynamic(title, "UICTFontTextStyleHeadline");
-    msg!(title,"setFrame:"=>(),Rect{x:14.,y:0.,w:bounds.w-200.,h:56.}=>Rect);
+    msg!(title,"setFrame:"=>(),Rect{x:52.,y:0.,w:bounds.w-238.,h:56.}=>Rect);
     msg!(toolbar,"addSubview:"=>(),title=>Id);
     release(title);
     let nearby = app::button(delegate, "List", 8);

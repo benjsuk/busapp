@@ -88,6 +88,7 @@ pub(super) unsafe extern "C" fn resize(_: Id, _: Id, sender: Id) {
             msg!(sender,"direction"=>usize) == 4
         };
         if full != s.sheet.full {
+            subtle_fade(s.sheet.view, 0.18);
             s.sheet.layout(s.panel, s.board, full)
         }
     });

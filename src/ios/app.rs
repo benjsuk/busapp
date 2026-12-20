@@ -68,6 +68,7 @@ pub(super) struct App {
     next_walk: Instant,
     search_task: Id,
     screen: usize,
+    last_screen: usize,
     request: u64,
     prefs: Value,
     points: [Value; 3],
@@ -126,6 +127,7 @@ impl App {
             next_walk: Instant::now(),
             search_task: null_mut(),
             screen: 0,
+            last_screen: 0,
             request: 0,
             prefs,
             points: [Value::Null, Value::Null, Value::Null],
@@ -226,6 +228,8 @@ pub(super) unsafe fn render(s: &mut State) {
 }
 unsafe fn render_inner(s: &mut State, preserve_field: bool) {
     let a = &mut s.app;
+    let screen_changed = a.last_screen != a.screen;
+    a.last_screen = a.screen;
     if a.screen != 0 {
         if s.sheet.full {
             s.sheet.layout(s.panel, s.board, false)
@@ -236,6 +240,9 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
     msg!(s.sheet.view,"setAccessibilityElementsHidden:"=>(),a.screen!=0=>bool);
     a.apply(s.map);
     msg!(a.view,"setHidden:"=>(),a.screen==0=>bool);
+    if screen_changed && a.screen != 0 {
+        subtle_fade(a.view, 0.16);
+    }
     a.actions.clear();
     if !preserve_field {
         a.field = null_mut();
@@ -348,6 +355,13 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                             24.,
                         )
                     }
+                    let operator = l["operator"].as_str().unwrap_or("Bus");
+                    let dest = l["destination"].as_str().unwrap_or("");
+                    let booking = if operator == "Ember" {
+                        " · Check booking at ember.to"
+                    } else {
+                        ""
+                    };
                     a.row(
                         &format!(
                             "{}  ·  {}  ·  {}",
@@ -357,6 +371,13 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                         ),
                         json!(["map", l["from"]]),
                     );
+                    if !dest.is_empty() || operator == "Ember" {
+                        a.label(
+                            &format!("{operator} {} towards {dest}{booking}", l["line"].as_str().unwrap_or("")),
+                            14.,
+                            24.,
+                        );
+                    }
                     a.row(
                         &format!(
                             "{}  ·  {}",
@@ -640,7 +661,7 @@ unsafe fn search(s: &mut State) {
             .collect();
         let walking = walk.and_then(|job| job.join().ok()).flatten();
         let answer = planner::search(
-            &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"hubs":changes,"direct":direct,"walking":walking,"busAvailable":bus_available}),
+            &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"hubs":changes,"direct":direct,"walking":walking,"fromPoint":from,"toPoint":to,"busAvailable":bus_available}),
         );
         let _ = tx.send(json!({"request":request,"plan":answer}));
         objc_autoreleasePoolPop(pool);
@@ -676,7 +697,7 @@ pub(super) unsafe fn receive(s: &mut State, data: &Value) {
             "No matching journeys. Try another stop or time."
         } else if a.results["busAvailable"] == false {
             "Bus timetables unavailable · Walking times are approximate."
-        } else if a.results["walkingAvailable"] == false {
+        } else if a.results["walkingAvailable"] == false && a.results["walkingTooFar"] != true {
             "Walking route unavailable · Scheduled UK times."
         } else {
             "Scheduled UK times · Walking times are approximate."

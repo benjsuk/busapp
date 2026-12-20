@@ -14,7 +14,7 @@ body[data-accent=forest]{--accent:#007363;--wash:#e1f6ef}
 #page .favourite{margin-left:auto}.favourite[aria-pressed=true] path{fill:currentColor}
 #page .pair,.options,.itinerary,.placeSearch{background:white;border:1px solid #e3eaf0;border-radius:20px;box-shadow:0 2px 4px #29455904;margin-bottom:12px}
 #page button,.later,.toggle{display:flex;align-items:center;gap:10px;min-height:44px;background:transparent;text-align:left;font-size:15px}
-#page button:active,#tabs button:active,.stopActions button:active{opacity:.65}
+#page button:active,#tabs button:active,.stopActions button:active{opacity:.68;transform:scale(.985)}
 #page .primary,#confirmPick{justify-content:center;background:var(--accent);border-radius:16px;font-size:16px;color:white;min-height:52px}
 #page .primary{width:100%}
 #page .primary:disabled{opacity:.65}
@@ -76,7 +76,19 @@ body[data-accent=forest]{--accent:#007363;--wash:#e1f6ef}
  #panel.open #rows{height:min(22dvh,195px)}
  #panel.open #detail:has(.stopActions:not([hidden])) #rows{height:min(21dvh,180px)}
 }
-@media(prefers-reduced-motion:no-preference){#page:not([hidden]){animation:reveal .2s ease-out}}
+@media(prefers-reduced-motion:no-preference){
+ #page:not([hidden]){animation:reveal .2s ease-out}
+ #page button,#tabs button,.stopActions button,.choice,.later,.minor{transition:transform .12s ease,opacity .12s ease,background-color .16s ease,color .16s ease,box-shadow .16s ease}
+ #page .itinerary{transition:border-color .16s ease,box-shadow .16s ease}
+ #page .tripSummary>svg{transition:transform .18s cubic-bezier(.2,.85,.32,1)}
+ #page .steps{animation:stepsIn .16s ease-out}
+ .toggle input{transition:background-color .16s ease}
+ #toast:not([hidden]){animation:toastIn .18s cubic-bezier(.2,.85,.32,1)}
+ .departureDialog[open]{animation:dialogIn .18s cubic-bezier(.2,.85,.32,1)}
+ @keyframes stepsIn{from{opacity:.4;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
+ @keyframes toastIn{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+ @keyframes dialogIn{from{opacity:.3;transform:scale(.97) translateY(6px)}to{opacity:1;transform:scale(1) translateY(0)}}
+}
 .destination small.overdue,.departure strong.overdue{color:#ad4519}
 #page .walkBadge{display:grid;place-items:center;background:var(--wash);color:var(--accent);width:34px;height:34px;border-radius:12px;flex:none}
 

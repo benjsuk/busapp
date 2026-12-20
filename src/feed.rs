@@ -148,7 +148,13 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
                 };
                 let mut rows = vec![];
                 let mut departures = vec![];
-                for info in events_by_stop.get(id.as_str()).into_iter().flatten() {
+                let mut entries: Vec<(i64, usize, Value, String)> = vec![];
+                for (index, info) in events_by_stop
+                    .get(id.as_str())
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                {
                     let e = info.event;
                     if e["ScheduledDepartureTime"]["StopActivity"] == "setDownOnly" {
                         continue;
@@ -178,13 +184,20 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
                         ],
                     ))
                     .map(|t| t.timestamp_millis());
-                    departures.push(serde_json::json!({"scheduled":scheduled,"expected":expected,"tripId":trip["TripId"],"serviceId":trip["Service"]["ServiceId"],"line":trip["Service"]["ServiceNumber"],"operator":trip["Operator"].as_str().unwrap_or("Stagecoach"),"destination":trip["DestinationBoard"],"time":info.text,"calls":calls}));
-                    rows.push(format!(
+                    let sort_key = expected.or(scheduled).unwrap_or(i64::MAX);
+                    let dep = serde_json::json!({"scheduled":scheduled,"expected":expected,"tripId":trip["TripId"],"serviceId":trip["Service"]["ServiceId"],"line":trip["Service"]["ServiceNumber"],"operator":trip["Operator"].as_str().unwrap_or("Stagecoach"),"destination":trip["DestinationBoard"],"time":info.text,"calls":calls});
+                    let row = format!(
                         "{}   {}   ·   {}",
                         field(e, &["/Trip/Service/ServiceNumber"]),
                         field(e, &["/Trip/DestinationBoard", "/Trip/Service/Description"]),
                         info.text
-                    ));
+                    );
+                    entries.push((sort_key, index, dep, row));
+                }
+                entries.sort_by_key(|(sort_key, index, _, _)| (*sort_key, *index));
+                for (_, _, dep, row) in entries {
+                    departures.push(dep);
+                    rows.push(row);
                 }
                 if rows.is_empty() {
                     rows.push("No departures returned for this stop".into())
@@ -305,4 +318,21 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
 fn timetable() {
     let v = serde_json::json!({"Departure":{"TimetabledTime":{"value":"2026-07-01T10:00:00Z"},"EstimatedTime":"2026-07-01T10:04:00Z"}});
     assert_eq!(departure(&v), "11:04 · 4 min late · scheduled 11:00");
+}
+#[test]
+fn shared_stop_departures_sort_chronologically() {
+    let data = serde_json::json!({
+        "Stops": {"Stop": [{"StopLabel": "670084909", "Name": "Nairn, Bus Station", "Geocode": {"Latitude": 57.5848, "Longitude": -3.8709}}]},
+        "Events": {"Event": [
+            {"StopLabel": "670084909", "Trip": {"TripId": "sc-1", "DestinationBoard": "Elgin", "Service": {"ServiceId": "S10", "ServiceNumber": "10"}}, "ScheduledDepartureTime": {"value": "2026-12-19T23:37:00Z"}},
+            {"StopLabel": "670084909", "Trip": {"TripId": "em-1", "Operator": "Ember", "DestinationBoard": "Aberdeen", "Service": {"ServiceId": "ember-E7", "ServiceNumber": "E7"}}, "ScheduledDepartureTime": {"value": "2026-12-19T22:44:00Z"}, "EstimatedDepartureTime": {"value": "2026-12-19T22:49:00Z"}}
+        ]}
+    });
+    let pins = parse(&data, false).unwrap();
+    let deps = &pins[0].departures;
+    assert_eq!(deps.len(), 2);
+    assert_eq!(deps[0]["operator"], "Ember");
+    assert_eq!(deps[0]["line"], "E7");
+    assert_eq!(deps[1]["operator"], "Stagecoach");
+    assert_eq!(deps[1]["line"], "10");
 }
