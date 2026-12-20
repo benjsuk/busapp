@@ -363,7 +363,7 @@ unsafe fn show(s: &mut State, p: &Value) {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
         && !(key.starts_with("sc-")
-            && key.len() <= 300
+            && key.len() <= 360
             && key
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_~".contains(&b)))
@@ -395,6 +395,7 @@ unsafe fn show(s: &mut State, p: &Value) {
                 .and_then(|b| String::from_utf8(b).ok())
                 .map(Arc::from)
         });
+        let fetched = fetched && xml.is_some();
         let xml = xml.or_else(|| {
             if !planned {
                 return None;
@@ -494,7 +495,8 @@ unsafe extern "C" fn renderer(_: Id, _: Id, _: Id, line: Id) -> Id {
     let obj = msg!(obj,"initWithPolyline:"=>Id,line=>Id);
     let title = msg!(line,"title"=>Id);
     let passed = msg!(title,"isEqualToString:"=>bool,ns("passed")=>Id);
-    let color = msg!(class("UIColor"),if passed {"systemGray2Color"} else {"systemBlueColor"}=>Id);
+    let walking = msg!(title,"isEqualToString:"=>bool,ns("walk")=>Id);
+    let color = msg!(class("UIColor"),if passed {"systemGray2Color"} else if walking {"systemTealColor"} else {"systemBlueColor"}=>Id);
     msg!(obj,"setStrokeColor:"=>(),color=>Id);
     msg!(obj,"setLineJoin:"=>(),1=>isize);
     msg!(obj,"setLineCap:"=>(),1=>isize);
@@ -554,7 +556,125 @@ unsafe fn timeline_text(panel: Id, text: &str) {
     msg!(panel,"setAttributedText:"=>(),value=>Id);
     release(value);
 }
+unsafe fn start_itinerary(s: &mut State, segments: Value) {
+    s.selected = "plan-preview".into();
+    s.origin = Value::Null;
+    s.departure = Value::Null;
+    s.locating = false;
+    s.route_version += 1;
+    s.last_shape.clear();
+    clear_route(s.map);
+    s.sheet.layout(s.panel, s.board, false);
+    s.sheet.set_back(false);
+    msg!(s.sheet.view,"setHidden:"=>(),false=>bool);
+    msg!(s.board,"setHidden:"=>(),true=>bool);
+    msg!(s.panel,"setHidden:"=>(),false=>bool);
+    timeline_text(s.panel, "Loading journey…");
+    let mut south = 90_f64;
+    let mut north = -90_f64;
+    let mut west = 180_f64;
+    let mut east = -180_f64;
+    for segment in segments.as_array().into_iter().flatten() {
+        for key in ["from", "to"] {
+            if let (Some(lat), Some(lng)) =
+                (segment[key]["lat"].as_f64(), segment[key]["lng"].as_f64())
+            {
+                south = south.min(lat);
+                north = north.max(lat);
+                west = west.min(lng);
+                east = east.max(lng);
+            }
+        }
+    }
+    if south <= north && west <= east {
+        let region = Region {
+            center: Coord {
+                lat: (south + north) / 2.,
+                lng: (west + east) / 2.,
+            },
+            span: Coord {
+                lat: ((north - south) * 1.6).max(0.005),
+                lng: ((east - west) * 1.6).max(0.005),
+            },
+        };
+        msg!(s.map,"setRegion:animated:"=>(),region=>Region,true=>bool);
+    }
+    let tx = s.tx.clone();
+    let version = s.route_version;
+    thread::spawn(move || {
+        let pool = objc_autoreleasePoolPush();
+        let mut paths = Vec::new();
+        let mut missed = 0;
+        let mut last_walk = Instant::now() - Duration::from_secs(1);
+        for seg in segments.as_array().into_iter().flatten() {
+            let path = if seg["mode"] == "walk" {
+                thread::sleep(Duration::from_secs(1).saturating_sub(last_walk.elapsed()));
+                last_walk = Instant::now();
+                seg["url"]
+                    .as_str()
+                    .and_then(|url| download(url))
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                    .map(|data| {
+                        crate::planner::segment_geometry(&json!({"segment":seg,"data":data}))
+                    })
+            } else {
+                seg["key"]
+                    .as_str()
+                    .and_then(|key| get(&format!("journey/{key}")))
+                    .and_then(|bytes| String::from_utf8(bytes).ok())
+                    .map(|xml| crate::planner::segment_geometry(&json!({"segment":seg,"xml":xml})))
+            };
+            if let Some(path) = path.filter(|p| p.as_array().is_some_and(|a| a.len() > 1)) {
+                paths.push(json!({"mode":seg["mode"],"line":path}));
+            } else {
+                missed += 1;
+            }
+        }
+        let _ = tx.send(json!({"itineraryPreview":version,"paths":paths,"missing":missed}));
+        objc_autoreleasePoolPop(pool);
+    });
+}
 unsafe fn receive(s: &mut State, data: Value) {
+    if let Some(version) = data["itineraryPreview"].as_u64() {
+        if s.selected != "plan-preview" || s.route_version != version {
+            return;
+        }
+        clear_route(s.map);
+        let mut walking = false;
+        for segment in data["paths"].as_array().into_iter().flatten() {
+            let coords: Vec<Coord> = segment["line"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| {
+                    Some(Coord {
+                        lat: p[0].as_f64()?,
+                        lng: p[1].as_f64()?,
+                    })
+                })
+                .collect();
+            if coords.len() < 2 {
+                continue;
+            }
+            let is_walk = segment["mode"] == "walk";
+            walking |= is_walk;
+            let line = msg!(class("MKPolyline"),"polylineWithCoordinates:count:"=>Id,coords.as_ptr()=>*const Coord,coords.len()=>usize);
+            msg!(line,"setTitle:"=>(),ns(if is_walk {"walk"} else {"upcoming"})=>Id);
+            msg!(s.map,"addOverlay:"=>(),line=>Id);
+        }
+        let mut title = if data["missing"].as_u64().unwrap_or_default() > 0 {
+            "Journey · Some route segments unavailable".to_string()
+        } else {
+            "Journey · Bus and walking routes".to_string()
+        };
+        if walking {
+            title.push_str(
+                "\nWalking: OSRM · © OpenStreetMap contributors\nhttps://www.openstreetmap.org/",
+            );
+        }
+        timeline_text(s.panel, &title);
+        return;
+    }
     if data.get("request").is_some() {
         app::receive(s, &data);
         return;

@@ -44,5 +44,8 @@ for event in events:
     if len(matched)>=5:
         break
 assert matched, "No matching Stagecoach routes from the official archive"
-assert b"busmap-43" in get("/sw.js")
+import re
+from pathlib import Path
+version = re.search(r'^version = "([^"]+)"',Path("Cargo.toml").read_text(),re.M).group(1)
+assert ("busmap-"+version).encode() in get("/sw.js")
 print("Live published route previews verified:",sorted(matched))

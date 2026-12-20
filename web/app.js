@@ -1,5 +1,5 @@
 const preferences={auto:true,stale:true,direct:false,style:'simple',accent:'ocean'};
-function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopSelection,cancelLocate,apply}){
+function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopSelection,cancelLocate,apply,showJourney}){
  const $=s=>document.querySelector(s),page=$('#page'),tabs=$('#tabs');
  const el=(tag,cls='',text='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;return n};
  const btn=(label,fn,symbol,cls='')=>{
@@ -439,6 +439,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    b.append(icon('arrow'));card.append(b);
    if(i===expanded){
     const trip=el('div','steps');
+    trip.append(btn('Show journey on map',()=>{const segments=process('mapSegments',{route:r,from,to});show('Map');cancelLocate();showJourney(segments)},'map','primary'));
     const step=(sym,text,p)=>{
      const n=p?btn(text,()=>move(p),sym,'step'):el('div','step',text);
      if(!p)n.prepend(icon(sym));else n.append(icon('arrow'));trip.append(n);

@@ -184,13 +184,13 @@ async function emberJourney(id){
 
 const stagecoachBase='https://raw.githubusercontent.com/benjsuk/busapp/stagecoach-data/';
 async function stagecoachIndex(path){
- const r=await fetch(stagecoachBase+path+'.json',{signal:AbortSignal.timeout(7000),cf:{cacheTtl:3600,cacheEverything:true}});
+ const r=await fetch(stagecoachBase+path+'.json',{signal:AbortSignal.timeout(7000),cf:{cacheTtlByStatus:{'200-299':3600,'404':0,'500-599':0},cacheEverything:true}});
  return r.ok?await r.json():null;
 }
 async function stagecoachJourney(key){
- const match=key.match(/^sc-([A-Za-z0-9_-]{1,40})~([A-Za-z0-9_-]{1,40})~([A-Za-z0-9_-]{1,40})~(\d{13})~([IOU])~([a-f0-9]{0,128})$/);
+ const match=key.match(/^sc-([A-Za-z0-9_-]{1,40})~([A-Za-z0-9_-]{1,40})~([A-Za-z0-9_-]{1,40})~(\d{13})~([IOU])~([a-f0-9]{0,128})(?:~([A-Za-z0-9_-]{1,40})~(\d{13}))?$/);
  if(!match)return new Response('Invalid trip',{status:400});
- const [,line,trip,stop,stamp,direction,destinationHex]=match,at=Number(stamp);
+ const [,line,trip,stop,stamp,direction,destinationHex,hintStop,hintStamp]=match,at=Number(stamp);
  const destination=new TextDecoder().decode(Uint8Array.from(destinationHex.match(/../g)||[],p=>parseInt(p,16))).trim().toLowerCase();
  const variants=await stagecoachIndex('route/'+line.toUpperCase());
  if(!variants?.length)return new Response('Route unavailable',{status:404});
@@ -200,25 +200,27 @@ async function stagecoachJourney(key){
  const prev=new Date(Date.parse(date+'T00:00:00Z')-86400000).toISOString().slice(0,10);
  const candidates=[];
  for(const variant of variants){
-  const [id,departure,offsets,start,end,dir,dest,code,stopIds,terminal]=variant;
+  const [id,departure,offsets,start,end,dir,dest,code,stopIds,terminal,days=127]=variant;
   if(direction!=='U'&&dir!==(direction==='I'?'inbound':'outbound'))continue;
   for(const day of [date,prev]){
-   if(day<start||day>end)continue;
+   if(day<start||day>end||!(days&(1<<new Date(day+"T12:00:00Z").getUTCDay())))continue;
    for(let i=0;i<stopIds.length;i++){
     if(stopIds[i]!==stop)continue;
     const time=emberTime(day.replaceAll('-',''),departure+offsets[i]);
     const error=Math.abs(time-at);
-    if(error<=180000){
+    if(error<=480000){
      const destinationMatch=!!destination&&[dest,terminal].some(v=>String(v).toLowerCase().includes(destination));
-     candidates.push({variant,day,error,shift:at-time,codeMatch:code===trip,destinationMatch});
+     let hintError=Infinity;
+     if(hintStop)for(let h=0;h<stopIds.length;h++)if(stopIds[h]===hintStop)hintError=Math.min(hintError,Math.abs((offsets[h]-offsets[i])*1000-(Number(hintStamp)-at)));
+     candidates.push({variant,day,error,shift:at-time,codeMatch:code===trip,destinationMatch,hintError});
     }
    }
   }
  }
- candidates.sort((a,b)=>a.error-b.error||Number(b.codeMatch)-Number(a.codeMatch)||Number(b.destinationMatch)-Number(a.destinationMatch)||b.variant[3].localeCompare(a.variant[3]));
+ candidates.sort((a,b)=>Number(b.hintError<=120000)-Number(a.hintError<=120000)||a.error-b.error||Number(b.codeMatch)-Number(a.codeMatch)||Number(b.destinationMatch)-Number(a.destinationMatch)||b.variant[3].localeCompare(a.variant[3]));
  const best=candidates[0];
  if(!best)return new Response('Matching route unavailable',{status:404});
- const conflicting=candidates.some(c=>c.error===best.error&&c.codeMatch===best.codeMatch&&c.destinationMatch===best.destinationMatch&&c.variant[3]===best.variant[3]&&c.variant[0]!==best.variant[0]);
+ const conflicting=candidates.some(c=>(c.hintError<=120000)===(best.hintError<=120000)&&c.error===best.error&&c.codeMatch===best.codeMatch&&c.destinationMatch===best.destinationMatch&&c.variant[3]===best.variant[3]&&c.variant[0]!==best.variant[0]);
  if(conflicting)return new Response('Matching route ambiguous',{status:404});
  best.shape=await stagecoachIndex('shape/'+best.variant[0]);
  if(!best.shape)return new Response('Route unavailable',{status:404});
@@ -226,7 +228,7 @@ async function stagecoachJourney(key){
  const start=emberTime(best.day.replaceAll('-',''),departure)+best.shift;
  const points=shape.map(p=>p[1]+','+p[0]).join(' ');
  const stops=calls.map((c,i)=>'<Placemark><name>'+escapeXml(c[1])+'</name><description>'+(start+offsets[i]*1000)+'</description><Point><coordinates>'+c[3]+','+c[2]+'</coordinates></Point></Placemark>').join('');
- return new Response('<kml><Document><Placemark><LineString><coordinates>'+points+'</coordinates></LineString></Placemark>'+stops+'</Document></kml>',{headers:{'Content-Type':'application/vnd.google-earth.kml+xml','Cache-Control':'public, max-age=3600'}});
+ return new Response('<kml><Document><Placemark><LineString><coordinates>'+points+'</coordinates></LineString></Placemark>'+stops+'</Document></kml>',{headers:{'Content-Type':'application/vnd.google-earth.kml+xml','Cache-Control':'no-store'}});
 }
 
 export default {

@@ -105,6 +105,8 @@ struct Call {
     line: String,
     dest: String,
     operator: String,
+    trip: Value,
+    scheduled: Option<i64>,
 }
 fn calls(d: &Value) -> Vec<Call> {
     let stops: HashMap<_, _> = d["Stops"]["Stop"]
@@ -121,7 +123,7 @@ fn calls(d: &Value) -> Vec<Call> {
  let pickup=a["StopActivity"]=="pickUpOnly"||b["StopActivity"]=="pickUpOnly";
  let drop=a["StopActivity"]=="setDownOnly"||b["StopActivity"]=="setDownOnly";
  let walk=stop["WalkLeg"]["LegPath"]["TotalDistance"].as_f64()?;
- Some(Call{key,stop:json!({"id":stop["StopLabel"],"title":stop["Name"],"lat":stop["Geocode"]["Latitude"].as_f64()?,"lng":stop["Geocode"]["Longitude"].as_f64()?}),depart:if drop{None}else{ms(&e["EstimatedDepartureTime"]).or_else(||ms(b))},arrive:if pickup{None}else{ms(&e["EstimatedArrivalTime"]).or_else(||ms(a)).or_else(||ms(b))},walk:(walk/75.).ceil() as i64,line:s["ServiceNumber"].as_str()?.into(),dest:t["DestinationBoard"].as_str().unwrap_or("").into(),operator:t["Operator"].as_str().unwrap_or("Stagecoach").into()})
+ Some(Call{key,stop:json!({"id":stop["StopLabel"],"title":stop["Name"],"lat":stop["Geocode"]["Latitude"].as_f64()?,"lng":stop["Geocode"]["Longitude"].as_f64()?}),depart:if drop{None}else{ms(&e["EstimatedDepartureTime"]).or_else(||ms(b))},arrive:if pickup{None}else{ms(&e["EstimatedArrivalTime"]).or_else(||ms(a)).or_else(||ms(b))},walk:(walk/75.).ceil() as i64,line:s["ServiceNumber"].as_str()?.into(),dest:t["DestinationBoard"].as_str().unwrap_or("").into(),operator:t["Operator"].as_str().unwrap_or("Stagecoach").into(),trip:t.clone(),scheduled:ms(b).or_else(||ms(a))})
  }).collect()
 }
 #[derive(Clone, Copy)]
@@ -133,7 +135,11 @@ struct Leg<'a> {
 }
 impl Leg<'_> {
     fn data(&self) -> Value {
-        json!({"line":self.a.line,"operator":self.a.operator,"destination":self.a.dest,"from":self.a.stop,"to":self.b.stop,"start":self.start,"end":self.end,"depart":clock(self.start),"arrive":clock(self.end)})
+        let reference = self.a.scheduled.and_then(|at| {
+            let hint = self.b.stop["id"].as_str().zip(self.b.scheduled);
+            crate::feed::route_reference(&self.a.trip, self.a.stop["id"].as_str()?, at, hint)
+        });
+        json!({"routeRef":reference,"line":self.a.line,"operator":self.a.operator,"destination":self.a.dest,"from":self.a.stop,"to":self.b.stop,"start":self.start,"end":self.end,"depart":clock(self.start),"arrive":clock(self.end)})
     }
 }
 fn legs<'a>(a: &'a [Call], b: &'a [Call]) -> Vec<Leg<'a>> {
@@ -405,4 +411,80 @@ mod tests {
         assert_eq!(route["legs"].as_array().unwrap().len(), 3);
         assert_eq!(route["changes"], json!([7, 8]));
     }
+}
+
+/// Build the map segments for a selected itinerary, including each transfer walk.
+pub fn map_segments(d: &Value) -> Value {
+    let mut segments = Vec::new();
+    let mut walk = |from: &Value, to: &Value| {
+        if let Some(url) = walk_request(from, to) {
+            segments.push(json!({"mode":"walk","from":from,"to":to,"url":url.replace("overview=false","overview=full&geometries=geojson")}));
+        }
+    };
+    let route = &d["route"];
+    let legs = route["legs"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if legs.is_empty() {
+        walk(&d["from"], &d["to"]);
+        return json!(segments);
+    }
+    let mut previous = &d["from"];
+    for leg in legs {
+        if let Some(url) = walk_request(previous, &leg["from"]) {
+            if distance(previous, &leg["from"]) > 10. {
+                segments.push(json!({"mode":"walk","from":previous,"to":leg["from"],"url":url.replace("overview=false","overview=full&geometries=geojson")}));
+            }
+        }
+        let reference = leg["routeRef"]
+            .as_str()
+            .and_then(|r| r.strip_suffix(".kml"));
+        segments.push(json!({"mode":"bus","line":leg["line"],"from":leg["from"],"to":leg["to"],"key":reference}));
+        previous = &leg["to"];
+    }
+    if let Some(url) = walk_request(previous, &d["to"]) {
+        if distance(previous, &d["to"]) > 10. {
+            segments.push(json!({"mode":"walk","from":previous,"to":d["to"],"url":url.replace("overview=false","overview=full&geometries=geojson")}));
+        }
+    }
+    json!(segments)
+}
+/// Convert geometry from the routing service or the operator's published track,
+/// clipping each bus leg to its boarding and alighting points.
+pub fn segment_geometry(d: &Value) -> Value {
+    let seg = &d["segment"];
+    if seg["mode"] == "walk" {
+        if d["data"]["code"] != "Ok" {
+            return json!([]);
+        }
+        return json!(d["data"]["routes"][0]["geometry"]["coordinates"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Some([p[1].as_f64()?, p[0].as_f64()?]))
+            .collect::<Vec<_>>());
+    }
+    let route = crate::journey::route(&json!({"xml":d["xml"]}));
+    let Some(points) = route["line"].as_array() else {
+        return json!([]);
+    };
+    let nearest = |place: &Value, start: usize| {
+        points
+            .iter()
+            .enumerate()
+            .skip(start)
+            .map(|(i, p)| (i, distance(place, &json!({"lat":p[0],"lng":p[1]}))))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    };
+    let Some((start, a)) = nearest(&seg["from"], 0) else {
+        return json!([]);
+    };
+    let Some((end, b)) = nearest(&seg["to"], start + 1) else {
+        return json!([]);
+    };
+    if a > 150. || b > 150. {
+        return json!([]);
+    }
+    json!(points[start..=end])
 }

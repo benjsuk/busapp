@@ -341,6 +341,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                     19.,
                     36.,
                 );
+                a.row("Show journey on map", json!(["journeyMap", r]));
                 if r["mode"] == "walk" {
                     let metres = r["distanceMetres"].as_f64().unwrap_or_default();
                     let distance = if metres < 1000. {
@@ -824,6 +825,13 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                 let application = msg!(class("UIApplication"),"sharedApplication"=>Id);
                 let options = msg!(class("NSDictionary"),"dictionary"=>Id);
                 msg!(application,"openURL:options:completionHandler:"=>(),url=>Id,options=>Id,null_mut()=>Id);
+            }
+            "journeyMap" => {
+                let segments = planner::map_segments(
+                    &json!({"route":action[1],"from":a.points[0],"to":a.points[1]}),
+                );
+                a.screen = 0;
+                super::start_itinerary(s, segments);
             }
             "map" => {
                 a.screen = 0;

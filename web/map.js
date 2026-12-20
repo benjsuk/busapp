@@ -36,6 +36,12 @@ window.mountMap = async (load,bearing,process) => {
  let request=0,selected,timeout,locationDot,origin,departure,focus=true;
  models.stops={pins:[...cache.stops.values()],message:'Loading stops'};
  const route=L.layerGroup().addTo(map),patterns=new Map();
+ const itineraryLayer=L.layerGroup().addTo(map);let itineraryRequest;
+ const itineraryStatus=document.createElement("div");itineraryStatus.className="itineraryMap";itineraryStatus.hidden=true;
+ const itineraryText=document.createElement("span"),itineraryClose=document.createElement("button");itineraryClose.textContent="Close";itineraryClose.type="button";
+ itineraryStatus.append(itineraryText,itineraryClose);$("#panel").append(itineraryStatus);
+ function clearItinerary(){itineraryRequest?.abort();itineraryRequest=null;itineraryLayer.clearLayers();itineraryStatus.hidden=true;}
+ itineraryClose.onclick=clearItinerary;
  let revision=0,routeId;
  function age(p){
   const stamp=Number(p.trip?.lastSeenAtTelemetrySource||p.trip?.updateTime);
@@ -49,7 +55,7 @@ window.mountMap = async (load,bearing,process) => {
   return models.buses?.pins.find(p=>d.tripId&&d.serviceId&&p.trip.tripId===d.tripId&&p.trip.serviceId===d.serviceId);
  }
  function selectDeparture(d,p){
-  departure=d;origin=p;focus=true;
+  clearItinerary();departure=d;origin=p;focus=true;
   $('#filters input').value='';$('#buses').setAttribute('aria-pressed',true);
   const bus=match(d);selected=bus?.id;
   render();
@@ -213,7 +219,7 @@ window.mountMap = async (load,bearing,process) => {
      m=L.marker([p.lat,p.lng],{icon:marker,title:p.line+' '+p.title}).addTo(group);
      const id=p.id;
      m.on('click',()=>{
-      selected=id;origin=null;departure=null;focus=true;render();
+      clearItinerary();selected=id;origin=null;departure=null;focus=true;render();
       const stop=cache.stops.get(id);
       if(stop?.cached)refreshBoard(stop);
      });
@@ -291,15 +297,54 @@ window.mountMap = async (load,bearing,process) => {
    if(pending[k]&&!document.hidden)update(k);
   }
  }
+ async function showJourney(segments){
+  clearItinerary();
+  const controller=new AbortController();itineraryRequest=controller;
+  itineraryStatus.hidden=false;itineraryText.textContent='Loading journey…';
+  const endpoints=segments.flatMap(s=>[[s.from.lat,s.from.lng],[s.to.lat,s.to.lng]]);
+  if(endpoints.length){
+   const lats=endpoints.map(p=>p[0]),lngs=endpoints.map(p=>p[1]);
+   const span=Math.max(.001,Math.max(...lats)-Math.min(...lats),(Math.max(...lngs)-Math.min(...lngs))*.62);
+   const size=Math.min(map.getContainer().clientWidth,map.getContainer().clientHeight);
+   const zoom=Math.max(5,Math.min(17,Math.floor(Math.log2(360/span)+Math.log2(size/256)-2)));
+   map.setView([(Math.min(...lats)+Math.max(...lats))/2,(Math.min(...lngs)+Math.max(...lngs))/2],zoom);
+  }
+  let missing=0,lastWalk=0;
+  for(const segment of segments){
+   if(controller.signal.aborted)return;
+   try{
+    let path;
+    if(segment.mode==='walk'){
+     const wait=Math.max(0,1000-(Date.now()-lastWalk));if(wait)await new Promise(r=>setTimeout(r,wait));
+     if(controller.signal.aborted)return;
+     lastWalk=Date.now();
+     const r=await fetch(segment.url,{signal:controller.signal});if(!r.ok)throw Error();
+     path=process('segmentGeometry',{segment,data:await r.json()});
+    }else{
+     if(!segment.key)throw Error();
+     const r=await fetch('/api/journey/'+segment.key,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error();
+     path=process('segmentGeometry',{segment,xml:await r.text()});
+    }
+    if(controller.signal.aborted)return;
+    if(path.length<2)throw Error();
+    L.polyline(path,{color:segment.mode==='walk'?'#52758a':colour(segment.line),weight:segment.mode==='walk'?4:6,dashArray:segment.mode==='walk'?'5 6':null,opacity:.95,interactive:false}).addTo(itineraryLayer);
+   }catch{missing++}
+  }
+  if(controller.signal.aborted)return;
+  itineraryText.textContent=missing?'Journey · Some route segments unavailable':'Journey · Bus and walking routes';
+  if(segments.some(s=>s.mode==='walk')){
+   const credit=document.createElement('a');credit.href='https://www.openstreetmap.org/';credit.target='_blank';credit.rel='noreferrer';credit.textContent=' · Walking: OSRM / OSM';itineraryText.append(credit);
+  }
+ }
  const appActions=setupApp({map,cache,process,storage,searchLocation:()=>lastLocation||map.getCenter(),nearby:()=>{
   const c=map.getCenter(),pos=L.latLng(c.lat,c.lng);
   return [...cache.stops.values(),...cache.buses.values()].filter(p=>!p.line||preferences.stale||!p.stale)
    .map(p=>({...p,distance:Math.round(pos.distanceTo([p.lat,p.lng]))})).filter(p=>p.distance<=20000).sort((a,b)=>a.distance-b.distance);
  },openPin:p=>{
-   selected=p.id;origin=null;departure=null;focus=true;map.panTo([p.lat,p.lng]);render();
+   clearItinerary();selected=p.id;origin=null;departure=null;focus=true;map.panTo([p.lat,p.lng]);render();
    const stop=cache.stops.get(p.id);
    if(stop?.cached)refreshBoard(stop);
- },stopSelection:()=>$('#close').click(),cancelLocate,apply:()=>render()});
+ },stopSelection:()=>{clearItinerary();$('#close').click()},cancelLocate,apply:()=>render(),showJourney});
  render();
  setInterval(()=>{
   const now=Date.now();let changed=false;

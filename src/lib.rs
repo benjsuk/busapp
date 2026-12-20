@@ -42,6 +42,12 @@ pub fn model_value(kind: &str, d: &Value) -> Value {
     if kind == "board" {
         return board::visible(d);
     }
+    if kind == "mapSegments" {
+        return planner::map_segments(d);
+    }
+    if kind == "segmentGeometry" {
+        return planner::segment_geometry(d);
+    }
     if kind == "walkRequest" {
         return json!(planner::walk_request(&d["from"], &d["to"]));
     }

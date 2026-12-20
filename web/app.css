@@ -143,3 +143,6 @@ body[data-accent=forest]{--accent:#007363;--wash:#e1f6ef}
  #page .itinerary{animation:journeyIn .25s cubic-bezier(.2,.85,.32,1) both}
  @keyframes journeyIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
 }
+.itineraryMap:not([hidden]){display:flex;align-items:center;gap:10px;justify-content:space-between;padding:12px;background:#fff;border-radius:16px;margin-top:8px;box-shadow:0 4px 14px #142e4620;color:#142e46;font-size:14px}
+.itineraryMap button{padding:8px 12px;background:var(--wash);color:var(--accent)}
+.itineraryMap a{color:var(--accent)}

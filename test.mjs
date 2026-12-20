@@ -202,5 +202,14 @@ assert.equal(wholeRoute.rows.length,route.rows.length);
 assert.deepEqual(wholeRoute.line,route.line);
 const fallback=parse('scheduledJourney',{calls:[...scheduledDeparture.calls,...scheduledDeparture.calls],origin:[57.479,-4.222]});
 assert.equal(fallback.rows.length,1);
-assert.equal(parse('version',null),'0.3.1');
+assert.equal(parse('version',null),readFileSync('Cargo.toml','utf8').match(/^version = "([^"]+)"/m)[1]);
 console.log('Scheduled departure board KML exclusion, full preview, duplicate removal and version passed');
+
+const previewSegments=parse('mapSegments',{route:{legs:[{line:'3',from:{lat:57.479,lng:-4.222},to:{lat:57.48,lng:-4.22},routeRef:'sc-test.kml'}]},from:{lat:57.478,lng:-4.222},to:{lat:57.481,lng:-4.22}});
+assert.deepEqual(previewSegments.map(p=>p.mode),['walk','bus','walk']);
+assert.equal(previewSegments[1].key,'sc-test');
+assert.match(previewSegments[0].url,/geometries=geojson/);
+assert.deepEqual(parse('segmentGeometry',{segment:{mode:'walk'},data:{code:'Ok',routes:[{geometry:{coordinates:[[-4.222,57.479],[-4.22,57.48]]}}]}}),[[57.479,-4.222],[57.48,-4.22]]);
+const mapTrack='<Placemark><LineString><coordinates>-4.24,57.48 -4.23,57.48 -4.22,57.48 -4.21,57.48</coordinates></LineString></Placemark>';
+assert.deepEqual(parse('segmentGeometry',{segment:{mode:'bus',from:{lat:57.48,lng:-4.23},to:{lat:57.48,lng:-4.22}},xml:mapTrack}),[[57.48,-4.23],[57.48,-4.22]]);
+console.log('Selected journey bus clipping and walking geometry passed');

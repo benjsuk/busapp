@@ -25,6 +25,43 @@ fn field(v: &Value, keys: &[&str]) -> String {
         })
         .unwrap_or_default()
 }
+pub(crate) fn route_reference(
+    trip: &Value,
+    stop: &str,
+    at: i64,
+    hint: Option<(&str, i64)>,
+) -> Option<String> {
+    let code = trip["TripId"].as_str()?;
+    if code.starts_with("ember-") {
+        return Some(format!("{code}.kml"));
+    }
+    let service = trip["Service"]["ServiceNumber"].as_str()?;
+    let direction = match trip["Service"]["Direction"].as_str() {
+        Some("inbound") => "I",
+        Some("outbound") => "O",
+        _ => "U",
+    };
+    let safe = |v: &str| {
+        !v.is_empty()
+            && v.len() <= 40
+            && v.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    let hint_key = hint
+        .filter(|(id, _)| safe(id))
+        .map(|(id, t)| format!("~{id}~{t}"))
+        .unwrap_or_default();
+    let dest = trip["DestinationBoard"]
+        .as_str()
+        .unwrap_or("")
+        .as_bytes()
+        .iter()
+        .take(64)
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    (at > 0 && safe(code) && safe(service) && safe(stop))
+        .then(|| format!("sc-{service}~{code}~{stop}~{at}~{direction}~{dest}{hint_key}.kml"))
+}
 fn coords(v: &Value) -> Option<(f64, f64)> {
     let a = field(v, &["/latitude", "/Latitude", "/lat"])
         .parse::<f64>()
@@ -198,32 +235,15 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
                         continue;
                     }
                     let route_ref = scheduled.and_then(|at| {
-                        let code = trip["TripId"].as_str()?;
-                        let service = trip["Service"]["ServiceNumber"].as_str()?;
-                        let direction = match trip["Service"]["Direction"].as_str() {
-                            Some("inbound") => "I",
-                            Some("outbound") => "O",
-                            _ => "U",
-                        };
-                        let safe = |v: &str| {
-                            !v.is_empty()
-                                && v.len() <= 40
-                                && v.bytes()
-                                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-                        };
-                        let destination = trip["DestinationBoard"].as_str().unwrap_or("");
-                        let dest = destination
-                            .as_bytes()
+                        let hint = calls
                             .iter()
-                            .take(64)
-                            .map(|b| format!("{b:02x}"))
-                            .collect::<String>();
-                        (at > 0
-                            && safe(code)
-                            && safe(service)
-                            && safe(&id)
-                            && !code.starts_with("ember-"))
-                        .then(|| format!("sc-{service}~{code}~{id}~{at}~{direction}~{dest}.kml"))
+                            .filter_map(|call| {
+                                let other = call["stopId"].as_str()?;
+                                let t = call["scheduled"].as_i64()?;
+                                (other != id && (t - at).abs() <= 3_600_000).then_some((other, t))
+                            })
+                            .min_by_key(|(_, t)| (t - at).abs());
+                        route_reference(trip, &id, at, hint)
                     });
                     departures.push(serde_json::json!({"routeRef":route_ref,"scheduled":scheduled,"expected":expected,"tripId":trip["TripId"],"serviceId":trip["Service"]["ServiceId"],"line":trip["Service"]["ServiceNumber"],"operator":trip["Operator"].as_str().unwrap_or("Stagecoach"),"destination":trip["DestinationBoard"],"time":info.text,"calls":calls}));
                     rows.push(format!(

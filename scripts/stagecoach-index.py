@@ -35,6 +35,18 @@ def clock(value):
     h,m,s = map(int,value.split(":"))
     return h * 3600 + m * 60 + s
 
+def day_mask(trip):
+    days = trip.find("OperatingProfile/RegularDayType/DaysOfWeek")
+    if days is None:
+        return 127
+    order = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]
+    groups = {"MondayToFriday":range(1,6),"MondayToSaturday":range(1,7),"Weekend":(0,6),"MondayToSunday":range(7)}
+    mask=0
+    for child in days:
+        for day in groups.get(child.tag,[order.index(child.tag)] if child.tag in order else []):
+            mask |= 1 << day
+    return mask or 127
+
 def safe(value):
     return bool(re.fullmatch(r"[A-Za-z0-9_-]{1,40}", value))
 
@@ -111,14 +123,14 @@ for filename in archive.namelist():
                 wait=txt(override,"From/WaitTime") if override is not None else ""
                 elapsed+=seconds(wait or txt(link,"From/WaitTime"))+seconds(run or txt(link,"RunTime"))
                 offsets.append(elapsed)
-        index[(line.upper(),code)].append([key,departure,offsets,start,end,direction,txt(trip,"DestinationDisplay",dest)])
+        index[(line.upper(),code)].append([key,departure,offsets,start,end,direction,txt(trip,"DestinationDisplay",dest),day_mask(trip)])
 for key,shape in shapes.items():
     write("shape/"+key,shape)
 routes = defaultdict(list)
 for (line,code),variants in index.items():
     for variant in variants:
         calls=shapes[variant[0]][0]
-        routes[line].append([*variant,code,[c[0] for c in calls],calls[-1][1]])
+        routes[line].append([*variant[:7],code,[c[0] for c in calls],calls[-1][1],variant[7]])
 for line,variants in routes.items():
     write("route/"+line,variants)
 print(f"Indexed {len(shapes)} full route patterns and {len(index)} Stagecoach journey codes")
