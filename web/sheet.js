@@ -3,7 +3,7 @@
 function setupSheet(){
  const $=s=>document.querySelector(s);
  const detail=$('#detail'),grip=$('#grip'),rows=$('#rows'),panel=$('#panel');
- let expanded=false,drag,ignoreClick=false,returnTarget,motion;
+ let expanded=false,drag,ignoreClick=false,returnTarget,motion,frame=0;
  const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
  const background=()=>[$('#map'),$('#tabs'),$('#panel header'),$('#filters'),$('#status')];
  function settle(delta){
@@ -40,6 +40,7 @@ function setupSheet(){
   node.addEventListener('pointerdown',e=>{
    if(!e.isPrimary||e.button!==0)return;
    motion?.cancel();detail.style.transform='';
+   detail.classList.add('dragging');
    ignoreClick=false;drag={x:e.clientX,y:e.clientY,id:e.pointerId,at:performance.now(),offset:0};
    if(node.hasPointerCapture?.(e.pointerId)||e.isTrusted)node.setPointerCapture(e.pointerId);
   });
@@ -48,18 +49,21 @@ function setupSheet(){
    const dy=e.clientY-drag.y,dx=e.clientX-drag.x;
    if(Math.abs(dy)<Math.abs(dx)||Math.abs(dy)<5)return;
    drag.offset=expanded?Math.max(-8,dy):Math.max(-Math.min(220,innerHeight*.26),dy*.22);
-   detail.style.transform='translate3d(0,'+drag.offset+'px,0)';
+   if(frame)return;
+   frame=requestAnimationFrame(()=>{frame=0;if(drag)detail.style.transform='translate3d(0,'+drag.offset+'px,0)'});
   });
   node.addEventListener('pointerup',e=>{
    if(!drag||e.pointerId!==drag.id)return;
    const dy=e.clientY-drag.y,dx=e.clientX-drag.x;
    const elapsed=performance.now()-drag.at,offset=drag.offset,before=detail.getBoundingClientRect();drag=null;
+   if(frame)cancelAnimationFrame(frame),frame=0;
+   detail.classList.remove('dragging');
    ignoreClick=Math.hypot(dx,dy)>9;
    const threshold=elapsed<220?26:54,target=dy<0;
    if(Math.abs(dy)>threshold&&Math.abs(dy)>Math.abs(dx)&&target!==expanded)size(target,true,before);
    else settle(offset);
   });
-  node.addEventListener('pointercancel',()=>{const offset=drag?.offset||0;drag=null;settle(offset)});
+  node.addEventListener('pointercancel',()=>{const offset=drag?.offset||0;drag=null;if(frame)cancelAnimationFrame(frame),frame=0;detail.classList.remove('dragging');settle(offset)});
  }
  document.addEventListener('keydown',e=>{
   if(detail.hidden||panel.hidden)return;

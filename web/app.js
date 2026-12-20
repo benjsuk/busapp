@@ -500,19 +500,26 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const grab=btn(guideCard.classList.contains('expanded')?'Collapse journey':'Expand journey',()=>{if(performance.now()>ignoreGuideClick)setGuideExpanded(!guideCard.classList.contains('expanded'))},'','goGrab');
   grab.setAttribute('aria-expanded',String(guideCard.classList.contains('expanded')));
   function dragHandle(node){
-   let pointer=null;
+   let pointer=null,frame=0;
    node.addEventListener('pointerdown',e=>{
     if(!e.isPrimary||e.button!==0||e.target.closest('button')&&e.target.closest('button')!==grab)return;
     pointer={id:e.pointerId,y:e.clientY,x:e.clientX};node.setPointerCapture(e.pointerId);
+    guideCard.classList.add('dragging');
    });
    node.addEventListener('pointermove',e=>{
     if(!pointer||pointer.id!==e.pointerId)return;
     const dy=e.clientY-pointer.y,dx=e.clientX-pointer.x;
-    if(Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>7)guideCard.style.transform='translate3d(0,'+(Math.max(-120,Math.min(120,dy))*.45)+'px,0)';
+    if(frame)return;
+    frame=requestAnimationFrame(()=>{
+     frame=0;
+     guideCard.style.transform=(Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>7)?'translate3d(0,'+(Math.max(-120,Math.min(120,dy))*.45)+'px,0)':'';
+    });
    });
    function finish(e){
     if(!pointer||pointer.id!==e.pointerId)return;
     const dy=e.clientY-pointer.y,dx=e.clientX-pointer.x;pointer=null;
+    if(frame)cancelAnimationFrame(frame),frame=0;
+    guideCard.classList.remove('dragging');
     guideCard.style.transform='';
     if(e.type==='pointerup'&&Math.abs(dy)>32&&Math.abs(dy)>Math.abs(dx)){
      setGuideExpanded(dy<0);
