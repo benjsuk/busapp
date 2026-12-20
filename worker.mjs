@@ -325,7 +325,7 @@ const highlandBase='https://raw.githubusercontent.com/benjsuk/busapp/highland-da
 let highlandNetwork={value:null,expires:0};
 async function highlandIndex(){
  if(highlandNetwork.value&&highlandNetwork.expires>Date.now())return highlandNetwork.value;
- const r=await fetch(highlandBase+'network.json?coordinates=naptan-1.0.3',{signal:AbortSignal.timeout(7000),cf:{cacheTtl:1800,cacheEverything:true}});
+ const r=await fetch(highlandBase+'network.json?coordinates=bng-tracks-1.0.9',{signal:AbortSignal.timeout(7000),cf:{cacheTtl:1800,cacheEverything:true}});
  if(!r.ok)throw Error('Highland Council timetable unavailable');
  const value=await r.json();if(!Array.isArray(value))throw Error('Invalid Highland Council index');
  highlandNetwork={value,expires:Date.now()+60000};return value;
