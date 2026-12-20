@@ -12,8 +12,8 @@ pub fn members(data: &Value) -> Value {
         Some((
             p["x"].as_f64()?,
             p["y"].as_f64()?,
-            p["w"].as_f64()?.max(44.),
-            p["h"].as_f64()?.max(44.),
+            p["hitW"].as_f64().unwrap_or(44.).max(1.),
+            p["hitH"].as_f64().unwrap_or(44.).max(1.),
         ))
     };
     let Some((x, y, w, h)) = rect(selected) else {

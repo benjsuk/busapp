@@ -84,7 +84,11 @@ window.mountMap = async (load,bearing,process) => {
    const node=marker.getElement();if(!node?.isConnected)continue;
    const r=node.getBoundingClientRect();
    if(!r.width||!r.height)continue;
-   items.push({id:key,x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height});
+   const desktop=matchMedia('(min-width: 601px)').matches;
+   items.push({id:key,x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height,
+    // The marker artwork remains easy to click; desktop clump detection uses
+    // a tighter virtual target so nearby, distinct stops stay individually selectable.
+    hitW:desktop?22:44,hitH:desktop?22:44});
   }
   const ids=process('screenCluster',{selected:id,items});
   const pins=ids.map(key=>cache.stops.get(key)||cache.buses.get(key)).filter(Boolean);
