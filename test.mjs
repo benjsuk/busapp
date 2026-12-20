@@ -230,3 +230,18 @@ assert.equal(emberLate.rows[0],'Live prediction · 4 min late');
 const midnight=parse('buses',{services:[{operator:'Ember',latitude:57.48,longitude:-4.22,serviceNumber:'E7',aimedNextStopArrivalTime:Date.parse('2026-12-20T23:58:00Z'),expectedNextStopArrivalTime:Date.parse('2026-12-21T00:02:00Z')}]}).pins[0];
 assert.equal(midnight.rows[0],'Live prediction · 4 min late');
 console.log('Overlapping touch targets and Ember service-day normalization passed');
+
+// A stale Ember STOPPED_AT reference should advance once the vehicle's GPS
+// position is clearly beyond the stop on its actual route shape.
+const workerSource=readFileSync('worker.mjs','utf8');
+const progressSource=workerSource.slice(workerSource.indexOf('function emberNextCall('),workerSource.indexOf('async function emberBuses('));
+const emberNext=runInNewContext('const distanceMeters=(lat,lng,a,b)=>111195*Math.hypot(lat-a,(lng-b)*Math.cos(lat*Math.PI/180));\n'+progressSource+'\nemberNextCall');
+const e8Calls=[{stop:'union',sequence:1,point:[57.48,-4.225],scheduled:1000},{stop:'next',sequence:2,point:[57.48,-4.215],scheduled:2000}];
+const e8Shape=[[57.48,-4.227],[57.48,-4.225],[57.48,-4.223],[57.48,-4.215]];
+assert.equal(emberNext({lat:57.48,lng:-4.223,sequence:1,status:1,stop:'union',bearing:90},e8Calls,e8Shape).index,1);
+assert.equal(emberNext({lat:57.48,lng:-4.225,sequence:1,status:1,stop:'union',bearing:90},e8Calls,e8Shape).atStop,true);
+assert.equal(emberNext({lat:57.48,lng:-4.226,sequence:1,status:2,stop:'union',bearing:90},e8Calls,e8Shape).index,0);
+assert.equal(emberNext({lat:57.49,lng:-4.223,sequence:1,status:2,stop:'union',bearing:90},e8Calls,e8Shape).index,0);
+const e8Xml='<Placemark><LineString><coordinates>-4.225,57.48 -4.215,57.48</coordinates></LineString></Placemark>'+e8Calls.map(c=>'<Placemark><name>'+c.stop+'</name><Point><coordinates>'+c.point[1]+','+c.point[0]+'</coordinates></Point></Placemark>').join('');
+assert.equal(parse('journey',{trip:{operator:'Ember',latitude:57.48,longitude:-4.223,nextStopIndex:1,nextStopName:'union',emberCalls:e8Calls},xml:e8Xml}).next,1);
+console.log('Ember stop progression, stop sequence and stale position correction passed');

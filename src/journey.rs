@@ -58,7 +58,18 @@ pub fn summary(v: &Value) -> Vec<String> {
     }
     for (label, name, key) in [
         ("From", "originStopName", "aimedOriginStopDepartureTime"),
-        ("Next", "nextStopName", "aimedNextStopArrivalTime"),
+        (
+            if v["operator"] == "Ember"
+                && !v["currentStopOnRoute"].is_null()
+                && v["currentStopOnRoute"] == v["nextStopReference"]
+            {
+                "At stop"
+            } else {
+                "Next"
+            },
+            "nextStopName",
+            "aimedNextStopArrivalTime",
+        ),
         ("To", "finalStopName", "aimedFinalStopArrivalTime"),
     ] {
         if let (Some(s), Some(t)) = (v[name].as_str(), num(v, key)) {
@@ -108,12 +119,24 @@ pub fn plan(data: &Value) -> Value {
             !name.is_empty() && !short.is_empty() && (name.contains(short) || short.contains(name));
         distance(position, xy(&s["point"])) + if matched { 0.0 } else { 0.12 }
     };
-    let next = stops
-        .iter()
-        .enumerate()
-        .min_by(|a, b| score(a.1).total_cmp(&score(b.1)))
-        .unwrap()
-        .0;
+    let next = v["nextStopIndex"]
+        .as_u64()
+        .filter(|i| {
+            v["operator"] == "Ember"
+                && (*i as usize) < stops.len()
+                && v["emberCalls"]
+                    .as_array()
+                    .is_some_and(|calls| calls.len() == stops.len())
+        })
+        .map(|i| i as usize)
+        .unwrap_or_else(|| {
+            stops
+                .iter()
+                .enumerate()
+                .min_by(|a, b| score(a.1).total_cmp(&score(b.1)))
+                .unwrap()
+                .0
+        });
     let mut dist = vec![0.0];
     for pair in stops.windows(2) {
         dist.push(dist.last().unwrap() + distance(xy(&pair[0]["point"]), xy(&pair[1]["point"])))

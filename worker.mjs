@@ -94,7 +94,7 @@ async function emberRealtime(){
   const e=protobuf(raw);
   if(first(e,4)){
    const v=child(e,4),trip=child(v,1),p=child(v,2),vehicle=child(v,8);
-   vehicles.push({id:string(vehicle,1)||string(e,1),trip:string(trip,1),date:string(trip,3),lat:first(p,1),lng:first(p,2),bearing:first(p,3),timestamp:first(v,5)*1000,sequence:first(v,3),stop:string(v,7)});
+   vehicles.push({id:string(vehicle,1)||string(e,1),trip:string(trip,1),date:string(trip,3),lat:first(p,1),lng:first(p,2),bearing:first(p,3),timestamp:first(v,5)*1000,sequence:first(v,3),status:first(v,4)??2,stop:string(v,7)});
   }
   if(first(e,3)){
    const u=child(e,3),trip=child(u,1),calls=new Map();
@@ -163,11 +163,62 @@ async function emberStops(lat,lng,at,live){
  events.sort((a,b)=>a.ScheduledDepartureTime.value.localeCompare(b.ScheduledDepartureTime.value));
  return {Stops:{Stop:stops},Events:{Event:events}};
 }
+// Match a live vehicle to the ordered route shape near its reported stop.
+// A stale stop reference must not keep a bus at a stop it has physically passed.
+function emberNextCall(vehicle,calls,shape){
+ if(!calls.length)return {index:-1,atStop:false};
+ let index=calls.findIndex(c=>c.sequence===vehicle.sequence&&Number.isFinite(vehicle.sequence));
+ const reported=calls.findIndex(c=>c.stop===vehicle.stop);
+ if(index<0)index=reported;
+ if(index<0)index=calls.findIndex(c=>(c.expected??c.scheduled)>=vehicle.timestamp);
+ if(index<0)index=calls.length-1;
+ const point=[vehicle.lat,vehicle.lng],reportedIndex=index;
+ const nearStop=()=>distanceMeters(point[0],point[1],...calls[index].point);
+ if(vehicle.status===1&&nearStop()<45)return {index,atStop:true};
+ if(!Array.isArray(shape)||shape.length<2||index>=calls.length-1)return {index,atStop:false};
+ const progress=[0];
+ for(let i=1;i<shape.length;i++)progress.push(progress[i-1]+distanceMeters(...shape[i-1],...shape[i]));
+ const project=(p,start,end,heading)=>{
+  let best=null;
+  const scale=111195*Math.cos(p[0]*Math.PI/180);
+  for(let i=start;i<end;i++){
+   const a=shape[i],b=shape[i+1];
+   const x=(a[1]-p[1])*scale,y=(a[0]-p[0])*111195;
+   const dx=(b[1]-a[1])*scale,dy=(b[0]-a[0])*111195;
+   const length=dx*dx+dy*dy;if(length===0)continue;
+   const fraction=Math.max(0,Math.min(1,-(x*dx+y*dy)/length));
+   const error=Math.hypot(x+dx*fraction,y+dy*fraction);
+   const bearing=(Math.atan2(dx,dy)*180/Math.PI+360)%360;
+   const angle=Number.isFinite(heading)?Math.abs(((bearing-heading+540)%360)-180):0;
+   const score=error+angle/180*20;
+   if(!best||score<best.score)best={index:i,along:progress[i]+fraction*(progress[i+1]-progress[i]),error,score};
+  }
+  return best;
+ };
+ // Sequential anchors avoid choosing the wrong occurrence of a stop on a loop.
+ const anchors=[];let start=0;
+ for(let i=0;i<Math.min(calls.length,index+3);i++){
+  const projected=project(calls[i].point,start,shape.length-1);
+  if(!projected)return {index:reportedIndex,atStop:false};
+  anchors.push(projected);start=projected.index;
+ }
+ const before=anchors[Math.max(0,index-1)],after=anchors[Math.min(anchors.length-1,index+2)];
+ const gps=project(point,before.index,Math.min(shape.length-1,after.index+1),vehicle.bearing);
+ if(!gps||gps.error>80)return {index:reportedIndex,atStop:false};
+ while(index+1<anchors.length){
+  const stop=anchors[index],next=anchors[index+1];
+  const threshold=Math.max(30,Math.min(80,(next.along-stop.along)*0.35));
+  if(stop.error>100||next.along<stop.along||gps.along-stop.along<threshold)break;
+  index++;
+ }
+ return {index,atStop:false};
+}
 async function emberBuses(lat,lng,live){
  if(!live)throw Error('Ember realtime unavailable');
  const trips=await emberIndex('trips');if(!trips)throw Error('Ember timetable unavailable');
  const nearby=live.vehicles.filter(v=>Number.isFinite(v.lat)&&Number.isFinite(v.lng)&&distanceMeters(lat,lng,v.lat,v.lng)<=20000&&trips[v.trip]&&/^\d{8}$/.test(v.date));
  const stops=nearby.length?await emberIndex('stops'):null;
+ const shapes=new Map();
  const services=(await Promise.all(nearby.map(async v=>{
   const meta=trips[v.trip],update=live.updates.get(v.trip+'-'+v.date);
   if(update?.cancelled)return null;
@@ -185,10 +236,13 @@ async function emberBuses(lat,lng,live){
    const stop=stops?.[c[0]],prediction=update?.calls.get(c[1]);
    if(!stop)return null;
    const scheduled=emberTime(v.date,c[2])+shift;
-   return {stop:c[0],name:stop[0],point:stop.slice(1),scheduled,expected:emberExpected(scheduled,prediction,"arrival")};
+   return {stop:c[0],sequence:c[1],name:stop[0],point:stop.slice(1),scheduled,expected:emberExpected(scheduled,prediction,"arrival")};
   }).filter(Boolean);
-  const next=calls.find(c=>c.stop===v.stop)||calls.find(c=>(c.expected??c.scheduled)>=v.timestamp);
-  return {operator:'Ember',vehicleId:'ember-'+v.id,tripId:emberKey(v.trip,v.date),serviceId:'ember-'+meta[0],serviceNumber:meta[0],latitude:v.lat,longitude:v.lng,heading:v.bearing,lastSeenAtTelemetrySource:v.timestamp,finalStopName:meta[2],fleetNumber:v.id,kmlUrl:'/api/journey/'+emberKey(v.trip,v.date)+'.kml',emberCalls:calls,nextStopName:next?.name,nextStopReference:next?.stop,aimedNextStopArrivalTime:next?.scheduled,expectedNextStopArrivalTime:next?.expected,aimedOriginStopDepartureTime:calls[0]?.scheduled,aimedFinalStopArrivalTime:calls.at(-1)?.scheduled};
+  const shapeId=detail?.[3];
+  if(shapeId&&!shapes.has(shapeId))shapes.set(shapeId,emberIndex('shape/'+shapeId).catch(()=>null));
+  const shape=shapeId?await shapes.get(shapeId):null;
+  const location=emberNextCall(v,calls,shape),next=calls[location.index],previous=(v.stop||Number.isFinite(v.sequence))?calls[location.index-1]:null;
+  return {operator:'Ember',vehicleId:'ember-'+v.id,tripId:emberKey(v.trip,v.date),serviceId:'ember-'+meta[0],serviceNumber:meta[0],latitude:v.lat,longitude:v.lng,heading:v.bearing,lastSeenAtTelemetrySource:v.timestamp,finalStopName:meta[2],fleetNumber:v.id,kmlUrl:'/api/journey/'+emberKey(v.trip,v.date)+'.kml',emberCalls:calls,nextStopIndex:location.index>=0?location.index:null,nextStopName:next?.name,nextStopReference:next?.stop,currentStopOnRoute:location.atStop?next?.stop:null,previousStopOnRoute:previous?.stop,aimedNextStopArrivalTime:next?.scheduled,expectedNextStopArrivalTime:next?.expected,aimedOriginStopDepartureTime:calls[0]?.scheduled,aimedFinalStopArrivalTime:calls.at(-1)?.scheduled};
  }))).filter(Boolean);
  return {services};
 }
