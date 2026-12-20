@@ -42,7 +42,8 @@ pub fn status(d:&Value)->Value {
  let point=&s["point"];
  let distance=lat.zip(lng).and_then(|(a,b)|Some(111195.*((a-point["lat"].as_f64()?).powi(2)+((b-point["lng"].as_f64()?)*a.to_radians().cos()).powi(2)).sqrt()));
  let near=distance.is_some_and(|m|m<180.);
- let hint=if source=="Schedule" {"Live location unavailable · follow scheduled times and confirm your stop".to_owned()}else if !has_user&&!riding{format!("{source} · tracking your bus; confirm when you reach the boarding stop")}else if near&&riding{"Your stop is close · check its name before getting off".to_owned()}else if near{"You are close to this step's destination".to_owned()}else{format!("{source} · {} m to {}",distance.unwrap_or(0.).round(),if riding{"your stop"}else{"this stop"})};
+ let dist_text=if distance.is_some_and(|m|m>=1000.){format!("{:.1} km",distance.unwrap_or(0.)/1000.)}else{format!("{} m",distance.unwrap_or(0.).round())};
+ let hint=if source=="Schedule" {"Live location unavailable · follow scheduled times and confirm your stop".to_owned()}else if !has_user&&!riding{format!("{source} · tracking your bus; confirm when you reach the boarding stop")}else if near&&riding{"Your stop is close · check its name before getting off".to_owned()}else if near{"You are close to this step's destination".to_owned()}else{format!("{source} · {dist_text} to {}",if riding{"your stop"}else{"this stop"})};
  let mut out=json!({"hint":hint,"source":source,"near":near,"distance":distance,"alert":near&&riding,"autoAdvance":false});
  let scheduled=number(&s["arrivalAt"]).or_else(||number(&s["at"])).filter(|t|*t>0);
  if let Some(at)=scheduled {
@@ -89,6 +90,13 @@ pub fn status(d:&Value)->Value {
      out["stopsLeft"]=json!(left);out["nextStop"]=rows[next]["name"].clone();let at_next=lat.zip(lng).is_some_and(|(a,b)|{let u=rows[next]["point"][0].as_f64().unwrap_or(0.);let v=rows[next]["point"][1].as_f64().unwrap_or(0.);111195.*((a-u).powi(2)+((b-v)*a.to_radians().cos()).powi(2)).sqrt()<65.});
      if at_next {left=target.saturating_sub(next);out["stopsLeft"]=json!(left);out["nextStop"]=rows.get(next+1).map(|r|r["name"].clone()).unwrap_or(json!("End of route"));}
      out["currentStop"]=rows[if at_next{next}else{next.saturating_sub(1)}]["name"].clone();
+     if let (Some(la),Some(lo))=(lat,lng){
+      if next>0{
+       let d=|r:&Value|->f64{let a=r["point"][0].as_f64().unwrap_or(0.);let b=r["point"][1].as_f64().unwrap_or(0.);111195.*((a-la).powi(2)+((b-lo)*a.to_radians().cos()).powi(2)).sqrt()};
+       let back=d(&rows[next-1]);let ahead=d(&rows[next]);let seg=back+ahead;
+       out["stopProgress"]=json!(if seg>0.{(back/seg).clamp(0.,1.)}else{0.});
+      }
+     }
      let get_off=distance.is_some_and(|m|m<100.)&&next>=target;
      out["getOff"]=json!(get_off);out["alert"]=json!(get_off||left<=1);
      out["headline"]=json!(if get_off {"Get off now".to_owned()}else if next>target{"You have passed your stop".to_owned()}else if left<=1{"Your stop is next".to_owned()}else{format!("{left} stops left")});
@@ -139,7 +147,7 @@ fn fallback_uses_only_the_matching_fresh_bus() {
 fn riding_counts_stops_and_warns_at_the_destination() {
  let xml="<Placemark><LineString><coordinates>-4.24,57.48 -4.23,57.48 -4.22,57.48</coordinates></LineString></Placemark><Placemark><name>Start</name><description>100000</description><Point><coordinates>-4.24,57.48</coordinates></Point></Placemark><Placemark><name>Middle</name><description>200000</description><Point><coordinates>-4.23,57.48</coordinates></Point></Placemark><Placemark><name>End</name><description>300000</description><Point><coordinates>-4.22,57.48</coordinates></Point></Placemark>";
  let mut d=json!({"step":{"mode":"ride","tripId":"mine","point":{"lat":57.48,"lng":-4.22}},"now":100000,"xml":xml,"buses":[{"tripId":"mine","latitude":57.48,"longitude":-4.23,"lastSeenAtTelemetrySource":99000,"nextStopName":"Middle","aimedNextStopArrivalTime":200000,"expectedNextStopArrivalTime":260000}]});
- let progress=status(&d);assert_eq!(progress["stopsLeft"],1);assert_eq!(progress["nextStop"],"End");assert_eq!(progress["delayMinutes"],1);assert_eq!(progress["etaMinutes"],5);assert_ne!(progress["getOff"],true);
+ let progress=status(&d);assert_eq!(progress["stopsLeft"],1);assert_eq!(progress["nextStop"],"End");assert_eq!(progress["delayMinutes"],1);assert_eq!(progress["etaMinutes"],5);assert_ne!(progress["getOff"],true);assert!(progress["stopProgress"].as_f64().is_some_and(|f|(0.0..=1.0).contains(&f)));
  d["buses"][0]["longitude"]=json!(-4.22);d["buses"][0]["nextStopName"]=json!("End");
  let arrival=status(&d);assert_eq!(arrival["stopsLeft"],0);assert_eq!(arrival["headline"],"Get off now");assert_eq!(arrival["currentStop"],"End");assert_eq!(arrival["autoAdvance"],false);
 }

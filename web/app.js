@@ -589,7 +589,9 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     if(step.mode==='ride'&&Number.isFinite(status.stopsLeft)){
      if(guideRideIndex!==guide.index){guideRideIndex=guide.index;guideRideTotal=Math.max(1,status.stopsLeft);}
      guideRideTotal=Math.max(guideRideTotal,status.stopsLeft);
-     frac=Math.min(1,Math.max(0,1-status.stopsLeft/guideRideTotal));
+     const passed=Math.max(0,guideRideTotal-status.stopsLeft);
+     const stopFrac=Math.min(1,Math.max(0,Number(status.stopProgress)||0));
+     frac=Math.min(1,Math.max(0,(passed+stopFrac)/guideRideTotal));
     }
     const w=Math.round(Math.min(1,(guide.index+frac)/guide.steps.length)*100)+'%';
     if(progressBar.style.width!==w)progressBar.style.width=w;
