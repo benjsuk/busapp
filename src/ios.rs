@@ -377,7 +377,7 @@ unsafe fn route_stops(s: &mut State, stops: Vec<Value>) {
     }
 }
 unsafe fn service_ink(line: &str) -> Id {
-    colour_ink(crate::appearance::service_colour(line))
+    colour_ink(if line=="council-route"{"#000000"}else{crate::appearance::service_colour(line)})
 }
 unsafe fn colour_ink(hex: &str) -> Id {
     let value = u32::from_str_radix(&hex[1..], 16).unwrap_or(0x195aab);
@@ -397,7 +397,7 @@ unsafe fn show(s: &mut State, p: &Value) {
         return;
     }
     set_route_focus(s, true);
-    s.route_line = p["line"].as_str().unwrap_or("").to_owned();
+    s.route_line = if p["trip"]["operator"]=="Highland Council" || s.departure["operator"]=="Highland Council" {"council-route".to_owned()}else{p["line"].as_str().unwrap_or("").to_owned()};
     msg!(s.board,"setHidden:"=>(),true=>bool);
     let title = format!(
         "{}  {}\n{}",
@@ -781,7 +781,7 @@ unsafe fn start_itinerary(s: &mut State, segments: Value) {
                     .map(|xml| crate::planner::segment_preview(&json!({"segment":seg,"xml":xml})))
             };
             if let Some(path) = path.filter(|p| p["line"].as_array().is_some_and(|a| a.len() > 1)) {
-                paths.push(json!({"mode":seg["mode"],"service":seg["line"],"line":path["line"],"stops":path["stops"]}));
+                paths.push(json!({"mode":seg["mode"],"service":if seg["operator"]=="Highland Council"{json!("council-route")}else{seg["line"].clone()},"line":path["line"],"stops":path["stops"]}));
             } else {
                 missed += 1;
             }

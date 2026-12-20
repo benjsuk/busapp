@@ -198,7 +198,7 @@ window.mountMap = async (load,bearing,process) => {
   if(info.textContent){const summary=element('small','summary',info.textContent);summary.dataset.key="route-summary";info.replaceChildren(summary)}
   const line=j.line;
   let split=0,best=Infinity,target=j.next??0,nearest=70;
-  const ink=colour(p.line,p.trip?.operator||departure?.operator);
+  const ink=(p.trip?.operator||departure?.operator)==='Highland Council'?'#000000':colour(p.line);
   if(!planned&&Number.isInteger(j.progress))split=j.progress;
   else if(!planned){
    const pos=L.latLng(p.lat,p.lng);
@@ -376,7 +376,7 @@ window.mountMap = async (load,bearing,process) => {
     }
     if(controller.signal.aborted)return;
     if(preview.line.length<2)throw Error();
-    const ink=segment.mode==='walk'?routePalette.walk:colour(segment.line,segment.operator);
+    const ink=segment.mode==='walk'?routePalette.walk:segment.operator==='Highland Council'?'#000000':colour(segment.line);
     if(ink===routePalette.local)L.polyline(preview.line,{color:routePalette.outline,weight:9,opacity:.95,interactive:false}).addTo(itineraryLayer);
     L.polyline(preview.line,{color:ink,weight:segment.mode==='walk'?4:6,dashArray:segment.mode==='walk'?'5 6':null,opacity:.95,interactive:false}).addTo(itineraryLayer);
     for(const stop of preview.stops){
