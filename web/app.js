@@ -473,8 +473,8 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   sortSelect.addEventListener('change',async()=>{
    if(sortSelect.value===sort)return;
    sort=sortSelect.value;sortSelect.disabled=true;
-   await runPlan();
-   if(out.isConnected)results();
+   const answer=await runPlan();
+   if(answer&&out.isConnected&&sortSelect.isConnected)results();
   });
   sortRow.append(sortLabel,sortSelect);
   out.append(sortRow);
