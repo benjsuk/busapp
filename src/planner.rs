@@ -186,15 +186,19 @@ pub fn interchanges(from: &Value, to: &Value) -> Value {
         let a = distance(from, &hub);
         let b = distance(to, &hub);
         let detour = a + b - direct;
-        (a > 300. && b > 300. && detour < (direct * 0.7 + 12000.).min(80000.))
-            .then_some((detour, hub))
+        // Useful if it sits near the journey corridor, or close to an
+        // endpoint where a local service can join the intercity network
+        // (e.g. a village bus into Inverness before an Ember service).
+        let near = a < 20000. || b < 20000.;
+        (a > 300. && b > 300. && (near || detour < (direct * 0.7 + 12000.).min(80000.)))
+            .then_some((near, detour, hub))
     })
     .collect::<Vec<_>>();
-    candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+    candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.total_cmp(&b.1)));
     json!(candidates
         .into_iter()
-        .take(3)
-        .map(|(_, hub)| hub)
+        .take(5)
+        .map(|(_, _, hub)| hub)
         .collect::<Vec<_>>())
 }
 pub fn search(d: &Value) -> Value {
@@ -411,6 +415,24 @@ mod tests {
         let route = &search(&query)["routes"][0];
         assert_eq!(route["legs"].as_array().unwrap().len(), 3);
         assert_eq!(route["changes"], json!([7, 8]));
+    }
+    #[test]
+    fn interchanges_keep_endpoint_hubs() {
+        // Culloden to Haymarket: Inverness is the only transfer point but sits
+        // just behind the origin, so pure detour ranking drops it.
+        let from = json!({"lat":57.485,"lng":-4.130});
+        let to = json!({"lat":55.9458,"lng":-3.2183});
+        let hubs = interchanges(&from, &to);
+        let titles: Vec<&str> = hubs
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["title"].as_str().unwrap())
+            .collect();
+        assert!(
+            titles.contains(&"Inverness"),
+            "Inverness should be offered as a hub: {titles:?}"
+        );
     }
 }
 
