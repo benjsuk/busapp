@@ -8,7 +8,7 @@ pub fn steps(d:&Value)->Value {
   let to=leg["to"]["title"].as_str().unwrap_or("Destination stop");
   steps.push(json!({"tripId":leg["tripId"],"mode":"walk","title":format!("Walk to {from}"),"detail":format!("Take {line} at {}",leg["depart"].as_str().unwrap_or("the scheduled time")),"point":leg["from"],"action":"I'm at the stop","at":leg["start"]}));
   steps.push(json!({"tripId":leg["tripId"],"mode":"board","title":format!("Board {line}"),"detail":format!("Towards {} · {}",leg["destination"].as_str().unwrap_or(to),leg["operator"].as_str().unwrap_or("Bus")),"point":leg["from"],"action":"I'm on board","at":leg["start"]}));
-  steps.push(json!({"tripId":leg["tripId"],"mode":"ride","title":format!("Ride to {to}"),"detail":format!("Scheduled arrival {}",leg["arrive"].as_str().unwrap_or("unknown")),"point":leg["to"],"action":"I've got off","at":leg["end"]}));
+  steps.push(json!({"boardingPoint":leg["from"],"tripId":leg["tripId"],"mode":"ride","title":format!("Ride to {to}"),"detail":format!("Scheduled arrival {}",leg["arrive"].as_str().unwrap_or("unknown")),"point":leg["to"],"action":"I've got off","at":leg["end"]}));
  }
  let title=d["to"]["title"].as_str().unwrap_or("your destination");
  steps.push(json!({"mode":"walk","title":format!("Walk to {title}"),"detail":"Follow the walking segment on the map","point":d["to"],"action":"I've arrived","at":route["end"]}));
@@ -18,10 +18,11 @@ pub fn steps(d:&Value)->Value {
 pub fn status(d:&Value)->Value {
  let s=&d["step"];let number=|v:&Value|v.as_i64().or_else(||v.as_f64().map(|n|n as i64)).or_else(||v.as_str()?.parse().ok());let now=number(&d["now"]).unwrap_or(0);
  let buses=d["buses"].as_array();
- let matches:Vec<_>=buses.into_iter().flatten().filter(|b|{
+ let mut matches:Vec<_>=buses.into_iter().flatten().filter(|b|{
   let trip=b.get("trip").unwrap_or(b);
   s["tripId"].as_str().is_some_and(|id|trip["tripId"]==id)
  }).collect();
+ matches.sort_by_key(|b|{let trip=b.get("trip").unwrap_or(b);std::cmp::Reverse(number(&trip["lastSeenAtTelemetrySource"]).unwrap_or(0))});
  let bus=matches.first().map(|b|b.get("trip").unwrap_or(b));
  let fresh=bus.filter(|b| number(&b["lastSeenAtTelemetrySource"]).is_some_and(|t| now-t<90000 && now>=t-10000));
  let user=&d["position"];

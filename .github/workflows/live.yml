@@ -12,12 +12,13 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - name: Test native map and address gateway
-        run: python3 checks/gateway.py
       - name: Install browser test library
         run: npm install --no-save playwright
       - name: Check desktop and mobile UI
         run: node checks/live.mjs
+      - name: Test native map and address gateway
+        if: always()
+        run: python3 checks/gateway.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -35,7 +35,7 @@ import UserNotifications
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: (0..<100).map { "go-\($0)" })
         for (i, step) in steps.enumerated() where i >= index {
-            guard let ms = step["at"] as? Double else { continue }
+            guard step["mode"] as? String != "walk", let ms = step["at"] as? Double else { continue }
             let seconds = ms / 1000 - Date().timeIntervalSince1970 - (step["mode"] as? String == "ride" ? 60 : 0)
             guard seconds > 1 else { continue }
             let content = UNMutableNotificationContent()
@@ -57,8 +57,12 @@ import UserNotifications
     func refresh() {
         guard steps.indices.contains(index) else { return }
         render()
+        let step = steps[index]
+        let matched = buses.first { ($0["tripId"] as? String) != nil && ($0["tripId"] as? String) == (step["tripId"] as? String) }
+        func number(_ value: Any?) -> Double? { if let n = value as? Double { return n }; if let s = value as? String { return Double(s) }; return nil }
+        let point = step["boardingPoint"] as? [String: Any] ?? step["point"] as? [String: Any] ?? [:]
         guard !fetching, Date().timeIntervalSince(lastFetch) > 20,
-              let point = steps[index]["point"] as? [String: Any], let lat = point["lat"] as? Double, let lng = point["lng"] as? Double,
+              let lat = number(matched?["latitude"]) ?? number(point["lat"]), let lng = number(matched?["longitude"]) ?? number(point["lng"]),
               let url = URL(string: "https://busapp.benjs.uk/api/buses?lat=\(lat)&lng=\(lng)") else { return }
         fetching = true; lastFetch = Date(); let ticket = generation
         URLSession.shared.dataTask(with: url) { data, _, _ in

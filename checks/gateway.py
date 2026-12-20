@@ -82,7 +82,7 @@ except urllib.error.HTTPError as error:
     else:
         print("SDK redirect status",error.code)
 
-with urllib.request.urlopen('https://busapp.benjs.uk/api/stops?lat=57.45374&lng=-4.18607',timeout=25) as response:
+with urllib.request.urlopen(urllib.request.Request('https://busapp.benjs.uk/api/stops?lat=57.45374&lng=-4.18607',headers={'User-Agent':'Busmap CI/1.2.1','Accept':'application/json'}),timeout=25) as response:
     board=json.load(response)
     milton=[s for s in board.get('Stops',{}).get('Stop',[]) if 'Milton of Leys' in s.get('Name','')]
     assert len(milton)>=5, f'Milton of Leys stops missing: {len(milton)}'

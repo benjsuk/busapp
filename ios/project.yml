@@ -34,8 +34,8 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         TARGETED_DEVICE_FAMILY: "1"
         ARCHS: arm64
-        MARKETING_VERSION: "1.2.0"
-        CURRENT_PROJECT_VERSION: 31
+        MARKETING_VERSION: "1.2.1"
+        CURRENT_PROJECT_VERSION: 32
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         OTHER_LDFLAGS: '$(inherited) -Wl,-u,_busapp_main "$(BUILT_PRODUCTS_DIR)/libbusapp.a" -lobjc -liconv -lresolv'
@@ -61,8 +61,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: uk.benjs.busapp.goactivity
-        MARKETING_VERSION: "1.2.0"
-        CURRENT_PROJECT_VERSION: 31
+        MARKETING_VERSION: "1.2.1"
+        CURRENT_PROJECT_VERSION: 32
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: GOActivity/Info.plist
