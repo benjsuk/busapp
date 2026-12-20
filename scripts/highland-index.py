@@ -52,7 +52,7 @@ def special_dates(node, kind):
     return [item.text.strip() for item in node.findall(f"OperatingProfile/SpecialDaysOperation/DaysOf{kind}/Date") if item.text]
 
 patterns = {}
-stats={"files":len(files),"services":0,"patterns":0,"vehicleJourneys":0,"matchedJourneys":0,"timetableTrips":0}
+stats={"files":len(files),"services":0,"patterns":0,"vehicleJourneys":0,"matchedJourneys":0,"timetableTrips":0,"patternRefs":[],"journeyRefs":[]}
 for filename, raw in files:
     try: root = ET.fromstring(raw)
     except ET.ParseError: continue
@@ -108,9 +108,11 @@ for filename, raw in files:
             patterns[ident]=indexed
             by_ref[pattern.get("id")]=indexed
             patterns_by_ref[pattern.get("id")]=indexed
+            if len(stats["patternRefs"])<4: stats["patternRefs"].append(pattern.get("id"))
     for trip in root.findall(".//VehicleJourney"):
         stats["vehicleJourneys"]+=1
         ref=text(trip,"JourneyPatternRef")
+        if len(stats["journeyRefs"])<4: stats["journeyRefs"].append({"service":text(trip,"ServiceRef"),"pattern":ref})
         direct=patterns_by_ref.get(ref)
         depart=clock(text(trip,"DepartureTime"))
         code=text(trip,"Operational/TicketMachine/JourneyCode") or text(trip,"VehicleJourneyCode") or ref
