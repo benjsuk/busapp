@@ -209,6 +209,7 @@ try {
   await demo.page.getByRole('button',{name:'GO',exact:true}).click();
   await demo.page.getByRole('button',{name:'Inverness Castle · Demo',exact:true}).click();
   await demo.page.locator('.goCard:not([hidden])').waitFor({state:'visible'});
+  await demo.page.waitForFunction(()=>document.querySelector('.goStat-stopsLeft')?.textContent!=='—'&&document.querySelector('.goStat-nextStop')?.textContent!=='—');
   await demo.context.clearPermissions();
   await demo.page.waitForTimeout(35000);
   assert.match(await demo.page.locator('.goHint').textContent(),/Live bus|alighting stop|Schedule|unavailable/i);
