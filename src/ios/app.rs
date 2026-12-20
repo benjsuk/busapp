@@ -864,6 +864,12 @@ unsafe fn fetch(p: &Value, at: i64) -> Option<Value> {
     let v: Value = serde_json::from_slice(&b).ok()?;
     v.get("error").is_none().then_some(v)
 }
+unsafe fn fetch_with_pool(p: &Value, at: i64) -> Option<Value> {
+    let pool = objc_autoreleasePoolPush();
+    let result = fetch(p, at);
+    objc_autoreleasePoolPop(pool);
+    result
+}
 unsafe fn search(s: &mut State) {
     if s.app.points[1].is_null() {
         s.app.screen = 5;
@@ -921,14 +927,24 @@ unsafe fn search(s: &mut State) {
                 result
             })
         });
-        let (start, end) = (fetch(&from, feed_at), fetch(&to, feed_at));
+        let (start, end, changes) = thread::scope(|scope| {
+            let start = scope.spawn(|| fetch_with_pool(&from, feed_at));
+            let end = scope.spawn(|| fetch_with_pool(&to, feed_at));
+            let change_jobs = hubs
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|hub| scope.spawn(|| fetch_with_pool(hub, feed_at)))
+                .collect::<Vec<_>>();
+            let start = start.join().unwrap_or(None);
+            let end = end.join().unwrap_or(None);
+            let changes = change_jobs
+                .into_iter()
+                .filter_map(|job| job.join().ok().flatten())
+                .collect::<Vec<_>>();
+            (start, end, changes)
+        });
         let bus_available = start.is_some() && end.is_some();
-        let changes: Vec<Value> = hubs
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|hub| fetch(hub, feed_at))
-            .collect();
         let walking = walk.and_then(|job| job.join().ok()).flatten();
         let answer = planner::search(
             &json!({"from":if bus_available{start}else{None},"to":if bus_available{end}else{None},"at":at,"now":t,"arriveBy":a_arrive_by,"hubs":changes,"direct":direct,"walking":walking,"busAvailable":bus_available}),
