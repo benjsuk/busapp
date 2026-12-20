@@ -252,7 +252,16 @@ window.mountMap = async (load,bearing,process) => {
    focus=false;
   }
  }
- let goBusId=null, goFocus=null, goManualUntil=0, goFollowTimer=0, goLines=[];
+ let goBusId=null, goFocus=null, goManualUntil=0, goFollowTimer=0, goLines=[], goWalkLines=[], goWalkFitted=false;
+ function fitLines(lines){
+  const pts=lines.flat();
+  if(!pts.length)return;
+  const lats=pts.map(p=>p[0]),lngs=pts.map(p=>p[1]);
+  const span=Math.max(.001,Math.max(...lats)-Math.min(...lats),(Math.max(...lngs)-Math.min(...lngs))*.62);
+  const size=Math.min(map.getContainer().clientWidth,map.getContainer().clientHeight);
+  const zoom=Math.max(5,Math.min(17,Math.floor(Math.log2(360/span)+Math.log2(size/256)-2)));
+  map.setView([(Math.min(...lats)+Math.max(...lats))/2,(Math.min(...lngs)+Math.max(...lngs))/2],zoom);
+ }
  function snapPoint(lat,lng,lines){
   const cos=Math.cos(lat*Math.PI/180);
   let best=null,bestError=Infinity;
@@ -274,10 +283,15 @@ window.mountMap = async (load,bearing,process) => {
  document.addEventListener('gofocus',e=>{
   const p=e.detail, id=p?.id??null;
   if(id!==goBusId){
-   goBusId=id;goFocus=null;
+   goBusId=id;goFocus=null;goWalkFitted=false;
    render();
   }
   if(!p){goManualUntil=0;return}
+  if(p.riding!==true){
+   goManualUntil=0;
+   if(!goWalkFitted&&goWalkLines.length){fitLines(goWalkLines);goWalkFitted=true;}
+   return;
+  }
   if(Number.isFinite(p.lat)&&Number.isFinite(p.lng)){
    const snapped=goLines.length?snapPoint(p.lat,p.lng,goLines):null;
    const pos=snapped||[p.lat,p.lng];
@@ -405,7 +419,7 @@ window.mountMap = async (load,bearing,process) => {
  }
  async function showJourney(segments,follow){
   clearItinerary();
-  if(follow)goLines=[];
+  if(follow){goLines=[];goWalkLines=[];goWalkFitted=false;}
   const controller=new AbortController();itineraryRequest=controller;
   itineraryStatus.hidden=false;itineraryText.textContent='Loading journey…';render();
   if(!follow){
@@ -437,6 +451,7 @@ window.mountMap = async (load,bearing,process) => {
     if(controller.signal.aborted)return;
     if(preview.line.length<2)throw Error();
     if(follow&&segment.mode==='bus')goLines.push(preview.line);
+    if(follow&&segment.mode==='walk')goWalkLines.push(preview.line);
     const ink=segment.mode==='walk'?routePalette.walk:segment.operator==='Highland Council'?'#000000':colour(segment.line);
     if(preview.approach?.length>1)L.polyline(preview.approach,{color:ink,weight:4,opacity:.38,dashArray:'4 9',interactive:false}).addTo(itineraryLayer);
     if(ink===routePalette.local)L.polyline(preview.line,{color:routePalette.outline,weight:9,opacity:.95,interactive:false}).addTo(itineraryLayer);
@@ -447,6 +462,7 @@ window.mountMap = async (load,bearing,process) => {
     }
    }catch{missing++}
   }
+  if(follow&&segments[0]?.mode==='walk'&&goWalkLines.length&&!goWalkFitted){fitLines(goWalkLines);goWalkFitted=true;}
   if(controller.signal.aborted)return;
   itineraryText.textContent=missing?'Journey · Some route segments unavailable':'Journey · Bus and walking routes';
   if(segments.some(s=>s.mode==='walk')){

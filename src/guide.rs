@@ -45,7 +45,8 @@ pub fn status(d:&Value)->Value {
  let dist_text=if distance.is_some_and(|m|m>=1000.){format!("{:.1} km",distance.unwrap_or(0.)/1000.)}else{format!("{} m",distance.unwrap_or(0.).round())};
  let hint=if source=="Schedule" {"Live location unavailable · follow scheduled times and confirm your stop".to_owned()}else if !has_user&&!riding{format!("{source} · tracking your bus; confirm when you reach the boarding stop")}else if near&&riding{"Your stop is close · check its name before getting off".to_owned()}else if near{"You are close to this step's destination".to_owned()}else{format!("{source} · {dist_text} to {}",if riding{"your stop"}else{"this stop"})};
  let mut out=json!({"hint":hint,"source":source,"near":near,"distance":distance,"alert":near&&riding,"autoAdvance":false});
- let scheduled=number(&s["arrivalAt"]).or_else(||number(&s["at"])).filter(|t|*t>0);
+ let waiting=s["mode"]=="walk"||s["mode"]=="board";
+ let scheduled=if waiting{number(&s["at"])}else{number(&s["arrivalAt"]).or_else(||number(&s["at"]))}.filter(|t|*t>0);
  if let Some(at)=scheduled {
   let delta=fresh.and_then(crate::journey::offset);
   let expected=at.saturating_add(delta.map_or(0,|(ms,_)|ms));
@@ -155,10 +156,10 @@ fn riding_counts_stops_and_warns_at_the_destination() {
 #[test]
 fn eta_is_available_before_boarding_and_without_live_data(){
  let mut d=json!({"step":{"mode":"board","tripId":"mine","at":160000,"arrivalAt":400000,"point":{"lat":57.48,"lng":-4.23},"arrivalPoint":{"lat":57.48,"lng":-4.22}},"now":100000});
- assert_eq!(status(&d)["etaMinutes"],5);
+ assert_eq!(status(&d)["etaMinutes"],1);
  assert_eq!(status(&d)["etaSource"],"Scheduled");
  d["buses"]=json!([{"tripId":"mine","latitude":57.48,"longitude":-4.24,"lastSeenAtTelemetrySource":99000,"delaySeconds":120}]);
- assert_eq!(status(&d)["etaMinutes"],7);
+ assert_eq!(status(&d)["etaMinutes"],3);
  assert_eq!(status(&d)["delayMinutes"],2);
 }
 

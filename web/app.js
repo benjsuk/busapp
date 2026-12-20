@@ -537,7 +537,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const title=el('strong','goTitle',step.title);title.setAttribute('aria-live','polite');const heading=el('div','goHeading');heading.append(title,el('p','goDetail',step.detail));guideCard.append(heading);dragHandle(heading);
   const hint=el('p','goHint',guide.hint||'Tracking your journey…');guideCard.append(hint);
   const progress=el('div','goProgress'),bar=el('i','');bar.style.width=Math.max(0,Math.round(guide.index/guide.steps.length*100))+'%';progress.append(bar);guideCard.append(progress);
-  const stats=el('div','goStats');for(const [key,label] of [['etaMinutes','Arriving'],['stopsLeft','Stops left'],['delayMinutes','Delay'],['currentStop','Now at'],['nextStop','Next']]){const box=el('div','');box.append(el('small','',label),el('strong','goStat-'+key,'—'));stats.append(box)}guideCard.append(stats);
+  const stats=el('div','goStats');for(const [key,label] of [['etaMinutes',step.mode==='ride'?'Arriving':'Bus arrives'],['stopsLeft','Stops left'],['delayMinutes','Delay'],['currentStop','Now at'],['nextStop','Next']]){const box=el('div','');box.append(el('small','',label),el('strong','goStat-'+key,'—'));stats.append(box)}guideCard.append(stats);
   const onward=el('div','goNext');
   const nextBoards=guide.steps.slice(guide.index+1).filter(s=>s.mode==='board').slice(0,2);
   if(nextBoards.length)onward.append(el('small','','Next in your journey'),...nextBoards.map(s=>el('strong','',s.title+' · '+s.point.title)));
@@ -561,7 +561,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const refresh=()=>{if(!guide)return;const step=guide.steps[guide.index];if(!step)return;
    const buses=[...guideBuses,...cache.buses.values()];
    const tracked=buses.find(p=>(p.trip||p).tripId===step.tripId);
-   if(tracked){const trip=tracked.trip||tracked;document.dispatchEvent(new CustomEvent('gofocus',{detail:{id:tracked.id,lat:Number(trip.latitude),lng:Number(trip.longitude)}}));}else document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));
+   if(tracked){const trip=tracked.trip||tracked;document.dispatchEvent(new CustomEvent('gofocus',{detail:{id:tracked.id,lat:Number(trip.latitude),lng:Number(trip.longitude),riding:step.mode==='ride'}}));}else document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));
    if(step.routeRef&&!guideXml.has(step.routeRef)&&!guideXmlLoading.has(step.routeRef)&&!new URLSearchParams(location.search).has('demo')){
     const key=step.routeRef.split('/').pop().replace(/\.kml$/,'');
     if(/^(?:[a-f0-9-]{36}|sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9-]+|ember-[A-Za-z0-9_-]+)$/.test(key)){
@@ -582,7 +582,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const status=process('guideStatus',{step,buses,xml:guideXml.get(step.routeRef),position:guidePosition,now:Date.now()});guide.hint=status.hint;
    const hint=guideCard.querySelector('.goHint');if(hint&&hint.textContent!==status.hint)hint.textContent=status.hint;
    const title=guideCard.querySelector('.goTitle');if(title&&title.textContent!==(status.headline||step.title))title.textContent=status.headline||step.title;
-   for(const key of ['currentStop','nextStop','stopsLeft','etaMinutes','delayMinutes']){const node=guideCard.querySelector('.goStat-'+key);if(node){let value=status[key]??'—';if(key==='etaMinutes'&&value!=='—'){value+=' min';node.parentElement.querySelector('small').textContent=status.etaSource==='Scheduled'?'Arriving · scheduled':'Arriving';}if(key==='delayMinutes'){value=value==='—'?'Unknown':value===0?'On time':Math.abs(value)+' min '+(value>0?'late':'early');node.parentElement.classList.toggle('is-late',status.delayMinutes>0);node.parentElement.classList.toggle('is-early',status.delayMinutes<0);}if(node.textContent!==String(value))node.textContent=value;}}
+   for(const key of ['currentStop','nextStop','stopsLeft','etaMinutes','delayMinutes']){const node=guideCard.querySelector('.goStat-'+key);if(node){let value=status[key]??'—';if(key==='etaMinutes'&&value!=='—'){value+=' min';node.parentElement.querySelector('small').textContent=(step.mode==='ride'?'Arriving':'Bus arrives')+(status.etaSource==='Scheduled'?' · scheduled':'');}if(key==='delayMinutes'){value=value==='—'?'Unknown':value===0?'On time':Math.abs(value)+' min '+(value>0?'late':'early');node.parentElement.classList.toggle('is-late',status.delayMinutes>0);node.parentElement.classList.toggle('is-early',status.delayMinutes<0);}if(node.textContent!==String(value))node.textContent=value;}}
    const progressBar=guideCard.querySelector('.goProgress i');
    if(progressBar){
     let frac=0;
