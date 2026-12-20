@@ -48,6 +48,10 @@ body[data-accent=forest]{--accent:#007363;--wash:#e1f6ef}
 .savedRow .option{overflow-wrap:anywhere}
 #page .hint,.results{color:#52667a;font-size:14px;line-height:1.5}
 .hint{padding:12px;margin:0}.results{margin-top:14px}
+.sortRow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 2px 16px;padding:0 0 2px}
+.sortRow label{font-size:13px;font-weight:650;color:#52667a;flex:none}
+#page .sortSelect{appearance:none;min-width:0;max-width:76%;min-height:42px;padding:0 34px 0 13px;border:1px solid var(--hairline);border-radius:13px;background-color:white;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%2352677a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;color:#142e46;font:650 14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;box-shadow:0 1px 3px #193b5607;cursor:pointer}
+#page .sortSelect:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 35%,white);outline-offset:2px}
 #page .tripSummary{width:100%;padding:16px;gap:7px;color:#102d48}
 .tripSummary span:first-child{margin-right:auto}.tripSummary strong{font-size:18px;letter-spacing:-.6px}
 .tripSummary[aria-expanded=true]>svg{transform:rotate(90deg)}
