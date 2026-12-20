@@ -355,6 +355,15 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 a.label(step["detail"].as_str().unwrap_or(""),17.,60.);
                 a.label("Tracking your journey…",14.,190.);
                 let labels=msg!(a.view,"subviews"=>Id);let hint=msg!(labels,"lastObject"=>Id);msg!(hint,"setTag:"=>(),88001=>isize);
+                if step["mode"]=="board"||step["mode"]=="walk" {
+                    let id=step["point"]["id"].as_str().unwrap_or("").trim_start_matches("stop-");
+                    let mut later:Vec<_>=s.timetable["Events"]["Event"].as_array().into_iter().flatten().filter_map(|e|{
+                        if e["StopLabel"]!=id||e["Trip"]["Service"]["ServiceNumber"]!=step["line"]||e["Trip"]["TripId"]==step["tripId"]||e["Trip"]["DestinationBoard"]!=step["destination"]{return None}
+                        let time=chrono::DateTime::parse_from_rfc3339(e["ScheduledDepartureTime"]["value"].as_str()?).ok()?;
+                        (time.timestamp_millis()>now()).then_some(time)
+                    }).collect();later.sort();later.dedup();
+                    for time in later.iter().take(3){a.label(&format!("Later departure · {}",time.with_timezone(&chrono_tz::Europe::London).format("%H:%M")),17.,34.);}
+                }
                 for onward in steps.iter().skip(a.guide_index+1).filter(|v|v["mode"]=="board").take(2){a.label(&format!("Then · {}",onward["title"].as_str().unwrap_or("Change buses")),17.,38.);}
                 a.row(step["action"].as_str().unwrap_or("Continue"),json!(["goNext"]));
                 a.row("View this stop on map",json!(["map",step["point"]]));
@@ -1130,6 +1139,7 @@ pub(super) unsafe fn poll_search(s: &mut State) {
         let active=s.app.screen==11&&s.app.guide[s.app.guide_index]["tripId"].is_string()&&p["trip"]["tripId"]==s.app.guide[s.app.guide_index]["tripId"];
         let scale=if active{1.35}else{1.0};let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);
         msg!(view,"setTransform:"=>(),Affine{a:scale,b:0.,c:0.,d:scale,tx:0.,ty:0.}=>Affine);
+        msg!(view,"setHidden:"=>(),(s.app.screen==11&&!active)||(p["stale"]==true&&!s.app.stale()&&!active)=>bool);
     }}
     if !s.app.guide.is_null(){
         let index=msg!(defaults(),"integerForKey:"=>usize,ns("busmap-go-index")=>Id);
