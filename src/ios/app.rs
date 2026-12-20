@@ -64,6 +64,7 @@ pub(super) struct App {
     y: f64,
     filter: String,
     addresses: Vec<Value>,
+    cluster: Vec<Value>,
     search_due: Option<Instant>,
     next_walk: Instant,
     search_task: Id,
@@ -124,6 +125,7 @@ impl App {
             y: 0.,
             filter: String::new(),
             addresses: Vec::new(),
+            cluster: Vec::new(),
             search_due: None,
             next_walk: Instant::now(),
             search_task: null_mut(),
@@ -167,9 +169,13 @@ impl App {
             let selected = match self.screen {
                 4 | 5 | 9 => 1,
                 6 | 7 => 2,
+                8 | 10 => 0,
                 n => n,
             };
             msg!(b,"setTintColor:"=>(),if i==selected{accent}else{color("secondaryLabelColor")}=>Id);
+            msg!(b,"setSelected:"=>(),i==selected=>bool);
+            msg!(b,"setBackgroundColor:"=>(),if i==selected{msg!(accent,"colorWithAlphaComponent:"=>Id,0.10=>f64)}else{color("clearColor")}=>Id);
+            msg!(msg!(b,"layer"=>Id),"setCornerRadius:"=>(),18.=>f64);
         }
     }
     unsafe fn add(&mut self, v: Id, h: f64) {
@@ -198,9 +204,34 @@ impl App {
     }
     unsafe fn row(&mut self, title: &str, action: Value) {
         let b = button(self.delegate, title, 10 + self.actions.len());
+        let primary = matches!(
+            action[0].as_str(),
+            Some("search" | "journeyMap" | "departureDone" | "savePlace")
+        );
+        let symbol = match action[0].as_str() {
+            Some("search") => Some("magnifyingglass"),
+            Some("journeyMap") => Some("map"),
+            Some("departureDone") => Some("checkmark"),
+            Some("saveTrip") => Some("heart"),
+            Some("departurePicker") => Some("clock"),
+            Some("swap") => Some("arrow.up.arrow.down"),
+            _ => None,
+        };
         self.actions.push(action);
-        msg!(b,"setBackgroundColor:"=>(),color("secondarySystemGroupedBackgroundColor")=>Id);
-        msg!(msg!(b,"layer"=>Id),"setCornerRadius:"=>(),15.=>f64);
+        let accent = msg!(self.root,"tintColor"=>Id);
+        if let Some(symbol) = symbol {
+            let config = msg!(class("UIButtonConfiguration"),if primary{"filledButtonConfiguration"}else{"plainButtonConfiguration"}=>Id);
+            msg!(config,"setTitle:"=>(),ns(title)=>Id);
+            msg!(config,"setImage:"=>(),msg!(class("UIImage"),"systemImageNamed:"=>Id,ns(symbol)=>Id)=>Id);
+            msg!(config,"setImagePadding:"=>(),9.=>f64);
+            msg!(config,"setBaseForegroundColor:"=>(),if primary{color("whiteColor")}else{accent}=>Id);
+            if primary {
+                msg!(config,"setBaseBackgroundColor:"=>(),accent=>Id);
+            }
+            msg!(b,"setConfiguration:"=>(),config=>Id);
+        }
+        msg!(b,"setBackgroundColor:"=>(),if primary{accent}else{color("secondarySystemGroupedBackgroundColor")}=>Id);
+        msg!(msg!(b,"layer"=>Id),"setCornerRadius:"=>(),16.=>f64);
         self.add(b, height(msg!(b,"titleLabel"=>Id), self.w - 50., 54.));
     }
     unsafe fn input(&mut self, hint: &str, text: &str) {
@@ -231,6 +262,7 @@ pub(super) unsafe fn render(s: &mut State) {
 unsafe fn render_inner(s: &mut State, preserve_field: bool) {
     let a = &mut s.app;
     let screen_changed = a.last_screen != a.screen;
+    let old_offset = msg!(a.view,"contentOffset"=>Size);
     a.last_screen = a.screen;
     if a.screen != 0 {
         if s.sheet.full {
@@ -284,6 +316,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             } else {
                 "Departure time"
             },
+            "Choose a bus or stop",
         ][a.screen],
         27.,
         42.,
@@ -549,6 +582,27 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 );
             }
         }
+        10 => {
+            a.row("Back to map", json!(["screen", 0]));
+            for p in a.cluster.clone() {
+                let line = p["line"].as_str().unwrap_or("");
+                let title = if line.is_empty() {
+                    format!("Stop · {}", name(&p))
+                } else {
+                    format!(
+                        "{} · {}{}",
+                        line,
+                        name(&p),
+                        if p["stale"] == true {
+                            " · Last known"
+                        } else {
+                            ""
+                        }
+                    )
+                };
+                a.row(&title, json!(["nearby", p["id"]]));
+            }
+        }
         7 => {
             a.input("Home, work or another name", name(&a.points[2].clone()));
             a.row("Save place", json!(["savePlace"]))
@@ -601,7 +655,16 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
         _ => {}
     }
     msg!(a.view,"setContentSize:"=>(),Size{w:a.w,h:a.y+30.}=>Size);
-    msg!(a.view,"setContentOffset:"=>(),Size{w:0.,h:0.}=>Size);
+    let offset = if screen_changed {
+        Size { w: 0., h: 0. }
+    } else {
+        let height = msg!(a.view,"bounds"=>Rect).h;
+        Size {
+            w: 0.,
+            h: old_offset.h.max(0.).min((a.y + 30. - height).max(0.)),
+        }
+    };
+    msg!(a.view,"setContentOffset:"=>(),offset=>Size);
 }
 unsafe fn location(s: &State) -> Option<Value> {
     msg!(s.map,"setShowsUserLocation:"=>(),true=>bool);
@@ -784,6 +847,7 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                     a.screen = 0;
                     s.selected = action[1].as_str().unwrap_or("").into();
                     s.origin = Value::Null;
+                    s.departure = Value::Null;
                     s.focus = true;
                     s.last_shape.clear();
                     clear_route(s.map);
@@ -1080,4 +1144,12 @@ pub(super) unsafe fn poll_search(s: &mut State) {
         msg!(search,"startWithCompletionHandler:"=>(),&block as *const SearchBlock=>*const SearchBlock);
     }
     render_inner(s, true);
+}
+
+pub(super) unsafe fn choose_cluster(s: &mut State, items: Vec<Value>) {
+    s.app.cluster = items;
+    s.app.screen = 10;
+    s.app.note.clear();
+    s.app.request += 1;
+    render(s);
 }

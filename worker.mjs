@@ -70,7 +70,7 @@ async function emberIndex(path){
 }
 function protobuf(bytes){
  const fields=new Map();let i=0;
- function varint(){let n=0,f=1;for(let k=0;k<10&&i<bytes.length;k++){const b=bytes[i++];n+=(b&127)*f;if(b<128)return n;f*=128}throw Error('Invalid protobuf')}
+ function varint(){let n=0,f=1,low=0;for(let k=0;k<10&&i<bytes.length;k++){const b=bytes[i++];n+=(b&127)*f;if(k<5)low|=(b&127)<<(7*k);if(b<128)return n>Number.MAX_SAFE_INTEGER?low:n;f*=128}throw Error('Invalid protobuf')}
  while(i<bytes.length){
   const tag=varint(),id=Math.floor(tag/8),wire=tag%8;let value;
   if(wire===0)value=varint();
@@ -100,7 +100,7 @@ async function emberRealtime(){
    const u=child(e,3),trip=child(u,1),calls=new Map();
    for(const rawCall of u.get(2)||[]){
     const c=protobuf(rawCall),a=child(c,2),d=child(c,3);
-    calls.set(first(c,1),{arrival:first(a,2)*1000,departure:first(d,2)*1000,stop:string(c,4),relationship:first(c,5)});
+    calls.set(first(c,1),{arrival:first(a,2)*1000,departure:first(d,2)*1000,arrivalDelay:first(a,1)==null?null:first(a,1)|0,departureDelay:first(d,1)==null?null:first(d,1)|0,stop:string(c,4),relationship:first(c,5)});
    }
    updates.set(string(trip,1)+'-'+string(trip,3),{calls,cancelled:first(trip,4)===3});
   }
@@ -118,6 +118,18 @@ function emberTime(day,seconds){
   emberDates.set(day,midnight-Number(tz?.replace('GMT','')||0)*3600000);
  }
  return emberDates.get(day)+seconds*1000;
+}
+// Ember occasionally reports a prediction against the previous/next service
+// date. Align a one-day discrepancy with the published call, preserving delays.
+function emberExpected(scheduled,prediction,kind){
+ const raw=prediction?.[kind],delay=prediction?.[kind+'Delay'];
+ if(Number.isFinite(raw)&&raw>0){
+  const difference=raw-scheduled;
+  if(Math.abs(difference)<=12*3600000)return raw;
+  if(Math.abs(difference)<=36*3600000)return scheduled+difference-Math.round(difference/86400000)*86400000;
+ }
+ if(Number.isFinite(delay)&&Math.abs(delay)<=12*3600)return scheduled+delay*1000;
+ return null;
 }
 const iso=time=>({value:new Date(time).toISOString()});
 const emberKey=(id,day)=>'ember-'+id+'-'+day;
@@ -141,10 +153,10 @@ async function emberStops(lat,lng,at,live){
     const update=live?.updates.get(trip+'-'+day);if(update?.cancelled)continue;
     const prediction=update?.calls.get(seq);
     if(prediction?.relationship===1)continue;
-    const expected=prediction?.departure;
+    const expected=emberExpected(scheduled,prediction,"departure"),expectedArrival=emberExpected(emberTime(day,arrival),prediction,"arrival");
     if(Math.max(scheduled,expected||0)<start||scheduled>end)continue;
     const activity=pickup===1?'setDownOnly':dropoff===1?'pickUpOnly':'pickUpAndSetDown';
-    events.push({StopLabel:id,Trip:{TripId:emberKey(trip,day),DestinationBoard:meta[2],Operator:'Ember',Service:{ServiceId:'ember-'+meta[0],ServiceNumber:meta[0]}},ScheduledArrivalTime:{...iso(emberTime(day,arrival)),StopActivity:activity},ScheduledDepartureTime:{...iso(scheduled),StopActivity:activity},...(Number.isFinite(expected)?{EstimatedDepartureTime:iso(expected)}:{}),...(Number.isFinite(prediction?.arrival)?{EstimatedArrivalTime:iso(prediction.arrival)}:{})});
+    events.push({StopLabel:id,Trip:{TripId:emberKey(trip,day),DestinationBoard:meta[2],Operator:'Ember',Service:{ServiceId:'ember-'+meta[0],ServiceNumber:meta[0]}},ScheduledArrivalTime:{...iso(emberTime(day,arrival)),StopActivity:activity},ScheduledDepartureTime:{...iso(scheduled),StopActivity:activity},...(Number.isFinite(expected)?{EstimatedDepartureTime:iso(expected)}:{}),...(Number.isFinite(expectedArrival)?{EstimatedArrivalTime:iso(expectedArrival)}:{})});
    }
   }
  }
@@ -160,10 +172,20 @@ async function emberBuses(lat,lng,live){
   const meta=trips[v.trip],update=live.updates.get(v.trip+'-'+v.date);
   if(update?.cancelled)return null;
   const detail=await emberIndex('trip/'+v.trip).catch(()=>null);
-  const calls=(detail?.[4]||[]).map(c=>{
+  const rawCalls=detail?.[4]||[];
+  let shift=0;
+  if(rawCalls.length&&Number.isFinite(v.timestamp)){
+   const first=emberTime(v.date,rawCalls[0][2]),last=emberTime(v.date,rawCalls.at(-1)[2]);
+   if(v.timestamp<first-12*3600000||v.timestamp>last+12*3600000){
+    const difference=v.timestamp-(first+last)/2;
+    if(Math.abs(difference)<=36*3600000)shift=Math.round(difference/86400000)*86400000;
+   }
+  }
+  const calls=rawCalls.map(c=>{
    const stop=stops?.[c[0]],prediction=update?.calls.get(c[1]);
    if(!stop)return null;
-   return {stop:c[0],name:stop[0],point:stop.slice(1),scheduled:emberTime(v.date,c[2]),expected:Number.isFinite(prediction?.arrival)?prediction.arrival:null};
+   const scheduled=emberTime(v.date,c[2])+shift;
+   return {stop:c[0],name:stop[0],point:stop.slice(1),scheduled,expected:emberExpected(scheduled,prediction,"arrival")};
   }).filter(Boolean);
   const next=calls.find(c=>c.stop===v.stop)||calls.find(c=>(c.expected??c.scheduled)>=v.timestamp);
   return {operator:'Ember',vehicleId:'ember-'+v.id,tripId:emberKey(v.trip,v.date),serviceId:'ember-'+meta[0],serviceNumber:meta[0],latitude:v.lat,longitude:v.lng,heading:v.bearing,lastSeenAtTelemetrySource:v.timestamp,finalStopName:meta[2],fleetNumber:v.id,kmlUrl:'/api/journey/'+emberKey(v.trip,v.date)+'.kml',emberCalls:calls,nextStopName:next?.name,nextStopReference:next?.stop,aimedNextStopArrivalTime:next?.scheduled,expectedNextStopArrivalTime:next?.expected,aimedOriginStopDepartureTime:calls[0]?.scheduled,aimedFinalStopArrivalTime:calls.at(-1)?.scheduled};

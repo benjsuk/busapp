@@ -26,15 +26,23 @@ fn offset(v: &Value) -> Option<(i64, &'static str)> {
         ("expectedFinalStopArrivalTime", "aimedFinalStopArrivalTime"),
     ] {
         if let (Some(a), Some(p)) = (num(v, actual), num(v, planned)) {
-            return Some((a - p, "Live prediction"));
+            if let Some(expected) = crate::feed::expected_for_trip(v, Some(p), Some(a)) {
+                return Some((expected - p, "Live prediction"));
+            }
         }
     }
     if let Some(s) = num(v, "delaySeconds").or_else(|| num(v, "delayInSeconds")) {
-        return Some((s * 1000, "Reported"));
+        if let Some(delay) = s
+            .checked_mul(1000)
+            .and_then(|ms| crate::feed::expected_for_trip(v, Some(0), Some(ms)))
+        {
+            return Some((delay, "Reported"));
+        }
     }
     let now = num(v, "lastSeenAtTelemetrySource")?;
     let due =
         num(v, "aimedNextStopDepartureTime").or_else(|| num(v, "aimedNextStopArrivalTime"))?;
+    let now = crate::feed::expected_for_trip(v, Some(due), Some(now))?;
     if now - due >= 60000 {
         Some((now - due, "At least"))
     } else {
@@ -195,7 +203,9 @@ pub fn plan(data: &Value) -> Value {
                 due_idx = Some(i)
             }
             if i >= next {
-                if let Some(expected) = ember_calls.and_then(|calls| calls[i]["expected"].as_i64())
+                if let Some(expected) = ember_calls
+                    .and_then(|calls| calls[i]["expected"].as_i64())
+                    .and_then(|expected| crate::feed::ember_expected(time, expected))
                 {
                     label.push_str(&format!(
                         " · est. {} · {}",

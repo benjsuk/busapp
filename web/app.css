@@ -146,3 +146,42 @@ body[data-accent=forest]{--accent:#007363;--wash:#e1f6ef}
 .itineraryMap:not([hidden]){display:flex;align-items:center;gap:10px;justify-content:space-between;padding:12px;background:#fff;border-radius:16px;margin-top:8px;box-shadow:0 4px 14px #142e4620;color:#142e46;font-size:14px}
 .itineraryMap button{padding:8px 12px;background:var(--wash);color:var(--accent)}
 .itineraryMap a{color:var(--accent)}
+
+/* The interface uses one consistent surface, spacing and motion system. */
+:root{--surface:#fff;--canvas:#f3f6fa;--hairline:#e4eaf0;--shadow:0 3px 12px #172f4710,0 14px 42px #172f4716;--spring:cubic-bezier(.22,.78,.2,1)}
+#tabs{padding:7px;border:1px solid #fff;box-shadow:var(--shadow)}
+#tabs button{min-height:52px;padding:7px 0;gap:3px;font-weight:650;letter-spacing:.005em}
+#tabs button[aria-current=page]{background:var(--wash);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 9%,white)}
+#tabs button[aria-current=page] svg{stroke-width:2.25}
+#page{background:var(--canvas);box-shadow:var(--shadow);border:1px solid #fff}
+.pagehead{padding:22px 0 16px;background:color-mix(in srgb,var(--canvas) 94%,transparent)}
+#page h1{font-size:clamp(24px,6vw,30px);letter-spacing:-.9px;line-height:1.2;font-weight:750}
+#page h2{margin:22px 0 10px;font-size:14px;font-weight:700;letter-spacing:.01em}
+#page .pair,#page .options,#page .itinerary{border-color:var(--hairline);box-shadow:0 2px 8px #193b5607;border-radius:21px}
+#page .primary{box-shadow:0 4px 12px color-mix(in srgb,var(--accent) 15%,transparent);font-weight:700}
+#page .placeSearch{border:1px solid #dce5ee;background:white;min-height:50px}
+#page .tripSummary{padding:17px 14px;gap:7px;min-height:76px;align-items:center}
+.tripSummary strong{font-size:clamp(16px,4vw,20px);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tripSummary small{margin-top:5px}
+#page .itinerary.expanded{border-color:color-mix(in srgb,var(--accent) 35%,white);box-shadow:0 4px 16px #193b560c}
+.tripBody{display:grid;grid-template-rows:0fr;opacity:0;overflow:hidden}
+.itinerary.expanded .tripBody{grid-template-rows:1fr;opacity:1}
+#page .tripBody .steps{min-height:0;overflow:hidden;padding:0 14px;border-top:0;animation:none}
+#page .itinerary.expanded .steps{padding:12px 14px 14px;border-top:1px solid var(--hairline)}
+#page .steps .primary{margin-bottom:12px;min-height:46px}
+#page .step{border-radius:10px;padding-left:6px;padding-right:6px;gap:12px}
+#page .toward{margin-left:14px;border-left-color:var(--wash)}
+#page .clusterOption{gap:12px;min-height:64px;padding:14px}
+.clusterLabel{flex:1;min-width:0;font-weight:650}
+.clusterStop{width:42px;height:38px;border-radius:12px;display:grid;place-items:center;background:#e1f6ef;color:#067877;flex:none}
+.clusterOption>svg:last-child{color:#7a8da0}
+@media(hover:hover){#page button:not(.primary):hover,#tabs button:not([aria-current=page]):hover{background:color-mix(in srgb,var(--wash) 60%,white)}}
+@media(max-width:600px){#page{border:0}#tabs{border-radius:0;border:0;border-top:1px solid var(--hairline);padding-bottom:calc(7px + env(safe-area-inset-bottom));box-shadow:0 -5px 25px #172f4710}#tabs button{min-height:50px}}
+@media(prefers-reduced-motion:no-preference){
+ .tripBody{transition:grid-template-rows .25s var(--spring),opacity .18s ease}
+ #page .tripBody .steps{transition:padding .25s var(--spring)}
+ #tabs button svg{transition:transform .25s var(--spring)}
+ #tabs button[aria-current=page] svg{transform:translateY(-1px)}
+ #page .primary:active{transform:scale(.985)}
+}
+@media(max-width:400px){#page .tripSummary{flex-wrap:wrap}#page .tripSummary>span:first-child{flex:1 1 125px}#page .tripSummary .badge{min-width:36px;padding:6px;font-size:13px}}

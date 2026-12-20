@@ -4,7 +4,25 @@ window.mountMap = async (load,bearing,process) => {
  mapGestures(map);
  const group=L.layerGroup().addTo(map);
  let storage;try{storage=window.localStorage}catch{}
- const cache=new MapCache(storage),markers=new Map();
+ const cache=new MapCache(storage),markers=new Map(),motion=new WeakMap();
+ const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+ function moveMarker(marker,p,bus){
+  const target=motion.get(marker),from=marker.getLatLng();
+  if(target?.lat===p.lat&&target?.lng===p.lng)return;
+  if(target?.frame)cancelAnimationFrame(target.frame);
+  const next={lat:p.lat,lng:p.lng,frame:0};motion.set(marker,next);
+  if(from.lat===p.lat&&from.lng===p.lng)return;
+  const metres=L.latLng(from.lat,from.lng).distanceTo([p.lat,p.lng]);
+  if(!bus||p.stale||document.hidden||reducedMotion.matches||metres>600){marker.setLatLng([p.lat,p.lng]);return}
+  const start=performance.now();
+  function frame(now){
+   if(motion.get(marker)!==next||!marker.getElement()?.isConnected)return;
+   const t=Math.min(1,(now-start)/380),e=t*(2-t);
+   marker.setLatLng([from.lat+(p.lat-from.lat)*e,from.lng+(p.lng-from.lng)*e]);
+   if(t<1)next.frame=requestAnimationFrame(frame);else next.frame=0;
+  }
+  next.frame=requestAnimationFrame(frame);
+ }
  function direction(m,angle){
   const node=m?.getElement();if(!node)return;
   let pointer=node.querySelector('.pointer');
@@ -53,6 +71,23 @@ window.mountMap = async (load,bearing,process) => {
  const badge=line=>{const el=element('span','badge',line);el.style.background=colour(line);return el};
  function match(d){
   return models.buses?.pins.find(p=>d.tripId&&d.serviceId&&p.trip.tripId===d.tripId&&p.trip.serviceId===d.serviceId);
+ }
+ function selectPin(id){
+  clearItinerary();selected=id;origin=null;departure=null;focus=true;render();
+  const stop=cache.stops.get(id);
+  if(stop?.cached)refreshBoard(stop);
+ }
+ function selectMapTarget(id){
+  const items=[];
+  for(const [key,marker] of markers){
+   const node=marker.getElement();if(!node?.isConnected)continue;
+   const r=node.getBoundingClientRect();
+   if(!r.width||!r.height)continue;
+   items.push({id:key,x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height});
+  }
+  const ids=process('screenCluster',{selected:id,items});
+  const pins=ids.map(key=>cache.stops.get(key)||cache.buses.get(key)).filter(Boolean);
+  if(pins.length>1)appActions.cluster(pins,p=>selectPin(p.id));else selectPin(id);
  }
  function selectDeparture(d,p){
   clearItinerary();departure=d;origin=p;focus=true;
@@ -204,6 +239,7 @@ window.mountMap = async (load,bearing,process) => {
   const search=$('#filters input').value.trim().toLowerCase();
   const status=kinds.map(k=>models[k]?.message||'Loading '+k).join('  ·  ');
   if($('#status').textContent!==status)$('#status').textContent=status;
+  $('#status').dataset.state=kinds.some(k=>!models[k])?'loading':kinds.some(k=>models[k]?.message?.includes('unavailable'))?'offline':'live';
   if(departure)selected=match(departure)?.id;
   let active;
   for(const k of kinds){
@@ -223,14 +259,11 @@ window.mountMap = async (load,bearing,process) => {
      m=L.marker([p.lat,p.lng],{icon:marker,title:p.line+' '+p.title}).addTo(group);
      const id=p.id;
      m.on('click',()=>{
-      clearItinerary();selected=id;origin=null;departure=null;focus=true;render();
-      const stop=cache.stops.get(id);
-      if(stop?.cached)refreshBoard(stop);
+      selectMapTarget(id);
      });
      markers.set(id,m);
     }
-    const pos=m.getLatLng();
-    if(pos.lat!==p.lat||pos.lng!==p.lng)m.setLatLng([p.lat,p.lng]);
+    moveMarker(m,p,bus);
     const node=m.getElement();
     const signature=JSON.stringify([chosen,p.line,p.title,p.stale,p.routeBearing??p.bearing]);
     if(node.dataset.signature===signature)continue;
@@ -248,7 +281,7 @@ window.mountMap = async (load,bearing,process) => {
     }
    }
   }
-  for(const [id,m] of markers)if(!visible.has(id)){group.removeLayer(m);markers.delete(id)}
+  for(const [id,m] of markers)if(!visible.has(id)){const move=motion.get(m);if(move?.frame)cancelAnimationFrame(move.frame);motion.delete(m);group.removeLayer(m);markers.delete(id)}
   if(departure&&!active){
    const dest=(departure.destination||"").toLowerCase();
    const pattern=dest&&[...patterns.entries()].find(([k])=>k.startsWith(departure.serviceId+"|")&&k.split("|")[1].toLowerCase().includes(dest))?.[1];

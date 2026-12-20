@@ -76,6 +76,33 @@ fn coords(v: &Value) -> Option<(f64, f64)> {
     }
     v.as_object()?.values().find_map(coords)
 }
+pub(crate) fn ember_expected(scheduled: i64, expected: i64) -> Option<i64> {
+    const DAY: i64 = 86_400_000;
+    let delta = expected.checked_sub(scheduled)?;
+    if delta.unsigned_abs() > (DAY + DAY / 2) as u64 {
+        return None;
+    }
+    if delta.unsigned_abs() <= (DAY / 2) as u64 {
+        return Some(expected);
+    }
+    Some(expected - ((delta + DAY / 2).div_euclid(DAY)) * DAY)
+}
+pub(crate) fn expected_for_trip(
+    trip: &Value,
+    scheduled: Option<i64>,
+    expected: Option<i64>,
+) -> Option<i64> {
+    match (
+        trip["Operator"]
+            .as_str()
+            .or_else(|| trip["operator"].as_str()),
+        scheduled,
+        expected,
+    ) {
+        (Some("Ember"), Some(a), Some(b)) => ember_expected(a, b),
+        (_, _, value) => value,
+    }
+}
 pub fn delay(m: i64) -> String {
     match m {
         0 => "On time".into(),
@@ -115,7 +142,14 @@ fn departure(e: &Value) -> String {
             .format("%H:%M")
             .to_string()
     };
-    match (time(&due), time(&eta)) {
+    let scheduled = time(&due);
+    let expected = expected_for_trip(
+        &e["Trip"],
+        scheduled.map(|t| t.timestamp_millis()),
+        time(&eta).map(|t| t.timestamp_millis()),
+    )
+    .and_then(DateTime::from_timestamp_millis);
+    match (scheduled, expected) {
         (Some(a), Some(b)) => format!(
             "{} · {} · scheduled {}",
             fmt(b),
@@ -229,6 +263,7 @@ pub fn parse(data: &Value, bus: bool) -> Result<Vec<Pin>, String> {
                         ],
                     ))
                     .map(|t| t.timestamp_millis());
+                    let expected = expected_for_trip(trip, scheduled, expected);
                     if !seen_departures.insert((info.trip_key, scheduled))
                         && info.trip_key.is_some()
                     {

@@ -213,3 +213,20 @@ assert.deepEqual(parse('segmentGeometry',{segment:{mode:'walk'},data:{code:'Ok',
 const mapTrack='<Placemark><LineString><coordinates>-4.24,57.48 -4.23,57.48 -4.22,57.48 -4.21,57.48</coordinates></LineString></Placemark>';
 assert.deepEqual(parse('segmentGeometry',{segment:{mode:'bus',from:{lat:57.48,lng:-4.23},to:{lat:57.48,lng:-4.22}},xml:mapTrack}),[[57.48,-4.23],[57.48,-4.22]]);
 console.log('Selected journey bus clipping and walking geometry passed');
+
+// A crowded marker opens a shared list of overlapping targets, even when the
+// visible dot itself is smaller than an accessible touch target.
+assert.deepEqual(parse('screenCluster',{selected:'a',items:[
+ {id:'a',x:100,y:100,w:19,h:19},
+ {id:'b',x:121,y:109,w:19,h:19},
+ {id:'c',x:139,y:100,w:48,h:31},
+ {id:'far',x:180,y:180,w:19,h:19}
+]}),['a','b','c']);
+const scheduledMs=Date.parse('2026-12-20T07:20:00Z');
+const emberEarly=parse('buses',{services:[{operator:'Ember',latitude:57.48,longitude:-4.22,serviceNumber:'E7',aimedNextStopArrivalTime:scheduledMs,expectedNextStopArrivalTime:scheduledMs-1443*60000}]}).pins[0];
+assert.equal(emberEarly.rows[0],'Live prediction · 3 min early');
+const emberLate=parse('buses',{services:[{operator:'Ember',latitude:57.48,longitude:-4.22,serviceNumber:'E7',aimedNextStopArrivalTime:scheduledMs,expectedNextStopArrivalTime:scheduledMs+1444*60000}]}).pins[0];
+assert.equal(emberLate.rows[0],'Live prediction · 4 min late');
+const midnight=parse('buses',{services:[{operator:'Ember',latitude:57.48,longitude:-4.22,serviceNumber:'E7',aimedNextStopArrivalTime:Date.parse('2026-12-20T23:58:00Z'),expectedNextStopArrivalTime:Date.parse('2026-12-21T00:02:00Z')}]}).pins[0];
+assert.equal(midnight.rows[0],'Live prediction · 4 min late');
+console.log('Overlapping touch targets and Ember service-day normalization passed');

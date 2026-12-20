@@ -91,6 +91,28 @@ try {
     }
   }
   assert.equal(await page.locator('#map').getAttribute('data-provider'),'google');
+  // Select an actually overlapping pair if available at this zoom.
+  await page.locator('#tabs').getByRole('button',{name:'Map',exact:true}).click();
+  const choseCluster=await page.evaluate(()=>{
+    const markers=[...document.querySelectorAll('#map .map-pin.stop,#map .map-pin.bus')].filter(n=>{
+      const r=n.getBoundingClientRect();return r.width&&r.height&&r.x>0&&r.y>0&&r.right<innerWidth&&r.bottom<innerHeight;
+    });
+    for(const a of markers){
+      const x=a.getBoundingClientRect();
+      if(markers.some(b=>{if(a===b)return false;const y=b.getBoundingClientRect();return Math.abs(x.x+x.width/2-y.x-y.width/2)<=Math.max(44,x.width)/2+Math.max(44,y.width)/2&&Math.abs(x.y+x.height/2-y.y-y.height/2)<=Math.max(44,x.height)/2+Math.max(44,y.height)/2})){
+        a.click();return true;
+      }
+    }
+    return false;
+  });
+  if(choseCluster){
+    await page.getByRole('heading',{name:'Choose a bus or stop'}).waitFor();
+    assert.ok(await page.locator('.clusterOption').count()>1);
+    await page.screenshot({path:artifacts+'/overlapping-targets.png'});
+    await page.locator('.clusterOption').first().click();
+    await page.locator('#detail').waitFor();
+    await page.locator('#close').click();
+  }
   assert.deepEqual(errors,[]);
   await context.close();
   const mobile=await session({width:390,height:844});

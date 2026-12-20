@@ -123,7 +123,7 @@ fn calls(d: &Value) -> Vec<Call> {
  let pickup=a["StopActivity"]=="pickUpOnly"||b["StopActivity"]=="pickUpOnly";
  let drop=a["StopActivity"]=="setDownOnly"||b["StopActivity"]=="setDownOnly";
  let walk=stop["WalkLeg"]["LegPath"]["TotalDistance"].as_f64()?;
- Some(Call{key,stop:json!({"id":stop["StopLabel"],"title":stop["Name"],"lat":stop["Geocode"]["Latitude"].as_f64()?,"lng":stop["Geocode"]["Longitude"].as_f64()?}),depart:if drop{None}else{ms(&e["EstimatedDepartureTime"]).or_else(||ms(b))},arrive:if pickup{None}else{ms(&e["EstimatedArrivalTime"]).or_else(||ms(a)).or_else(||ms(b))},walk:(walk/75.).ceil() as i64,line:s["ServiceNumber"].as_str()?.into(),dest:t["DestinationBoard"].as_str().unwrap_or("").into(),operator:t["Operator"].as_str().unwrap_or("Stagecoach").into(),trip:t.clone(),scheduled:ms(b).or_else(||ms(a))})
+ Some(Call{key,stop:json!({"id":stop["StopLabel"],"title":stop["Name"],"lat":stop["Geocode"]["Latitude"].as_f64()?,"lng":stop["Geocode"]["Longitude"].as_f64()?}),depart:if drop{None}else{crate::feed::expected_for_trip(t,ms(b),ms(&e["EstimatedDepartureTime"])).or_else(||ms(b))},arrive:if pickup{None}else{crate::feed::expected_for_trip(t,ms(a).or_else(||ms(b)),ms(&e["EstimatedArrivalTime"])).or_else(||ms(a)).or_else(||ms(b))},walk:(walk/75.).ceil() as i64,line:s["ServiceNumber"].as_str()?.into(),dest:t["DestinationBoard"].as_str().unwrap_or("").into(),operator:t["Operator"].as_str().unwrap_or("Stagecoach").into(),trip:t.clone(),scheduled:ms(b).or_else(||ms(a))})
  }).collect()
 }
 #[derive(Clone, Copy)]

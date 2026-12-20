@@ -441,6 +441,29 @@ unsafe extern "C" fn select(_: Id, _: Id, _: Id, view: Id) {
             if p["id"] == s.selected && !s.departure.is_null() {
                 return;
             }
+            // MapKit selects one annotation even when several overlap. Offer
+            // the exact items covered by the same screen target.
+            let candidates: Vec<Value> = s.markers.iter().filter_map(|(&ptr, pin)| {
+                let annotation = ptr as Id;
+                let v = msg!(s.map,"viewForAnnotation:"=>Id,annotation=>Id);
+                if v.is_null() || msg!(v,"isHidden"=>bool) { return None; }
+                let coordinate = msg!(annotation,"coordinate"=>Coord);
+                let center = msg!(s.map,"convertCoordinate:toPointToView:"=>Size,coordinate=>Coord,s.map=>Id);
+                let bounds=msg!(v,"bounds"=>Rect);
+                Some(json!({"id":pin["id"],"x":center.w,"y":center.h,"w":bounds.w,"h":bounds.h}))
+            }).collect();
+            let ids = crate::cluster::members(&json!({"selected":p["id"],"items":candidates}));
+            let items: Vec<Value> = ids
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| s.markers.values().find(|p| p["id"] == *id).cloned())
+                .collect();
+            if items.len() > 1 {
+                msg!(s.map,"deselectAnnotation:animated:"=>(),pin=>Id,false=>bool);
+                app::choose_cluster(s, items);
+                return;
+            }
             s.last_shape.clear();
             clear_route(s.map);
             s.departure = Value::Null;

@@ -62,3 +62,22 @@
 #map{position:fixed!important;inset:0}
 
 .bus{box-sizing:border-box;padding:0;text-align:center}.bus span{width:100%;justify-content:center;text-align:center}
+
+#panel{background:#fffffff7;border-radius:25px;box-shadow:0 3px 12px #17354d12,0 12px 38px #17354d22}
+#panel header b{font-weight:750;letter-spacing:-.7px}
+#panel #status{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;letter-spacing:.015em;margin:10px 0 12px}
+#status:before{content:"";width:9px;height:9px;border-radius:50%;background:#8395a1;flex:none}
+#status[data-state=live]:before{background:#0b936c;box-shadow:0 0 0 3px #d8f1e7}
+#status[data-state=offline]:before{background:#c57a19;box-shadow:0 0 0 3px #fff1d8}
+#panel #locate,#panel #back,#panel #close{background:#f0f4f8}
+#panel #filters button{border-radius:13px}
+#panel #detail h2{letter-spacing:-.45px}
+#rows .timeline>.summary{padding:9px 9px 10px;margin:0 0 3px;background:#f2f6fa;border-radius:10px;font-size:12px}
+#panel .departure{border-radius:11px;border-top:0;border-bottom:1px solid #edf1f4;padding:11px 7px;min-height:62px}
+#panel .departure:last-child{border-bottom:0}
+#panel .destination{min-width:0}
+#panel .departure strong{font-size:15px;white-space:nowrap}
+#panel .call{min-height:56px}
+#panel .call.next{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 15%,transparent)}
+@media(max-width:600px){#panel{border-radius:23px}#panel #detail{border-radius:26px;box-shadow:0 3px 8px #102d4814,0 16px 42px #102d482a}#panel.open #status{display:none}}
+body.fullscreen #panel #status{display:none}

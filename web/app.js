@@ -50,10 +50,12 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   tabs.append(btn(name,()=>show(name),symbol));
  tabs.firstChild.setAttribute('aria-current','page');
  function header(title,back){
+  const previous=$('#pageTitle')?.textContent,scroll=page.scrollTop;
   const top=el('header','pagehead');
   if(back){const b=btn('',back,'back','round');b.ariaLabel='Go back';top.append(b)}
   const heading=el('h1','',title);heading.id='pageTitle';heading.tabIndex=-1;
-  top.append(heading);page.replaceChildren(top);page.scrollTop=0;heading.focus({preventScroll:true});
+  top.append(heading);page.replaceChildren(top);
+  if(previous===title){requestAnimationFrame(()=>{if(heading.isConnected)page.scrollTop=scroll})}else{page.scrollTop=0;heading.focus({preventScroll:true})}
   return top;
  }
  $('#nearby').onclick=()=>{
@@ -422,22 +424,30 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const answer=process('plan',{from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],direct:preferences.direct,at,now:Date.now(),arriveBy,walking:value(w),busAvailable});
    planInfo=answer;shown=answer.routes;expanded=0;
    if(!shown.length)throw Error(busAvailable?'No matching journeys found. Try a different departure time or nearby stop.':'Bus timetable and walking route unavailable. Try again shortly.');
-   plan();
+   plan();requestAnimationFrame(()=>$('#results')?.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));
   }catch(e){if(ticket===run)result.textContent=e.message}
   finally{submit.disabled=false}
  }
  function results(){
   const out=$('#results');out.replaceChildren(el('h2','',when?(arriveBy?'Arrive by · ':'Leave after · ')+process('departureLabel',process('london',when)):'Upcoming journeys'));
+  function selectResult(index){
+   expanded=expanded===index?-1:index;
+   for(const [j,card] of [...out.querySelectorAll('.itinerary')].entries()){
+    const open=j===expanded,summary=card.querySelector('.tripSummary'),body=card.querySelector('.tripBody');
+    summary.setAttribute('aria-expanded',String(open));body.inert=!open;body.setAttribute('aria-hidden',String(!open));card.classList.toggle('expanded',open);
+   }
+  }
   shown.forEach((r,i)=>{
-   const card=el('article','itinerary'),b=btn('',()=>{expanded=expanded===i?-1:i;results();document.querySelectorAll('.tripSummary')[i].focus({preventScroll:true})},null,'tripSummary');
-   b.setAttribute('aria-expanded',i===expanded);
+   const card=el('article','itinerary'),b=btn('',()=>selectResult(i),null,'tripSummary');
+   b.setAttribute('aria-expanded',String(i===expanded));b.setAttribute('aria-controls','trip-body-'+i);card.classList.toggle('expanded',i===expanded);
    const walk=r.mode==='walk';
    const title=el('span','');title.append(el('strong','',r.leave+' → '+r.finish),el('small','',r.duration+' min · '+(walk?(r.fastest?'Walk · Fastest':'Walk'):(r.legs.length>1?(r.legs.length-1)+' change'+(r.legs.length>2?'s':''):'Direct'))));
    b.append(title);
    if(walk){const badge=el('span','walkBadge');badge.append(icon('walk'));b.append(badge)}
    for(const l of r.legs){const badge=el('span','badge',l.line);badge.style.background=colour(l.line);b.append(badge)}
    b.append(icon('arrow'));card.append(b);
-   if(i===expanded){
+   {
+    const body=el('div','tripBody');body.id='trip-body-'+i;body.inert=i!==expanded;body.setAttribute('aria-hidden',String(i!==expanded));
     const trip=el('div','steps');
     trip.append(btn('Show journey on map',()=>{const segments=process('mapSegments',{route:r,from,to});show('Map');cancelLocate();showJourney(segments)},'map','primary'));
     const step=(sym,text,p)=>{
@@ -453,7 +463,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
      step('stop',l.arrive+' · '+l.to.title,l.to);
     });
     if(r.walkOut)step('walk','Walk about '+r.walkOut+' min');
-    card.append(trip);
+    body.append(trip);card.append(body);
    }
    out.append(card);
   });
@@ -466,8 +476,21 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   }
  }
  const actions=el('div','stopActions');$('#detail').append(actions);
- return p=>{
+ const selectActions=p=>{
   actions.hidden=!!p.line;actions.replaceChildren();if(p.line)return;
   actions.append(btn('From here',()=>{from=clean(p);shown=[];show('Plan')},'route'),btn('To here',()=>{to=clean(p);shown=[];show('Plan')},'pin'),btn('Save',()=>{show('Saved');storePlace(p,saved)},'heart'));
  };
+ selectActions.cluster=(items,choosePin)=>{
+  show('Nearby');header('Choose a bus or stop',()=>show('Map'));
+  const box=el('div','options clusterOptions');
+  for(const p of items){
+   const row=btn('',()=>{show('Map');choosePin(p)},null,'option clusterOption');
+   const marker=el('span',p.line?'badge':'clusterStop',p.line||'');if(p.line)marker.style.background=colour(p.line);else marker.append(icon('stop'));
+   const title=el('span','clusterLabel',p.title);
+   title.append(el('small','summary',p.line?(p.stale?'Last known bus':'Live bus')+(p.trip?.operator?' · '+p.trip.operator:''):'Bus stop'));
+   row.append(marker,title,icon('arrow'));box.append(row);
+  }
+  page.append(box);
+ };
+ return selectActions;
 }

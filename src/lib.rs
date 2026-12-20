@@ -1,5 +1,6 @@
 mod address;
 mod board;
+mod cluster;
 mod direction;
 mod feed;
 #[cfg(any(target_os = "ios", feature = "ios-check"))]
@@ -38,6 +39,9 @@ pub fn model_value(kind: &str, d: &Value) -> Value {
             })
             .unwrap_or_default();
         return json!(items);
+    }
+    if kind == "screenCluster" {
+        return cluster::members(d);
     }
     if kind == "board" {
         return board::visible(d);

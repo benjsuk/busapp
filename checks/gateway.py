@@ -61,6 +61,10 @@ for lat,lng in [(57.48,-4.22),(55.95,-3.19),(55.86,-4.25)]:
     print("Ember live vehicles near",lat,lng,len(buses))
     if buses:
         assert all("lastSeenAtTelemetrySource" in bus and "emberCalls" in bus for bus in buses)
+        for bus in buses:
+            for call in bus["emberCalls"]:
+                if call.get("expected") is not None:
+                    assert abs(call["expected"]-call["scheduled"])<=12*3600000, "Ember prediction differs by a service day"
         print("Ember live vehicle and journey data passed.")
         break
 

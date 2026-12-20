@@ -88,8 +88,17 @@ pub(super) unsafe extern "C" fn resize(_: Id, _: Id, sender: Id) {
             msg!(sender,"direction"=>usize) == 4
         };
         if full != s.sheet.full {
-            subtle_fade(s.sheet.view, 0.18);
-            s.sheet.layout(s.panel, s.board, full)
+            let animate = !UIAccessibilityIsReduceMotionEnabled();
+            if animate {
+                msg!(class("UIView"),"beginAnimations:context:"=>(),null_mut()=>Id,null_mut()=>Id);
+                msg!(class("UIView"),"setAnimationDuration:"=>(),0.28=>f64);
+                msg!(class("UIView"),"setAnimationBeginsFromCurrentState:"=>(),true=>bool);
+                msg!(class("UIView"),"setAnimationCurve:"=>(),2=>isize);
+            }
+            s.sheet.layout(s.panel, s.board, full);
+            if animate {
+                msg!(class("UIView"),"commitAnimations"=>());
+            }
         }
     });
 }

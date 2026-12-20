@@ -23,3 +23,26 @@ jobs:
         with:
           name: web-ui-audit
           path: checks/screenshots
+      - name: Review visual thumbnails
+        if: always()
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          from io import BytesIO
+          import base64
+          for name in ['desktop-plan','mobile-map','mobile-expanded','overlapping-targets','desktop-journey-map']:
+              path=Path('checks/screenshots')/(name+'.png')
+              if not path.exists():
+                  continue
+              image=Image.open(path).convert('RGB')
+              image.thumbnail((720,720))
+              output=BytesIO()
+              image.save(output,format='JPEG',quality=62)
+              print('BUSMAP_REVIEW_START '+name)
+              data=base64.b64encode(output.getvalue()).decode()
+              for i in range(0,len(data),5000):
+                  print('BUSMAP_REVIEW_DATA '+data[i:i+5000])
+              print('BUSMAP_REVIEW_END')
+          PY
