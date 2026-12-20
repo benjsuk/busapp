@@ -152,6 +152,12 @@ impl App {
             note: String::new(),
         }
     }
+    pub(super) unsafe fn restore_guide(&mut self) {
+        if self.guide.as_array().is_some_and(|steps|self.guide_index<steps.len()) {
+            self.screen=11;
+            super::sync_go(&json!({"steps":self.guide,"index":self.guide_index}));
+        }
+    }
     pub(super) fn auto(&self) -> bool {
         self.prefs["auto"] == true
     }
@@ -179,7 +185,7 @@ impl App {
             let selected = match self.screen {
                 4 | 5 | 9 => 1,
                 6 | 7 => 2,
-                8 | 10 => 0,
+                8 | 10 | 12 => 0,
                 n => n,
             };
             msg!(b,"setTintColor:"=>(),if i==selected{accent}else{color("secondaryLabelColor")}=>Id);
@@ -361,6 +367,7 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
             },
             "Choose a bus or stop",
             "GO journey",
+            "Where are you getting off?",
         ][a.screen],
         27.,
         42.,
@@ -370,6 +377,15 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
         a.label(&a.note.clone(), 15., 50.)
     }
     match a.screen {
+        12 => {
+            let rows=if s.active_route_id==s.selected{s.active_route["rows"].as_array().cloned().unwrap_or_default()}else{vec![]};
+            let next=s.active_route["next"].as_u64().unwrap_or(0) as usize;
+            if rows.is_empty(){a.label("Route still loading. Return to the map and try again.",17.,80.);}
+            for row in rows.iter().skip(next){
+                a.row(row["name"].as_str().unwrap_or("Stop"),json!(["goBus",row]));
+            }
+            a.row("Back to map",json!(["screen",0]));
+        }
         11 => {
             a.row(if a.guide_expanded {"Collapse journey"} else {"Expand journey"},json!(["goExpand"]));
             let steps=a.guide.as_array().cloned().unwrap_or_default();
@@ -378,8 +394,19 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                 a.label(step["title"].as_str().unwrap_or("Journey"),26.,70.);
                 let labels=msg!(a.view,"subviews"=>Id);let title=msg!(labels,"lastObject"=>Id);msg!(title,"setTag:"=>(),88002=>isize);
                 a.label(step["detail"].as_str().unwrap_or(""),17.,60.);
-                a.label("Tracking your journey…",14.,190.);
-                let labels=msg!(a.view,"subviews"=>Id);let hint=msg!(labels,"lastObject"=>Id);msg!(hint,"setTag:"=>(),88001=>isize);
+                #[cfg(target_os="ios")]
+                {
+                    let data=json!({"kind":"goStats","index":a.actions.len(),"width":a.w-32.});
+                    let text=CString::new(data.to_string()).unwrap();
+                    let card=busmap_native_card(text.as_ptr(),msg!(a.root,"tintColor"=>Id));
+                    a.add(card,msg!(card,"frame"=>Rect).h);release(card);
+                }
+                #[cfg(not(target_os="ios"))]
+                a.label("Tracking your journey…",14.,120.);
+                a.label("Starting Live Activity…",14.,42.);
+                let labels=msg!(a.view,"subviews"=>Id);let activity=msg!(labels,"lastObject"=>Id);msg!(activity,"setTag:"=>(),88003=>isize);
+                let voice=msg!(defaults(),"boolForKey:"=>bool,ns("busmap-go-voice")=>Id);
+                a.row(if voice{"Sound on"}else{"Sound off"},json!(["goVoice"]));
                 if step["mode"]=="board"||step["mode"]=="walk" {
                     let id=step["point"]["id"].as_str().unwrap_or("").trim_start_matches("stop-");
                     let mut later:Vec<_>=s.timetable["Events"]["Event"].as_array().into_iter().flatten().filter_map(|e|{
@@ -907,6 +934,8 @@ pub(super) unsafe fn receive(s: &mut State, data: &Value) {
 pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
     let tag = msg!(b,"tag"=>usize);
     state(|s| {
+        if tag==200001 {s.follow_bus=s.selected.clone();return;}
+        if tag==200002 {s.follow_bus.clear();s.app.screen=12;render(s);return;}
         let a = &mut s.app;
         a.capture();
         a.note.clear();
@@ -986,6 +1015,20 @@ pub(super) unsafe extern "C" fn action(_: Id, _: Id, b: Id) {
                 let application = msg!(class("UIApplication"),"sharedApplication"=>Id);
                 let options = msg!(class("NSDictionary"),"dictionary"=>Id);
                 msg!(application,"openURL:options:completionHandler:"=>(),url=>Id,options=>Id,null_mut()=>Id);
+            }
+            "goVoice" => {let enabled=msg!(defaults(),"boolForKey:"=>bool,ns("busmap-go-voice")=>Id);msg!(defaults(),"setBool:forKey:"=>(),!enabled=>bool,ns("busmap-go-voice")=>Id);}
+            "goBus" => {
+                if let Some(bus)=s.markers.values().find(|p|p["id"]==s.selected).cloned(){
+                    let row=&action[1];
+                    let to=json!({"title":row["name"],"lat":row["point"][0],"lng":row["point"][1]});
+                    let from=json!({"title":"Current bus location","lat":bus["lat"],"lng":bus["lng"]});
+                    let route=json!({"legs":[{"line":bus["line"],"tripId":bus["trip"]["tripId"],"operator":bus["trip"]["operator"],"destination":bus["title"],"from":from,"to":to,"start":now(),"depart":"Now","arrive":row["time"],"routeRef":bus["trip"]["kmlUrl"].as_str().and_then(|v|v.rsplit('/').next())}]});
+                    let steps=crate::guide::steps(&json!({"route":route,"to":to}));
+                    a.guide=json!(steps.as_array().into_iter().flatten().skip(2).take(1).cloned().collect::<Vec<_>>());
+                    a.guide_index=0;a.guide_expanded=false;a.screen=11;
+                    super::sync_go(&json!({"steps":a.guide,"index":0}));
+                    super::start_itinerary(s,planner::map_segments(&json!({"route":route,"from":from,"to":to})));
+                }
             }
             "goExpand" => {a.guide_expanded=!a.guide_expanded;}
             "goStart" => {a.guide_expanded=false;
@@ -1203,6 +1246,9 @@ pub(super) unsafe fn poll_search(s: &mut State) {
             if (current.lat-pos.lat).abs()+(current.lng-pos.lng).abs()>0.00015{msg!(s.map,"setCenterCoordinate:animated:"=>(),pos=>Coord,true=>bool);}
             let annotation=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);msg!(annotation,"setDisplayPriority:"=>(),1000.0=>f32);
         }
+        let activity=msg!(s.app.view,"viewWithTag:"=>Id,88003=>isize);
+        let activity_status=msg!(defaults(),"stringForKey:"=>Id,ns("busmap-go-activity-status")=>Id);
+        if !activity.is_null()&&!activity_status.is_null(){msg!(activity,"setText:"=>(),activity_status=>Id);}
         let title=msg!(s.app.view,"viewWithTag:"=>Id,88002=>isize);
         let heading=msg!(defaults(),"stringForKey:"=>Id,ns("busmap-go-title")=>Id);
         if !title.is_null()&&!heading.is_null(){msg!(title,"setText:"=>(),heading=>Id);}

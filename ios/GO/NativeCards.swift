@@ -56,6 +56,8 @@ func nativeCard(_ pointer:UnsafePointer<CChar>,_ tintPointer:UnsafeMutableRawPoi
     let content:AnyView
     if object["kind"] as? String == "planner" {
         content=AnyView(PlannerCard(data:object,index:index,tint:Color(tint)))
+    } else if object["kind"] as? String == "goStats" {
+        content=AnyView(GuideStatsCard(tint:Color(tint)))
     } else if object["kind"] as? String == "goExpand" {
         content=AnyView(Button { nativeAction(index) } label: {
             VStack(spacing:5) {
@@ -148,5 +150,35 @@ private struct PlannerCard: View {
             }
             action(8,"Save this journey","heart")
         }.padding(.vertical,3)
+    }
+}
+
+
+private struct GuideStatsCard: View {
+    let tint: Color
+    private func stat(_ label:String,_ value:String) -> some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.subheadline.weight(.semibold)).foregroundStyle(Color(red:0.10,green:0.18,blue:0.26)).lineLimit(2)
+        }.frame(maxWidth:.infinity,minHeight:44,alignment:.leading).padding(9)
+         .background(Color(red:0.94,green:0.96,blue:0.98),in:RoundedRectangle(cornerRadius:12))
+    }
+    var body: some View {
+        TimelineView(.periodic(from:.now,by:2)) { _ in
+            let status = (UserDefaults.standard.string(forKey:"busmap-go-status").flatMap { try? JSONSerialization.jsonObject(with:Data($0.utf8)) } as? [String:Any]) ?? [:]
+            let delay=status["delayMinutes"] as? Int
+            VStack(alignment:.leading,spacing:8) {
+                Text(status["hint"] as? String ?? "Tracking your journey…").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                HStack(spacing:8) {
+                    stat("Current",status["currentStop"] as? String ?? "—")
+                    stat("Next",status["nextStop"] as? String ?? "—")
+                }
+                HStack(spacing:8) {
+                    stat("Stops left",(status["stopsLeft"] as? Int).map(String.init) ?? "—")
+                    stat("ETA",(status["etaMinutes"] as? Int).map { "\($0) min" } ?? "—")
+                    stat("Delay",delay.map { $0 == 0 ? "On time" : "\(abs($0)) min \($0 > 0 ? "late" : "early")" } ?? "Unknown")
+                }
+            }.padding(12).background(.white,in:RoundedRectangle(cornerRadius:16))
+        }.frame(minHeight:170)
     }
 }

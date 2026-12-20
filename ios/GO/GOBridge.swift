@@ -3,6 +3,8 @@ import UIKit
 import ActivityKit
 import CoreLocation
 import UserNotifications
+import AVFoundation
+import os
 @_silgen_name("busapp_go_evaluate") private func evaluate(_ input: UnsafePointer<CChar>) -> UnsafePointer<CChar>
 
 @MainActor final class GOPlatform: NSObject, CLLocationManagerDelegate {
@@ -10,14 +12,32 @@ import UserNotifications
     let location = CLLocationManager()
     var steps = [[String: Any]](), index = 0
     var buses = [[String: Any]](), position: [String: Any] = [:]
+    private let logger = Logger(subsystem: "uk.benjs.busapp", category: "GO")
+    private let speech = AVSpeechSynthesizer()
+    private var activityUpdate: Task<Void, Never>?
     var activity: Any?, timer: Timer?, lastFetch = Date.distantPast
     var fetching = false, alertStep = -1, generation = 0
     var xml: [String: String] = [:], xmlLoading = Set<String>(), advanceSince: Date?
-    override init() { super.init(); location.delegate = self }
+    override init() {
+        super.init()
+        location.delegate = self
+        NotificationCenter.default.addObserver(self, selector: #selector(becameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(becameActive), name: UIScene.didActivateNotification, object: nil)
+    }
+    @objc private func becameActive() {
+        if !steps.isEmpty { refresh() }
+    }
+    func activityStatus(_ message: String) {
+        UserDefaults.standard.set(message, forKey: "busmap-go-activity-status")
+    }
     func start(_ payload: String) {
         guard let data = payload.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = object["steps"] as? [[String: Any]] else { return }
-        generation += 1; steps = list; index = object["index"] as? Int ?? 0
+        generation += 1
+        let changedJourney = !(NSArray(array: steps).isEqual(to: list))
+        if changedJourney { buses = []; position = [:]; lastFetch = .distantPast; alertStep = -1; UserDefaults.standard.removeObject(forKey: "busmap-go-status") }
+        advanceSince = nil
+        steps = list; index = object["index"] as? Int ?? 0
         UserDefaults.standard.set(index, forKey: "busmap-go-index")
         guard steps.indices.contains(index) else { end(); return }
         UserDefaults.standard.set(payload, forKey: "busmap-go-platform")
@@ -115,29 +135,62 @@ import UserNotifications
             }
         } else { advanceSince = nil }
         UserDefaults.standard.set(detail, forKey: "busmap-go-hint")
+        if let encoded = try? JSONSerialization.data(withJSONObject: status), let text = String(data: encoded, encoding: .utf8) { UserDefaults.standard.set(text, forKey: "busmap-go-status") }
         UserDefaults.standard.set(title, forKey: "busmap-go-title")
         let alertKey = index * 2 + (status["getOff"] as? Bool == true ? 1 : 0)
         if status["alert"] as? Bool == true && alertStep != alertKey {
             alertStep = alertKey
             let content = UNMutableNotificationContent(); content.title = status["getOff"] as? Bool == true ? "Get off now" : "Your stop is next"; content.body = title; content.sound = .default
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "go-near-\(index)", content: content, trigger: nil))
+            if UserDefaults.standard.bool(forKey: "busmap-go-voice") { speech.speak(AVSpeechUtterance(string: content.title + ". " + title)) }
         }
         if #available(iOS 16.2, *) {
-            let content = ActivityContent(state: GOAttributes.ContentState(title: title, detail: detail, source: status["source"] as? String ?? "Schedule", step: index + 1, total: steps.count), staleDate: Date().addingTimeInterval(90))
-            Task { @MainActor in
-                if let current = activity as? Activity<GOAttributes> { await current.update(content) }
-                else if UIApplication.shared.applicationState == .active && ActivityAuthorizationInfo().areActivitiesEnabled {
-                    activity = try? Activity.request(attributes: GOAttributes(journey: "Busmap GO"), content: content, pushType: nil)
-                }
+            let content = ActivityContent(state: GOAttributes.ContentState(title: title, detail: detail, source: status["source"] as? String ?? "Schedule", step: index + 1, total: steps.count, nextStop: status["nextStop"] as? String, stopsLeft: status["stopsLeft"] as? Int, etaMinutes: status["etaMinutes"] as? Int, delayMinutes: status["delayMinutes"] as? Int), staleDate: Date().addingTimeInterval(90))
+            publish(content)
+
+        }
+    }
+    @available(iOS 16.2, *)
+    private func publish(_ content: ActivityContent<GOAttributes.ContentState>) {
+        let existing = Activity<GOAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
+        if let current = existing.first {
+            activity = current
+            activityStatus("Live Activity active")
+            activityUpdate?.cancel()
+            activityUpdate = Task {
+                guard !Task.isCancelled else { return }
+                await current.update(content)
+                for duplicate in existing.dropFirst() { await duplicate.end(nil, dismissalPolicy: .immediate) }
             }
+            return
+        }
+        activity = nil
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            activityStatus("Live Activities disabled in iOS Settings")
+            return
+        }
+        let foreground = UIApplication.shared.applicationState == .active ||
+          UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
+        guard foreground else {
+            activityStatus("Open Busmap to start the Live Activity")
+            return
+        }
+        do {
+            activity = try Activity.request(attributes: GOAttributes(journey: "Busmap GO"), content: content, pushType: nil)
+            activityStatus("Live Activity active")
+        } catch {
+            logger.error("Live Activity request failed: \(String(describing: error), privacy: .public)")
+            activityStatus("Live Activity unavailable: " + error.localizedDescription)
         }
     }
     func end() {
         generation += 1; steps = []; timer?.invalidate(); timer = nil
+        activityUpdate?.cancel(); activityUpdate = nil; speech.stopSpeaking(at: .immediate)
+        activityStatus("No active journey")
         location.stopUpdatingLocation(); location.allowsBackgroundLocationUpdates = false
         UserDefaults.standard.removeObject(forKey: "busmap-go-platform")
         let center = UNUserNotificationCenter.current(); center.removePendingNotificationRequests(withIdentifiers: (0..<100).map { "go-\($0)" })
-        if #available(iOS 16.2, *), let current = activity as? Activity<GOAttributes> { Task { await current.end(nil, dismissalPolicy: .immediate) } }
+        if #available(iOS 16.2, *) { let existing = Activity<GOAttributes>.activities; Task { for current in existing { await current.end(nil, dismissalPolicy: .immediate) } } }
         activity = nil
     }
 }

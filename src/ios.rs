@@ -287,6 +287,9 @@ struct State {
     timetable: Arc<Value>,
     departure: Value,
     focused_update: Option<Value>,
+    active_route: Value,
+    active_route_id: String,
+    follow_bus: String,
     last_shape: String,
     route_version: u64,
     route_line: String,
@@ -340,6 +343,8 @@ unsafe fn clear_route_geometry(s: &mut State) {
 }
 unsafe fn clear_route(s: &mut State) {
     clear_route_geometry(s);
+    s.follow_bus.clear();s.active_route=Value::Null;
+    s.sheet.set_bus_actions(false);
     set_route_focus(s, false);
 }
 unsafe fn route_stops(s: &mut State, stops: Vec<Value>) {
@@ -398,6 +403,8 @@ unsafe fn show(s: &mut State, p: &Value) {
     }
     s.sheet
         .set_back(!p["trip"].is_null() && !s.departure.is_null() && !s.origin.is_null());
+    s.sheet.set_bus_actions(!p["trip"].is_null() && s.selected!="scheduled");
+    let full=s.sheet.full;s.sheet.layout(s.panel,s.board,full);
     if p["trip"].is_null() {
         set_route_focus(s, false);
         board(s, p);
@@ -864,6 +871,7 @@ unsafe fn receive(s: &mut State, data: Value) {
             return;
         }
         let r = &data["route"];
+        s.active_route=r.clone();s.active_route_id=id.to_owned();
         if let Some(angle) = r["bearing"].as_f64() {
             if let Some((&ptr, pin)) = s
                 .markers
@@ -1203,6 +1211,7 @@ unsafe extern "C" fn tick(_: Id, _: Id, _: Id) {
         if msg!(application,"applicationState"=>isize) != 0 {
             return;
         }
+        if !s.follow_bus.is_empty(){if let Some(p)=s.markers.values().find(|p|p["id"]==s.follow_bus){let pos=Coord{lat:p["lat"].as_f64().unwrap_or_default(),lng:p["lng"].as_f64().unwrap_or_default()};let c=msg!(s.map,"centerCoordinate"=>Coord);if (pos.lat-c.lat).abs()+(pos.lng-c.lng).abs()>0.0003{msg!(s.map,"setCenterCoordinate:animated:"=>(),pos=>Coord,true=>bool);}}}
         let c = msg!(s.map,"centerCoordinate"=>Coord);
         let mut stops:Vec<_>=s.markers.iter().filter(|(_,p)|p["trip"].is_null()).collect();
         stops.sort_by(|(_,a),(_,b)| {
@@ -1341,6 +1350,9 @@ unsafe extern "C" fn scene_connect(delegate:Id,_:Id,scene:Id,_:Id,_:Id) {
             timetable: Arc::new(Value::Null),
             departure: Value::Null,
             focused_update: None,
+            active_route: Value::Null,
+            active_route_id: String::new(),
+            follow_bus: String::new(),
             last_shape: String::new(),
             route_version: 0,
             route_line: String::new(),
@@ -1359,6 +1371,7 @@ unsafe extern "C" fn scene_connect(delegate:Id,_:Id,scene:Id,_:Id,_:Id) {
             rx,
         })
     });
+    state(|s|{s.app.restore_guide();app::render(s);});
     if auto {
         state(|s| msg!(s.location_manager,"requestWhenInUseAuthorization"=>()));
         msg!(map,"setShowsUserLocation:"=>(),true=>bool);

@@ -36,6 +36,11 @@ jobs:
           cd ios
           xcodegen generate
           xcodebuild -project Busmap.xcodeproj -scheme Busmap -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          app=build/Build/Products/Release-iphoneos/Busmap.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$app/Info.plist")" = true
+          /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$app/Info.plist" | grep -q location
+          test -d "$app/PlugIns/BusmapGOActivity.appex"
+
       - name: Build and launch in iPhone simulator
         shell: bash
         run: |

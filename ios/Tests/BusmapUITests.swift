@@ -31,7 +31,7 @@ final class BusmapUITests: XCTestCase {
         app.buttons["Plan"].tap()
         XCTAssertTrue(app.staticTexts["Plan a journey"].waitForExistence(timeout: 5))
         capture("plan",app)
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Leave")).firstMatch.tap()
+        app.buttons["Leave later"].tap()
         XCTAssertTrue(app.staticTexts["Departure time"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Leave now"].exists)
         app.buttons["Leave now"].tap()

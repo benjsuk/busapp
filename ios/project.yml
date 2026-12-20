@@ -27,16 +27,14 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: uk.benjs.busapp
         INFOPLIST_FILE: Info.plist
         SWIFT_VERSION: "5.0"
-        INFOPLIST_KEY_NSSupportsLiveActivities: YES
-        INFOPLIST_KEY_UIBackgroundModes: [location]
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Centre the bus map on your location to show nearby stops and vehicles.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         TARGETED_DEVICE_FAMILY: "1"
         ARCHS: arm64
-        MARKETING_VERSION: "1.5.1"
-        CURRENT_PROJECT_VERSION: 40
+        MARKETING_VERSION: "1.5.3"
+        CURRENT_PROJECT_VERSION: 42
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         OTHER_LDFLAGS: '$(inherited) -Wl,-u,_busapp_main "$(BUILT_PRODUCTS_DIR)/libbusapp.a" -lobjc -liconv -lresolv'
@@ -62,8 +60,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: uk.benjs.busapp.goactivity
-        MARKETING_VERSION: "1.5.1"
-        CURRENT_PROJECT_VERSION: 40
+        MARKETING_VERSION: "1.5.3"
+        CURRENT_PROJECT_VERSION: 42
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: GOActivity/Info.plist

@@ -507,7 +507,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   actions.append(btn(step.action,()=>{guide.index++;guide.hint='';drawGuide()},'check','primary'),btn('View map',()=>{show('Map');const p=step.point;if(p?.lat&&p?.lng)map.panTo([p.lat,p.lng])},'map'));guideCard.append(actions);
   try{storage?.setItem('active-guide',JSON.stringify(guide))}catch{}
  }
- function startGuide(steps,segments){stopGuide();guide={steps,index:0,hint:'',segments};show('Map');cancelLocate();showJourney(segments);guideCard.hidden=false;document.body.classList.add('go-active');drawGuide();
+ function startGuide(steps,segments,index=0){stopGuide();guide={steps,index,hint:'',segments};show('Map');cancelLocate();showJourney(segments);guideCard.hidden=false;document.body.classList.add('go-active');drawGuide();
 
   navigator.wakeLock?.request('screen').then(lock=>wakeLock=lock).catch(()=>{});
   const refresh=()=>{if(!guide)return;const step=guide.steps[guide.index];if(!step)return;
@@ -540,7 +540,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   };guideTimer=setInterval(refresh,3000);refresh();
   if(navigator.geolocation)guideWatch=navigator.geolocation.watchPosition(({coords:c})=>{guidePosition={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,speed:c.speed,time:Date.now()};refresh()},()=>{guidePosition=null;refresh()},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});
  }
- try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps.slice(saved.index),saved.segments),0)}catch{}
+ try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps,saved.segments,saved.index),0)}catch{}
  const selectActions=p=>{
   actions.hidden=false;actions.replaceChildren();if(p.line){
    actions.append(btn('Follow',()=>{show('Map');map.panTo([p.lat,p.lng]);document.dispatchEvent(new CustomEvent('followbus',{detail:p.id}))},'location'),btn('GO',()=>{
@@ -551,7 +551,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
      choices.append(btn(row.name,()=>{
       const to={title:row.name,lat:row.point[0],lng:row.point[1]},from={title:'Current bus location',lat:current.lat,lng:current.lng};
       const route={legs:[{line:current.line,tripId:current.trip.tripId,operator:current.trip.operator,destination:current.title,from,to,start:Date.now(),depart:'Now',arrive:row.time||'See timetable',routeRef:current.trip.kmlUrl?.split('/').pop()}]};
-      startGuide(process('guideSteps',{route,to}).slice(2),process('mapSegments',{route,from,to}));
+      startGuide(process('guideSteps',{route,to}).slice(2,3),process('mapSegments',{route,from,to}));
      },'stop','option'));
     }page.append(choices);
    },'route'));return;

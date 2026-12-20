@@ -4,6 +4,8 @@ pub(super) struct Sheet {
     grip: Id,
     close: Id,
     back: Id,
+    actions: [Id;2],
+    bus_actions: bool,
     root: Id,
     bounds: Rect,
     pub full: bool,
@@ -36,7 +38,9 @@ impl Sheet {
         msg!(view,"setBackgroundColor:"=>(),msg!(class("UIColor"),"systemBackgroundColor"=>Id)=>Id);
         msg!(view,"setClipsToBounds:"=>(),true=>bool);
         msg!(view,"setHidden:"=>(),true=>bool);
-        for child in [grip, back, close, panel, board] {
+        let actions=[app::button(delegate,"Follow",200001),app::button(delegate,"GO",200002)];
+        for b in actions{msg!(b,"setHidden:"=>(),true=>bool);}
+        for child in [grip, back, close, panel, board,actions[0],actions[1]] {
             msg!(view,"addSubview:"=>(),child=>Id)
         }
         msg!(root,"addSubview:"=>(),view=>Id);
@@ -46,12 +50,17 @@ impl Sheet {
             close,
             back,
             root,
+            actions,bus_actions:false,
             bounds,
             full: false,
         }
     }
     pub(super) unsafe fn set_back(&self, visible: bool) {
         msg!(self.back,"setHidden:"=>(),!visible=>bool);
+    }
+    pub(super) unsafe fn set_bus_actions(&mut self, visible:bool){
+        self.bus_actions=visible;
+        for b in self.actions {msg!(b,"setHidden:"=>(),!visible=>bool);}
     }
     pub(super) unsafe fn layout(&mut self, panel: Id, board: Id, full: bool) {
         self.full = full;
@@ -72,8 +81,12 @@ impl Sheet {
         msg!(self.grip,"setTitle:forState:"=>(),ns(if full{"⌄  Collapse"}else{"⌃  Expand"})=>Id,0=>usize);
         msg!(self.grip,"setAccessibilityLabel:"=>(),ns(if full{"Collapse details"}else{"Expand details to full screen"})=>Id);
         msg!(self.close,"setFrame:"=>(),Rect{x:w-76.,y:top,w:72.,h:48.}=>Rect);
+        let extra=if self.bus_actions{48.}else{0.};
+        for (i,b) in self.actions.iter().enumerate(){
+            msg!(*b,"setFrame:"=>(),Rect{x:12.+i as f64*(w-24.)/2.,y:top+48.,w:(w-24.)/2.,h:44.}=>Rect);
+        }
         for v in [panel, board] {
-            msg!(v,"setFrame:"=>(),Rect{x:8.,y:top+48.,w:w-16.,h:h-top-48.-if full{36.}else{0.}}=>Rect);
+            msg!(v,"setFrame:"=>(),Rect{x:8.,y:top+48.+extra,w:w-16.,h:h-top-48.-extra-if full{36.}else{0.}}=>Rect);
         }
         if full {
             msg!(self.root,"bringSubviewToFront:"=>(),self.view=>Id)

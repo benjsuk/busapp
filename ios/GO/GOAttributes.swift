@@ -7,6 +7,10 @@ struct GOAttributes: ActivityAttributes {
         var source: String
         var step: Int
         var total: Int
+        var nextStop: String? = nil
+        var stopsLeft: Int? = nil
+        var etaMinutes: Int? = nil
+        var delayMinutes: Int? = nil
     }
     var journey: String
 }
