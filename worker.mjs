@@ -325,7 +325,7 @@ const highlandBase='https://raw.githubusercontent.com/benjsuk/busapp/highland-da
 let highlandNetwork={value:null,expires:0};
 async function highlandIndex(){
  if(highlandNetwork.value&&highlandNetwork.expires>Date.now())return highlandNetwork.value;
- const r=await fetch(highlandBase+'network.json',{signal:AbortSignal.timeout(7000),cf:{cacheTtl:1800,cacheEverything:true}});
+ const r=await fetch(highlandBase+'network.json?coordinates=naptan-1.0.3',{signal:AbortSignal.timeout(7000),cf:{cacheTtl:1800,cacheEverything:true}});
  if(!r.ok)throw Error('Highland Council timetable unavailable');
  const value=await r.json();if(!Array.isArray(value))throw Error('Invalid Highland Council index');
  highlandNetwork={value,expires:Date.now()+60000};return value;
@@ -366,6 +366,7 @@ async function highlandServices(lat,lng,at,stops){
    if(stops){
     for(let i=0;i<p.calls.length;i++){
      const c=p.calls[i],when=callTimes[i];if(when<now-60000||when>now+8*3600000||distanceMeters(lat,lng,c[2],c[3])>20000)continue;
+     if(distanceMeters(lat,lng,c[2],c[3])>670)continue;
      const stopId=c[0];
      const eventKey=stopId+'|'+tripId+'|'+when;if(eventKeys.has(eventKey))continue;eventKeys.add(eventKey);
      services.push({StopLabel:stopId,ScheduledDepartureTime:{value:new Date(when).toISOString()},Trip:{TripId:tripId,Operator:'Highland Council',positionEstimate:true,Service:{ServiceId:'hc-'+p.id,ServiceNumber:p.line,Direction:p.direction,Description:p.destination},DestinationBoard:p.destination,originStopName:p.calls[0][1],finalStopName:p.calls.at(-1)[1],aimedOriginStopDepartureTime:start,aimedNextStopArrivalTime:when,aimedFinalStopArrivalTime:end,kmlUrl:'/api/journey/'+tripId+'.kml'}});

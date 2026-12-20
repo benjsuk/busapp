@@ -81,3 +81,9 @@ except urllib.error.HTTPError as error:
         print("SDK key fingerprint",hashlib.sha256(key.encode()).hexdigest()[:12])
     else:
         print("SDK redirect status",error.code)
+
+with urllib.request.urlopen('https://busapp.benjs.uk/api/stops?lat=57.45374&lng=-4.18607',timeout=25) as response:
+    board=json.load(response)
+    milton=[s for s in board.get('Stops',{}).get('Stop',[]) if 'Milton of Leys' in s.get('Name','')]
+    assert len(milton)>=5, f'Milton of Leys stops missing: {len(milton)}'
+    print('LIVE Milton of Leys stops:', len(milton), [(s['Name'],s['Geocode']) for s in milton[:3]])
