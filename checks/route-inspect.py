@@ -1,8 +1,10 @@
-"""Verify scheduled Stagecoach route references against the live gateway."""
+"""Check actual Stagecoach scheduled routes against the published track index."""
 import json
-import re
 import urllib.request
+import urllib.error
+import urllib.parse
 import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
 
 BASE = "https://busapp.benjs.uk"
 def get(path):
@@ -10,37 +12,37 @@ def get(path):
     with urllib.request.urlopen(req, timeout=30) as response:
         return response.read()
 
-data = json.loads(get("/api/stops?lat=57.4808&lng=-4.2253"))
+tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=9,minute=0,second=0,microsecond=0)
+data = json.loads(get("/api/stops?lat=57.4808&lng=-4.2253&at="+str(int(tomorrow.timestamp()*1000))))
 events = data.get("Events", {}).get("Event", [])
-keys = {}
+matched = set()
+attempted = set()
 for event in events:
-    match = re.search(r"([a-f0-9-]{36})\.kml", json.dumps(event.get("KML", "")), re.I)
-    if match:
-        keys.setdefault(match.group(1), event)
-assert keys, "No Stagecoach scheduled KML references returned"
-for key in sorted(keys)[:3]:
-    raw=get("/api/journey/" + key)
-    xml = ET.fromstring(raw)
-    print("Event:",json.dumps(keys[key])[:3500])
-    print("KML sample:",raw[:2500].decode(errors="replace"))
-    print("Placemark names:",[p.findtext("{*}name") for p in xml.iterfind(".//{*}Placemark")][:40])
+    trip = event.get("Trip", {})
+    service = trip.get("Service", {})
+    line = service.get("ServiceNumber")
+    if trip.get("Operator") == "Ember" or not line or line in attempted:
+        continue
+    t = event.get("ScheduledDepartureTime",{}).get("value")
+    if not t or not trip.get("TripId") or not event.get("StopLabel"):
+        continue
+    attempted.add(line)
+    at = int(datetime.fromisoformat(t.replace("Z","+00:00")).timestamp()*1000)
+    direction = {"inbound":"I","outbound":"O"}.get(service.get("Direction"),"U")
+    dest = trip.get("DestinationBoard","").encode().hex()
+    path = "/api/journey/sc-"+"~".join([line,trip["TripId"],event["StopLabel"],str(at),direction,dest])
+    try:
+        xml = ET.fromstring(get(path))
+    except urllib.error.HTTPError as exc:
+        print("Unmatched",line,trip["TripId"],event["StopLabel"],t,exc.code)
+        continue
     points = len(list(xml.iterfind(".//{*}Point")))
-    lines = len(list(xml.iterfind(".//{*}LineString")))
-    assert points > 1, (key, points, lines)
-    print(f"Scheduled route retrieved: {points} stops, {lines} line strings")
-assert b"busmap-41" in get("/sw.js")
-print("Live version bundle verified")
-import io, zipfile
-url="https://opendata.stagecoachbus.com/stagecoach-sblb-route-schedule-data-transxchange_2_4.zip"
-with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Busmap CI"}),timeout=90) as r:
-    z=zipfile.ZipFile(io.BytesIO(r.read()))
-print("TXC files",len(z.namelist()),z.namelist()[:10])
-for filename in z.namelist():
-    if "26" in filename and filename.endswith(".xml"):
-        root=ET.fromstring(z.read(filename))
-        print("TXC example",filename)
-        for name in ("Service","VehicleJourney","JourneyPattern","JourneyPatternTimingLink","RouteLink","StopPoint","AnnotatedStopPointRef"):
-            x=root.find(".//{*}"+name)
-            if x is not None:
-                print(name,ET.tostring(x,encoding="unicode")[:4500])
+    shape = xml.find(".//{*}LineString/{*}coordinates")
+    assert points > 1 and shape is not None and len(shape.text.split())>points
+    print(f"Stagecoach {line}: {points} ordered stops, {len(shape.text.split())} road geometry points")
+    matched.add(line)
+    if len(matched)>=5:
         break
+assert matched, "No matching Stagecoach routes from the official archive"
+assert b"busmap-43" in get("/sw.js")
+print("Live published route previews verified:",sorted(matched))
