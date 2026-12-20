@@ -6,6 +6,7 @@ final class BusmapUITests: XCTestCase {
     }
     func testMapDetailsAndPlanning() throws {
         let app = XCUIApplication()
+        app.launchArguments=["--native-ui"]
         app.launch()
         let list = app.buttons["List"]
         XCTAssertTrue(list.waitForExistence(timeout: 20))
@@ -48,4 +49,24 @@ final class BusmapUITests: XCTestCase {
         app.buttons["Settings"].tap()
         capture("settings",app)
     }
+
+    func testWebShellNavigation() throws {
+        let app=XCUIApplication()
+        app.launchArguments=["--demo"]
+        app.launch()
+        let web=app.webViews.firstMatch
+        XCTAssertTrue(web.waitForExistence(timeout:30))
+        let plan=web.buttons["Plan"]
+        XCTAssertTrue(plan.waitForExistence(timeout:45))
+        plan.tap()
+        XCTAssertTrue(web.staticTexts["Plan a journey"].waitForExistence(timeout:10))
+        capture("web-shell-plan",app)
+        let settings=web.buttons["Settings"]
+        settings.tap()
+        XCTAssertTrue(web.staticTexts["Accent colour"].waitForExistence(timeout:10))
+        capture("web-shell-settings",app)
+        web.buttons["Map"].tap()
+        capture("web-shell-map",app)
+    }
+
 }

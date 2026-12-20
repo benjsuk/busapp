@@ -11,6 +11,7 @@ import os
     static let shared = GOPlatform()
     let location = CLLocationManager()
     var steps = [[String: Any]](), index = 0
+    var webShellOwnsProgress=false
     var buses = [[String: Any]](), position: [String: Any] = [:]
     private let logger = Logger(subsystem: "uk.benjs.busapp", category: "GO")
     private let speech = AVSpeechSynthesizer()
@@ -127,7 +128,7 @@ import os
         if let eta = status["etaMinutes"] as? Int { detail += " · ETA \(eta) min" }
         if let delay = status["delayMinutes"] as? Int { detail += delay == 0 ? " · On time" : " · \(abs(delay)) min \(delay > 0 ? "late" : "early")" }
         else { detail += " · Delay unknown" }
-        if status["autoAdvance"] as? Bool == true {
+        if !webShellOwnsProgress && status["autoAdvance"] as? Bool == true {
             if advanceSince == nil { advanceSince = Date() }
             if Date().timeIntervalSince(advanceSince!) > 6 {
                 advanceSince = nil; index += 1

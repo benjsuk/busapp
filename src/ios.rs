@@ -1367,6 +1367,16 @@ unsafe extern "C" fn scene_connect(delegate:Id,_:Id,scene:Id,_:Id,_:Id) {
     let window=msg!(window,"initWithWindowScene:"=>Id,scene=>Id);
     SCENE_WINDOW.with(|saved|saved.set(window));
     msg!(window,"setFrame:"=>(),bounds=>Rect);
+    #[cfg(target_os="ios")]
+    {
+        let web=busmap_web_controller();
+        if !web.is_null() {
+            msg!(window,"setRootViewController:"=>(),web=>Id);
+            msg!(window,"makeKeyAndVisible"=>());
+            release(web);
+            return;
+        }
+    }
     let controller = new("UIViewController");
     let root = msg!(controller,"view"=>Id);
     let map = new("MKMapView");
@@ -1578,7 +1588,7 @@ pub unsafe extern "C" fn busapp_main(argc: i32, argv: *mut *mut c_char) -> i32 {
 }
 
 #[cfg(target_os="ios")]
-extern "C" { fn busmap_go_sync(value:*const c_char); fn busmap_marker_style(view:Id,value:*const c_char); fn busmap_native_card(value:*const c_char,tint:Id)->Id; fn busmap_native_update(view:Id,value:*const c_char,tint:Id); }
+extern "C" { fn busmap_web_controller()->Id; fn busmap_go_sync(value:*const c_char); fn busmap_marker_style(view:Id,value:*const c_char); fn busmap_native_card(value:*const c_char,tint:Id)->Id; fn busmap_native_update(view:Id,value:*const c_char,tint:Id); }
 unsafe fn sync_go(value:&Value){
  #[cfg(target_os="ios")]
  {let text=CString::new(value.to_string()).unwrap();busmap_go_sync(text.as_ptr());}

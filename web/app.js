@@ -482,9 +482,14 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  }
  const actions=el('div','stopActions');$('#detail').append(actions);
  let guide,guideWatch,guideTimer,wakeLock,guidePosition,guideBuses=[],guideFetchAt=0,guideFetching=false,guideXml=new Map(),guideXmlLoading=new Set(),guideAutoSince=0,guideVoice=false,guideLastAlert='';
+ const nativeGO=window.webkit?.messageHandlers?.busmapGO;
+ let restoringGuide=false;
+ function sendNativeGO(kind,body={}){
+  if(nativeGO)try{nativeGO.postMessage({kind,...body})}catch{}
+ }
  let ignoreGuideClick=0;
  const guideCard=el('section','goCard');guideCard.hidden=true;guideCard.setAttribute('aria-label','Active journey');document.body.append(guideCard);
- function stopGuide(){document.body.classList.remove('go-active');document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));stopSelection();document.dispatchEvent(new CustomEvent('followbus',{detail:null}));if(window.speechSynthesis)speechSynthesis.cancel();guide=null;guideBuses=[];guideFetchAt=0;guideAutoSince=0;guideLastAlert='';guideCard.hidden=true;guideCard.classList.remove('expanded');if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{}}
+ function stopGuide(notify=true){if(notify&&guide)sendNativeGO("end",{id:guide.id});document.body.classList.remove('go-active');document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));stopSelection();document.dispatchEvent(new CustomEvent('followbus',{detail:null}));if(window.speechSynthesis)speechSynthesis.cancel();guide=null;guideBuses=[];guideFetchAt=0;guideAutoSince=0;guideLastAlert='';guideCard.hidden=true;guideCard.classList.remove('expanded');if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{}}
  function setGuideExpanded(expanded){
   guideCard.classList.toggle('expanded',expanded);
   const grab=guideCard.querySelector('.goGrab');if(grab){grab.setAttribute('aria-expanded',String(expanded));grab.textContent=expanded?'Collapse journey':'Expand journey'}
@@ -518,8 +523,8 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   }
   dragHandle(grab);
   guideCard.append(grab);
-  if(!step){guideCard.append(el('strong','','You’ve arrived'),btn('Finish journey',stopGuide,'check'));return}
-  const top=el('div','goTop');top.append(el('small','','GO '+(step.line||'')+' · Step '+(guide.index+1)+' of '+guide.steps.length),btn(guideVoice?'Sound on':'Sound off',()=>{guideVoice=!guideVoice;if(guideVoice&&window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance('Journey alerts on'));drawGuide()},'clock','round'),btn('End',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round'));guideCard.append(top);
+  if(!step){sendNativeGO('end',{id:guide.id});try{storage?.removeItem('active-guide')}catch{};guideCard.append(el('strong','','You’ve arrived'),btn('Finish journey',()=>stopGuide(),'check'));return}
+  const top=el('div','goTop');top.append(el('small','','GO '+(step.line||'')+' · Step '+(guide.index+1)+' of '+guide.steps.length),btn(guideVoice?'Sound on':'Sound off',()=>{guideVoice=!guideVoice;if(guideVoice&&!nativeGO&&window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance('Journey alerts on'));drawGuide()},'clock','round'),btn('End',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round'));guideCard.append(top);
   const title=el('strong','goTitle',step.title);title.setAttribute('aria-live','polite');const heading=el('div','goHeading');heading.append(title,el('p','goDetail',step.detail));guideCard.append(heading);dragHandle(heading);
   const hint=el('p','goHint',guide.hint||'Tracking your journey…');guideCard.append(hint);
   const stats=el('div','goStats');for(const [key,label] of [['stopsLeft','Stops left'],['etaMinutes','ETA'],['delayMinutes','Delay'],['currentStop','Current'],['nextStop','Next']]){const box=el('div','');box.append(el('small','',label),el('strong','goStat-'+key,'—'));stats.append(box)}guideCard.append(stats);
@@ -530,9 +535,17 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const timeline=el('ol','goTimeline');guide.steps.forEach((s,i)=>{const item=el('li',i===guide.index?'current':i<guide.index?'done':'');item.append(el('strong','',s.title),el('small','',s.detail||s.point?.title||''));item.setAttribute('aria-current',i===guide.index?'step':'false');timeline.append(item)});guideCard.append(timeline);
   const actions=el('div','goActions');if(guide.index)actions.append(btn('Back',()=>{guide.index--;guide.hint='';drawGuide()},'back'));
   actions.append(btn(step.action,()=>{guide.index++;guide.hint='';drawGuide()},'check','primary'),btn('View map',()=>{show('Map');const p=step.point;if(p?.lat&&p?.lng)map.panTo([p.lat,p.lng])},'map'));guideCard.insertBefore(actions,onward);
-  try{storage?.setItem('active-guide',JSON.stringify(guide))}catch{}
+  try{storage?.setItem('active-guide',JSON.stringify({...guide,voice:guideVoice}))}catch{}
+  sendNativeGO('sync',{id:guide.id,steps:guide.steps,index:guide.index,voice:guideVoice,restore:restoringGuide});
+  restoringGuide=false;
  }
- function startGuide(steps,segments,index=0){stopGuide();guide={steps,index,hint:'',segments};show('Map');cancelLocate();showJourney(segments);guideCard.hidden=false;document.body.classList.add('go-active');drawGuide();
+ window.addEventListener('busmap-native-go',event=>{
+  const state=event.detail;
+  if(!guide||state?.id!==guide.id||!Number.isInteger(state.index)||state.index<=guide.index||state.index>guide.steps.length)return;
+  guide.index=state.index;guide.hint='';guideAutoSince=0;drawGuide();
+ });
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)sendNativeGO('ready',{empty:!guide})});
+ function startGuide(steps,segments,index=0,id=null,voice=false){stopGuide(!id);if(id)guideVoice=voice;restoringGuide=!!id;guide={id:id||crypto.randomUUID(),steps,index,hint:'',segments};show('Map');cancelLocate();showJourney(segments);guideCard.hidden=false;document.body.classList.add('go-active');drawGuide();
 
   navigator.wakeLock?.request('screen').then(lock=>wakeLock=lock).catch(()=>{});
   const refresh=()=>{if(!guide)return;const step=guide.steps[guide.index];if(!step)return;
@@ -558,14 +571,14 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    }
    const status=process('guideStatus',{step,buses,xml:guideXml.get(step.routeRef),position:guidePosition,now:Date.now()});guide.hint=status.hint;
    const hint=guideCard.querySelector('.goHint');if(hint&&hint.textContent!==status.hint)hint.textContent=status.hint;
-   if(status.alert&&guideVoice&&window.speechSynthesis){const key=guide.index+':'+status.headline;if(key!==guideLastAlert){guideLastAlert=key;speechSynthesis.speak(new SpeechSynthesisUtterance((status.headline||'Your stop is close')+'. '+step.point.title));}}
+   if(status.alert&&guideVoice&&!nativeGO&&window.speechSynthesis){const key=guide.index+':'+status.headline;if(key!==guideLastAlert){guideLastAlert=key;speechSynthesis.speak(new SpeechSynthesisUtterance((status.headline||'Your stop is close')+'. '+step.point.title));}}
    const title=guideCard.querySelector('.goTitle');if(title&&title.textContent!==(status.headline||step.title))title.textContent=status.headline||step.title;
    for(const key of ['currentStop','nextStop','stopsLeft','etaMinutes','delayMinutes']){const node=guideCard.querySelector('.goStat-'+key);if(node){let value=status[key]??'—';if(key==='etaMinutes'&&value!=='—')value+=' min';if(key==='delayMinutes')value=value==='—'?'Unknown':value===0?'On time':Math.abs(value)+' min '+(value>0?'late':'early');if(node.textContent!==String(value))node.textContent=value;}}
    if(status.autoAdvance){if(!guideAutoSince)guideAutoSince=Date.now();if(Date.now()-guideAutoSince>6000){guide.index++;guideAutoSince=0;drawGuide();}}else guideAutoSince=0;
   };guideTimer=setInterval(refresh,3000);refresh();
   if(navigator.geolocation)guideWatch=navigator.geolocation.watchPosition(({coords:c})=>{guidePosition={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,speed:c.speed,time:Date.now()};refresh()},()=>{guidePosition=null;refresh()},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});
  }
- try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps,saved.segments,saved.index),0)}catch{}
+ try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps,saved.segments,saved.index,saved.id||crypto.randomUUID(),!!saved.voice),0);else sendNativeGO('ready',{empty:true})}catch{}
  const selectActions=p=>{
   actions.hidden=false;actions.replaceChildren();if(p.line){
    actions.append(btn('Follow',()=>{show('Map');map.panTo([p.lat,p.lng]);document.dispatchEvent(new CustomEvent('followbus',{detail:p.id}))},'location'),btn('GO',()=>{
