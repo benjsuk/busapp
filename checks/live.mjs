@@ -212,7 +212,7 @@ try {
   await demo.page.waitForFunction(()=>document.querySelector('.goStat-stopsLeft')?.textContent!=='—'&&document.querySelector('.goStat-nextStop')?.textContent!=='—');
   await demo.context.clearPermissions();
   await demo.page.waitForTimeout(35000);
-  assert.match(await demo.page.locator('.goHint').textContent(),/Live bus|alighting stop|Schedule|unavailable/i);
+  assert.match(await demo.page.locator('.goHint').textContent(),/Live bus|your stop|Schedule|unavailable/i);
   assert.deepEqual(demo.errors,[]);
   assert.equal(await demo.page.locator('#tabs').isVisible(),false);
   await demo.page.setViewportSize({width:390,height:844});

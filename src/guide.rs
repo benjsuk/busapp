@@ -42,7 +42,7 @@ pub fn status(d:&Value)->Value {
  let point=&s["point"];
  let distance=lat.zip(lng).and_then(|(a,b)|Some(111195.*((a-point["lat"].as_f64()?).powi(2)+((b-point["lng"].as_f64()?)*a.to_radians().cos()).powi(2)).sqrt()));
  let near=distance.is_some_and(|m|m<180.);
- let hint=if source=="Schedule" {"Live location unavailable · follow scheduled times and confirm your stop".to_owned()}else if !has_user&&!riding{format!("{source} · tracking your bus; confirm when you reach the boarding stop")}else if near&&riding{"Your alighting stop is close · check its name before getting off".to_owned()}else if near{"You are close to this step's destination".to_owned()}else{format!("{source} · {} m to {}",distance.unwrap_or(0.).round(),if riding{"your alighting stop"}else{"this stop"})};
+ let hint=if source=="Schedule" {"Live location unavailable · follow scheduled times and confirm your stop".to_owned()}else if !has_user&&!riding{format!("{source} · tracking your bus; confirm when you reach the boarding stop")}else if near&&riding{"Your stop is close · check its name before getting off".to_owned()}else if near{"You are close to this step's destination".to_owned()}else{format!("{source} · {} m to {}",distance.unwrap_or(0.).round(),if riding{"your stop"}else{"this stop"})};
  let mut out=json!({"hint":hint,"source":source,"near":near,"distance":distance,"alert":near&&riding,"autoAdvance":false});
  let scheduled=number(&s["arrivalAt"]).or_else(||number(&s["at"])).filter(|t|*t>0);
  if let Some(at)=scheduled {

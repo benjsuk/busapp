@@ -276,6 +276,7 @@ body.go-active #panel,body.go-active #tabs{display:none}body.go-active #map{bott
 .goProgress i{display:block;height:100%;border-radius:99px;background:var(--ink,var(--accent));transition:width .5s var(--spring)}
 .goCard .goStats{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:10px 0;padding:0;border:0}
 .goCard .goStats>div{grid-column:span 2;background:#f4f7fb;border-radius:14px;padding:10px 12px;min-width:0}
+.goCard .goStats>div:nth-child(2),.goCard .goStats>div:nth-child(3){grid-column:span 3}
 .goCard .goStats>div:first-child{grid-column:1/-1;background:var(--ink,var(--accent));color:var(--inkText,#fff);border-radius:16px;padding:14px 16px}
 .goCard .goStats>div:first-child small{color:color-mix(in srgb,var(--inkText,#fff) 72%,transparent)}
 .goCard .goStats>div:first-child strong{font-size:40px!important;font-weight:800;line-height:1;letter-spacing:-1px;color:var(--inkText,#fff)}

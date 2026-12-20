@@ -205,7 +205,7 @@ window.mountMap = async (load,bearing,process) => {
    return;
   }
   if(info.textContent){const summary=element('small','summary',info.textContent);summary.dataset.key="route-summary";info.replaceChildren(summary)}
-  if(j.delaySummary&&p.rows[0]!==j.delaySummary){p.rows[0]=j.delaySummary;const summary=document.querySelector("#detail h2 .summary");if(summary)summary.textContent=j.delaySummary;}
+  if(j.delaySummary&&p.rows[0]!==j.delaySummary){p.rows[0]=j.delaySummary;const summary=document.querySelector("#detail h2 .summary");if(summary){const txt=[...summary.childNodes].find(n=>n.nodeType===3);if(txt)txt.nodeValue=j.delaySummary;}}
   p.guideRoute=j;
   const line=j.line;
   let split=0,best=Infinity,target=j.next??0,nearest=70;
@@ -251,7 +251,7 @@ window.mountMap = async (load,bearing,process) => {
    focus=false;
   }
  }
- let goBusId=null, goFocus=null, goManualUntil=0;
+ let goBusId=null, goFocus=null, goManualUntil=0, goFollowTimer=0;
  let followedBus=null;
  document.addEventListener('followbus',e=>{followedBus=e.detail});
  document.addEventListener('gofocus',e=>{
@@ -261,14 +261,15 @@ window.mountMap = async (load,bearing,process) => {
    render();
   }
   if(!p){goManualUntil=0;return}
-  if(Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Date.now()>goManualUntil){
-   if(!goFocus||goFocus.distanceTo([p.lat,p.lng])>50){
-    goFocus=L.latLng(p.lat,p.lng);
-    map.panTo([p.lat,p.lng],{animate:true,duration:.45});
-   }
+  if(Number.isFinite(p.lat)&&Number.isFinite(p.lng)){
+   const pos=L.latLng(p.lat,p.lng);
+   const moved=!goFocus||goFocus.distanceTo(pos)>50;
+   if(moved)goFocus=pos;
+   if(Date.now()>goManualUntil&&moved)map.panTo(pos,{animate:true,duration:.45});
   }
  });
- map.on('dragstart zoomstart',()=>{goManualUntil=Date.now()+15000;});
+ map.on('dragstart zoomstart',()=>{goManualUntil=Date.now()+6000;clearTimeout(goFollowTimer);});
+ map.on('dragend zoomend',()=>{clearTimeout(goFollowTimer);goFollowTimer=setTimeout(()=>{if(!goFocus)return;goManualUntil=0;map.panTo([goFocus.lat,goFocus.lng],{animate:true,duration:.6});},2500);});
 
  function render(){
   revision++;const visible=new Set(),bounds=map.visibleBounds?.();
