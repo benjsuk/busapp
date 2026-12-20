@@ -32,7 +32,7 @@ jobs:
           from PIL import Image
           from io import BytesIO
           import base64
-          for name in ['desktop-plan','mobile-map','mobile-expanded','overlapping-targets','desktop-journey-map']:
+          for name in ['desktop-plan','mobile-plan-form','mobile-address','mobile-expanded','overlapping-targets']:
               path=Path('checks/screenshots')/(name+'.png')
               if not path.exists():
                   continue

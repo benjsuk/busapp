@@ -93,7 +93,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const serial=++run;
   header(title,back);
   const field=el('input','placeSearch');field.placeholder='Address, postcode, stop or saved place';field.type='search';field.ariaLabel=title;
-  const list=el('div','options'),hints=el('div','options');
+  const list=el('div','placeResults'),hints=el('div','options');
   const chooseLocation=btn('Use current location',async()=>{
    chooseLocation.disabled=true;
    try{const p=await current();if(serial===run)done(p)}catch{toast('Location unavailable. Choose a point on the map.')}
@@ -349,7 +349,8 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const pair=el('div','pair');
   for(const [key,p,label] of [['from',from,'From'],['to',to,'To']]){
    const b=btn('',()=>choose(label==='From'?'Start from':'Travel to',v=>{if(key==='from')from=v;else to=v;shown=[];plan()},plan),null,'endpoint');
-   b.id=key;b.append(el('small','',label),el('span','',p?.title||(key==='from'?'Current location':'Where to?')));pair.append(b);
+   b.id=key;b.append(el('small','',label),el('span','',p?.title||(key==='from'?'Current location':'Where to?')));
+   const row=el('div','endpointRow '+key+'Row');row.append(b);pair.append(row);
   }
   const swap=btn('',async()=>{
    if(!to&&!from)return;
@@ -484,7 +485,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   actions.append(btn('From here',()=>{from=clean(p);shown=[];show('Plan')},'route'),btn('To here',()=>{to=clean(p);shown=[];show('Plan')},'pin'),btn('Save',()=>{show('Saved');storePlace(p,saved)},'heart'));
  };
  selectActions.cluster=(items,choosePin)=>{
-  show('Nearby');header('Choose a bus or stop',()=>show('Map'));
+  show('Cluster');header('Choose a bus or stop',()=>show('Map'));
   const box=el('div','options clusterOptions');
   for(const p of items){
    const row=btn('',()=>{show('Map');choosePin(p)},null,'option clusterOption');
@@ -495,5 +496,6 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   }
   page.append(box);
  };
+ selectActions.dismissCluster=()=>{if(tab==='Cluster'){show('Map');return true}return false};
  return selectActions;
 }

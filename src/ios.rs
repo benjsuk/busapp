@@ -518,6 +518,7 @@ unsafe extern "C" fn select(_: Id, _: Id, _: Id, view: Id) {
     let pin = msg!(view,"annotation"=>Id);
     state(|s| {
         if let Some(p) = s.markers.get(&(pin as usize)).cloned() {
+            app::dismiss_cluster(s);
             if p["id"] == s.selected && !s.departure.is_null() {
                 return;
             }

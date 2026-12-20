@@ -224,15 +224,19 @@ impl App {
             msg!(config,"setTitle:"=>(),ns(title)=>Id);
             msg!(config,"setImage:"=>(),msg!(class("UIImage"),"systemImageNamed:"=>Id,ns(symbol)=>Id)=>Id);
             msg!(config,"setImagePadding:"=>(),9.=>f64);
+            msg!(config,"setContentInsets:"=>(),Rect{x:10.,y:14.,w:10.,h:14.}=>Rect);
             msg!(config,"setBaseForegroundColor:"=>(),if primary{color("whiteColor")}else{accent}=>Id);
             if primary {
                 msg!(config,"setBaseBackgroundColor:"=>(),accent=>Id);
             }
             msg!(b,"setConfiguration:"=>(),config=>Id);
         }
+        if symbol.is_none() {
+            msg!(b,"setContentEdgeInsets:"=>(),Rect{x:10.,y:14.,w:10.,h:14.}=>Rect);
+        }
         msg!(b,"setBackgroundColor:"=>(),if primary{accent}else{color("secondarySystemGroupedBackgroundColor")}=>Id);
         msg!(msg!(b,"layer"=>Id),"setCornerRadius:"=>(),16.=>f64);
-        self.add(b, height(msg!(b,"titleLabel"=>Id), self.w - 50., 54.));
+        self.add(b, height(msg!(b,"titleLabel"=>Id), self.w - 60., 54.));
     }
     unsafe fn input(&mut self, hint: &str, text: &str) {
         if !self.field.is_null() {
@@ -1152,4 +1156,12 @@ pub(super) unsafe fn choose_cluster(s: &mut State, items: Vec<Value>) {
     s.app.note.clear();
     s.app.request += 1;
     render(s);
+}
+
+pub(super) unsafe fn dismiss_cluster(s: &mut State) {
+    if s.app.screen == 10 {
+        s.app.screen = 0;
+        s.app.cluster.clear();
+        render(s);
+    }
 }

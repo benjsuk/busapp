@@ -78,6 +78,7 @@ window.mountMap = async (load,bearing,process) => {
   if(stop?.cached)refreshBoard(stop);
  }
  function selectMapTarget(id){
+  appActions.dismissCluster();
   const items=[];
   for(const [key,marker] of markers){
    const node=marker.getElement();if(!node?.isConnected)continue;
@@ -402,7 +403,7 @@ window.mountMap = async (load,bearing,process) => {
  },10000);
  map.on('movestart',()=>{for(const k of kinds)seq[k]++});
  map.on('moveend',()=>{render();clearTimeout(timeout);timeout=setTimeout(()=>kinds.forEach(update),350)});
- map.on('click',()=>$('#close').click());
+ map.on('click',()=>{appActions.dismissCluster();$('#close').click()});
  $('#close').onclick=()=>{selected=null;origin=null;departure=null;render()};
  $('#filters input').oninput=render;
  for(const k of kinds){

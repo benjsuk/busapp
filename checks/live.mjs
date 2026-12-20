@@ -26,8 +26,25 @@ async function session(viewport) {
   return { context, page, errors };
 }
 
+async function pressEndpoint(page, endpoint) {
+  const button=page.locator(endpoint),row=button.locator('..');
+  await button.scrollIntoViewIfNeeded();
+  const indicator=()=>row.evaluate(el=>{
+    const r=el.getBoundingClientRect(),style=getComputedStyle(el,'::before');
+    return {x:r.x,y:r.y,left:style.left,top:style.top};
+  });
+  const before=await indicator(),box=await button.boundingBox();
+  await page.mouse.move(box.x+box.width*.5,box.y+box.height*.5);
+  await page.mouse.down();
+  await page.waitForTimeout(100);
+  const pressed=await indicator();
+  assert.ok(Math.abs(before.x-pressed.x)<.5 && Math.abs(before.y-pressed.y)<.5);
+  assert.equal(before.left,pressed.left);
+  assert.equal(before.top,pressed.top);
+  await page.mouse.up();
+}
 async function choose(page, endpoint, title) {
-  await page.locator(endpoint).click();
+  await pressEndpoint(page,endpoint);
   await page.locator('#page .placeSearch').fill(title);
   await page.locator('#page').getByRole('button', { name: title, exact: true }).click();
 }
@@ -113,15 +130,39 @@ try {
     assert.ok(await page.locator('.clusterOption').count()>1);
     await page.waitForTimeout(350);
     await page.screenshot({path:artifacts+'/overlapping-targets.png'});
-    await page.locator('.clusterOption').first().click();
-    await page.locator('#detail').waitFor();
-    await page.locator('#close').click();
+    // The map remains interactive on desktop. A blank map tap dismisses the
+    // chooser without requiring the back button.
+    const blank=await page.evaluate(()=>{
+      for(let y=180;y<innerHeight*.75;y+=35)for(let x=innerWidth*.5;x<innerWidth*.8;x+=35){
+        const node=document.elementFromPoint(x,y);
+        if(node?.closest('#map')&&!node.closest('.map-pin,button'))return {x,y};
+      }
+      return null;
+    });
+    if(blank){
+      await page.mouse.click(blank.x,blank.y);
+      await page.getByRole('heading',{name:'Choose a bus or stop'}).waitFor({state:'hidden'});
+    }else{
+      await page.locator('.clusterOption').first().click();
+      await page.locator('#detail').waitFor();
+      await page.locator('#close').click();
+    }
   }
   assert.deepEqual(errors,[]);
   await context.close();
   const mobile=await session({width:390,height:844});
   await mobile.page.locator('#tabs').getByRole('button',{name:'Plan',exact:true}).click();
   assert.equal(await mobile.page.locator('#map').evaluate(el=>el.inert),true);
+  await mobile.page.waitForTimeout(350);
+  await mobile.page.screenshot({path:artifacts+'/mobile-plan-form.png'});
+  await pressEndpoint(mobile.page,'#from');
+  await mobile.page.getByRole('heading',{name:'Start from',exact:true}).waitFor();
+  await mobile.page.waitForTimeout(350);
+  await mobile.page.screenshot({path:artifacts+'/mobile-address.png'});
+  await mobile.page.getByRole('button',{name:'Go back'}).click();
+  await pressEndpoint(mobile.page,'#to');
+  await mobile.page.getByRole('heading',{name:'Travel to',exact:true}).waitFor();
+  await mobile.page.getByRole('button',{name:'Go back'}).click();
   await mobile.page.locator('#later').click();
   await mobile.page.getByRole('button',{name:'Tomorrow',exact:true}).click();
   await mobile.page.screenshot({path:artifacts+'/mobile-picker.png'});
