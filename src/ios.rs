@@ -1201,7 +1201,7 @@ unsafe extern "C" fn tick(_: Id, _: Id, _: Id) {
             let score=|p:&Value|{let lat=p["lat"].as_f64().unwrap_or(0.);let lng=p["lng"].as_f64().unwrap_or(0.);(lat-c.lat).powi(2)+((lng-c.lng)*c.lat.to_radians().cos()).powi(2)};
             score(a).total_cmp(&score(b))
         });
-        for (i,(&ptr,_)) in stops.iter().enumerate(){let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);msg!(view,"setHidden:"=>(),i>=90||ROUTE_FOCUSED.with(Cell::get)=>bool);}
+        for (i,(&ptr,_)) in stops.iter().enumerate(){let view=msg!(s.map,"viewForAnnotation:"=>Id,ptr as Id=>Id);msg!(view,"setHidden:"=>(),i>=140||ROUTE_FOCUSED.with(Cell::get)=>bool);}
         for (feed, k, interval) in [(0, "buses", 15), (1, "stops", 30)] {
             let center = s.centers[feed];
             if s.loading[feed]
