@@ -555,7 +555,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   guide.index=state.index;guide.hint='';guideAutoSince=0;drawGuide();
  });
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sendNativeGO('ready',{empty:!guide})});
- function startGuide(steps,segments,index=0,id=null,voice=false){stopGuide(!id);if(id)guideVoice=voice;restoringGuide=!!id;guide={id:id||crypto.randomUUID(),steps,index,hint:'',segments};show('Map');cancelLocate();showJourney(segments);guideCard.hidden=false;document.body.classList.add('go-active');drawGuide();
+ function startGuide(steps,segments,index=0,id=null,voice=false){stopGuide(!id);if(id)guideVoice=voice;restoringGuide=!!id;guide={id:id||crypto.randomUUID(),steps,index,hint:'',segments};show('Map');cancelLocate();showJourney(segments,true);guideCard.hidden=false;document.body.classList.add('go-active');drawGuide();
 
   navigator.wakeLock?.request('screen').then(lock=>wakeLock=lock).catch(()=>{});
   const refresh=()=>{if(!guide)return;const step=guide.steps[guide.index];if(!step)return;

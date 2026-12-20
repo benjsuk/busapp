@@ -252,7 +252,23 @@ window.mountMap = async (load,bearing,process) => {
    focus=false;
   }
  }
- let goBusId=null, goFocus=null, goManualUntil=0, goFollowTimer=0;
+ let goBusId=null, goFocus=null, goManualUntil=0, goFollowTimer=0, goLines=[];
+ function snapPoint(lat,lng,lines){
+  const cos=Math.cos(lat*Math.PI/180);
+  let best=null,bestError=Infinity;
+  for(const line of lines){
+   for(let i=0;i<line.length-1;i++){
+    const [a0,a1]=line[i],[b0,b1]=line[i+1];
+    const x=(b1-a1)*cos*111195,y=(b0-a0)*111195,length=Math.hypot(x,y);
+    if(length<0.1)continue;
+    const px=(lng-a1)*cos*111195,py=(lat-a0)*111195;
+    const f=Math.max(0,Math.min(1,(px*x+py*y)/(length*length)));
+    const error=Math.hypot(px-f*x,py-f*y);
+    if(error<bestError){bestError=error;best=[a0+f*(b0-a0),a1+f*(b1-a1)];}
+   }
+  }
+  return bestError<50?best:null;
+ }
  let followedBus=null;
  document.addEventListener('followbus',e=>{followedBus=e.detail});
  document.addEventListener('gofocus',e=>{
@@ -263,14 +279,19 @@ window.mountMap = async (load,bearing,process) => {
   }
   if(!p){goManualUntil=0;return}
   if(Number.isFinite(p.lat)&&Number.isFinite(p.lng)){
-   const pos=L.latLng(p.lat,p.lng);
-   const moved=!goFocus||goFocus.distanceTo(pos)>8;
+   const snapped=goLines.length?snapPoint(p.lat,p.lng,goLines):null;
+   const pos=snapped||[p.lat,p.lng];
+   const first=!goFocus;
+   const moved=first||L.latLng(goFocus[0],goFocus[1]).distanceTo(pos)>8;
    if(moved)goFocus=pos;
-   if(Date.now()>goManualUntil&&moved)map.panTo(pos,{animate:true,duration:.45});
+   if(Date.now()>goManualUntil){
+    if(first)map.setView(pos,15);
+    else if(moved)map.panTo(pos,{animate:true,duration:.45});
+   }
   }
  });
  map.on('dragstart zoomstart',()=>{goManualUntil=Date.now()+6000;clearTimeout(goFollowTimer);});
- map.on('dragend zoomend',()=>{clearTimeout(goFollowTimer);goFollowTimer=setTimeout(()=>{if(!goFocus)return;goManualUntil=0;map.panTo([goFocus.lat,goFocus.lng],{animate:true,duration:.6});},1500);});
+ map.on('dragend zoomend',()=>{clearTimeout(goFollowTimer);goFollowTimer=setTimeout(()=>{if(!goFocus)return;goManualUntil=0;map.panTo(goFocus,{animate:true,duration:.6});},1500);});
 
  function render(){
   revision++;const visible=new Set(),bounds=map.visibleBounds?.();
@@ -295,19 +316,21 @@ window.mountMap = async (load,bearing,process) => {
     if(chosen)active=p;
     if(!chosen&&bounds&&!bounds.contains([p.lat,p.lng]))continue;
     visible.add(p.id);
+    const snapPos=(bus&&p.id===goBusId&&goLines.length)?snapPoint(p.lat,p.lng,goLines):null;
+    const q=snapPos?{...p,lat:snapPos[0],lng:snapPos[1]}:p;
     let m=markers.get(p.id);
     if(!m){
      const el=document.createElement('span');
      if(bus){el.textContent=p.line||'Bus';el.prepend(icon('bus'))}
      const marker=L.divIcon({html:el,className:bus?'bus':'stop',iconSize:bus?[Math.max(48,27+p.line.length*9),31]:[19,19]});
-     m=L.marker([p.lat,p.lng],{icon:marker,title:p.line+' '+p.title}).addTo(group);
+     m=L.marker([q.lat,q.lng],{icon:marker,title:p.line+' '+p.title}).addTo(group);
      const id=p.id;
      m.on('click',e=>{
       selectMapTarget(id,e);
      });
      markers.set(id,m);
     }
-    moveMarker(m,p,bus);if(followedBus===p.id)map.panTo([p.lat,p.lng],{animate:false});
+    moveMarker(m,q,bus);if(followedBus===p.id)map.panTo([p.lat,p.lng],{animate:false});
     const node=m.getElement();
     node.classList.toggle('go-bus',bus&&p.id===goBusId);
     const signature=JSON.stringify([p.id===goBusId,chosen,p.line,p.title,p.stale,p.estimated,p.routeBearing??p.bearing]);
@@ -380,17 +403,20 @@ window.mountMap = async (load,bearing,process) => {
    if(pending[k]&&!document.hidden)update(k);
   }
  }
- async function showJourney(segments){
+ async function showJourney(segments,follow){
   clearItinerary();
+  if(follow)goLines=[];
   const controller=new AbortController();itineraryRequest=controller;
   itineraryStatus.hidden=false;itineraryText.textContent='Loading journey…';render();
-  const endpoints=segments.flatMap(s=>[[s.from.lat,s.from.lng],[s.to.lat,s.to.lng]]);
-  if(endpoints.length){
-   const lats=endpoints.map(p=>p[0]),lngs=endpoints.map(p=>p[1]);
-   const span=Math.max(.001,Math.max(...lats)-Math.min(...lats),(Math.max(...lngs)-Math.min(...lngs))*.62);
-   const size=Math.min(map.getContainer().clientWidth,map.getContainer().clientHeight);
-   const zoom=Math.max(5,Math.min(17,Math.floor(Math.log2(360/span)+Math.log2(size/256)-2)));
-   map.setView([(Math.min(...lats)+Math.max(...lats))/2,(Math.min(...lngs)+Math.max(...lngs))/2],zoom);
+  if(!follow){
+   const endpoints=segments.flatMap(s=>[[s.from.lat,s.from.lng],[s.to.lat,s.to.lng]]);
+   if(endpoints.length){
+    const lats=endpoints.map(p=>p[0]),lngs=endpoints.map(p=>p[1]);
+    const span=Math.max(.001,Math.max(...lats)-Math.min(...lats),(Math.max(...lngs)-Math.min(...lngs))*.62);
+    const size=Math.min(map.getContainer().clientWidth,map.getContainer().clientHeight);
+    const zoom=Math.max(5,Math.min(17,Math.floor(Math.log2(360/span)+Math.log2(size/256)-2)));
+    map.setView([(Math.min(...lats)+Math.max(...lats))/2,(Math.min(...lngs)+Math.max(...lngs))/2],zoom);
+   }
   }
   let missing=0,lastWalk=0;const stopDots=new Set();
   for(const segment of segments){
@@ -410,6 +436,7 @@ window.mountMap = async (load,bearing,process) => {
     }
     if(controller.signal.aborted)return;
     if(preview.line.length<2)throw Error();
+    if(follow&&segment.mode==='bus')goLines.push(preview.line);
     const ink=segment.mode==='walk'?routePalette.walk:segment.operator==='Highland Council'?'#000000':colour(segment.line);
     if(preview.approach?.length>1)L.polyline(preview.approach,{color:ink,weight:4,opacity:.38,dashArray:'4 9',interactive:false}).addTo(itineraryLayer);
     if(ink===routePalette.local)L.polyline(preview.line,{color:routePalette.outline,weight:9,opacity:.95,interactive:false}).addTo(itineraryLayer);
