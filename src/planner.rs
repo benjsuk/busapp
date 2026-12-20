@@ -441,7 +441,7 @@ pub fn map_segments(d: &Value) -> Value {
         let reference = leg["routeRef"]
             .as_str()
             .and_then(|r| r.strip_suffix(".kml"));
-        segments.push(json!({"mode":"bus","line":leg["line"],"from":leg["from"],"to":leg["to"],"key":reference}));
+        segments.push(json!({"mode":"bus","operator":leg["operator"],"line":leg["line"],"from":leg["from"],"to":leg["to"],"key":reference}));
         previous = &leg["to"];
     }
     if let Some(url) = walk_request(previous, &d["to"]) {

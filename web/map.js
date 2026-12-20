@@ -68,7 +68,7 @@ window.mountMap = async (load,bearing,process) => {
   return minutes?minutes+'m ago':'just now';
  }
  const element=(tag,cls,txt)=>{const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el};
- const badge=line=>{const el=element('span','badge',line);el.style.background=colour(line);el.style.color=colourText(line);return el};
+ const badge=(line,operator)=>{const el=element('span','badge',line);el.style.background=colour(line,operator);el.style.color=colourText(line,operator);return el};
  function match(d){
   return models.buses?.pins.find(p=>d.tripId&&d.serviceId&&p.trip.tripId===d.tripId&&p.trip.serviceId===d.serviceId);
  }
@@ -166,7 +166,7 @@ window.mountMap = async (load,bearing,process) => {
    if(d.status){status.textContent=d.status+' · scheduled '+d.time.split(' ')[0];status.className='overdue'}
    if(d.operator==='Ember')status.textContent='Ember · '+status.textContent;
    status.prepend(icon(live?'bus':'route'));body.append(status);
-   row.append(badge(d.line||'–'),body,element('strong',d.status?'overdue':d.time.includes('scheduled')?'scheduled':'confirmed',d.status?(d.status==='At stop'?'Here':d.status==='Due'?'Due':'Late'):d.time.split(' ')[0]),icon('arrow'));
+   row.append(badge(d.line||'–',d.operator),body,element('strong',d.status?'overdue':d.time.includes('scheduled')?'scheduled':'confirmed',d.status?(d.status==='At stop'?'Here':d.status==='Due'?'Due':'Late'):d.time.split(' ')[0]),icon('arrow'));
    row.dataset.key=[d.serviceId,d.tripId,d.scheduled].join('/');
    row.onclick=()=>selectDeparture(d,p);
    board.append(row);
@@ -198,7 +198,7 @@ window.mountMap = async (load,bearing,process) => {
   if(info.textContent){const summary=element('small','summary',info.textContent);summary.dataset.key="route-summary";info.replaceChildren(summary)}
   const line=j.line;
   let split=0,best=Infinity,target=j.next??0,nearest=70;
-  const ink=colour(p.line);
+  const ink=colour(p.line,p.trip?.operator||departure?.operator);
   if(!planned&&Number.isInteger(j.progress))split=j.progress;
   else if(!planned){
    const pos=L.latLng(p.lat,p.lng);
@@ -312,7 +312,7 @@ window.mountMap = async (load,bearing,process) => {
   rows.ariaLabel=active.line?'Journey stops':'Departures';
   const h=$('#detail h2'),heading=element('div','','');
   if(active.line){
-   heading.append(badge(active.line),element('span','heading',active.title));
+   heading.append(badge(active.line,active.trip?.operator||departure?.operator),element('span','heading',active.title));
    const summary=element('small','summary',active.planned?departure.time:active.stale?'Last known position · '+(age(active)||'offline'):[active.rows[0].replace('At least · ','At least '),age(active)].filter(Boolean).join(' · '));
    summary.prepend(icon('clock'));heading.lastElementChild.append(summary);
    if(changed)rows.append(element('section','timeline loading','Loading journey…'));
@@ -373,7 +373,7 @@ window.mountMap = async (load,bearing,process) => {
     }
     if(controller.signal.aborted)return;
     if(preview.line.length<2)throw Error();
-    const ink=segment.mode==='walk'?routePalette.walk:colour(segment.line);
+    const ink=segment.mode==='walk'?routePalette.walk:colour(segment.line,segment.operator);
     if(ink===routePalette.local)L.polyline(preview.line,{color:routePalette.outline,weight:9,opacity:.95,interactive:false}).addTo(itineraryLayer);
     L.polyline(preview.line,{color:ink,weight:segment.mode==='walk'?4:6,dashArray:segment.mode==='walk'?'5 6':null,opacity:.95,interactive:false}).addTo(itineraryLayer);
     for(const stop of preview.stops){
