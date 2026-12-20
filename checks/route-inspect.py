@@ -52,6 +52,7 @@ print("Live published route previews verified:",sorted(matched))
 
 # Exercise each route 1 departure at Falcon Square, rather than only the first
 # departure on a line. Include the neighbouring timetable call the UI uses.
+falcon_matches=0
 for query_at in [None, tomorrow]:
     target = "/api/stops?lat=57.479&lng=-4.222"
     if query_at:
@@ -81,8 +82,11 @@ for query_at in [None, tomorrow]:
         if hint:path+="~"+hint[1]+"~"+str(hint[2])
         try:
             xml=ET.fromstring(get(path)); status=len(list(xml.iterfind(".//{*}Point")))
+            if status>3 and xml.find(".//{*}LineString") is not None: falcon_matches+=1
         except urllib.error.HTTPError as ex:
             status=ex.read().decode(errors="replace")
         print("Falcon Square 1:",trip["TripId"],e["StopLabel"],e["ScheduledDepartureTime"]["value"],direction,dest,"hint",hint,"result",status)
         count+=1
         if count>=8:break
+
+assert falcon_matches>=2, "Falcon Square route 1 full tracks unavailable"

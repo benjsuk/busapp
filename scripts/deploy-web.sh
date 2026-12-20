@@ -6,6 +6,9 @@ case "${1:-}" in
   --bump) python3 scripts/bump-version.py ;;
   --bump-minor) python3 scripts/bump-version.py --minor ;;
 esac
+if ! command -v cc >/dev/null && [[ -x .linker ]]; then
+  export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/.linker"
+fi
 cargo build --locked --lib --release --target wasm32-unknown-unknown
 node pack.mjs
 if [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]]; then

@@ -68,12 +68,16 @@ window.mountMap = async (load,bearing,process) => {
  // Keep the row being read anchored even when earlier departures expire.
  function reconcile(parent,fresh){
   const viewport=$('#rows'),y=viewport.getBoundingClientRect().top;
-  const old=new Map([...parent.children].map(n=>[n.dataset.key,n]));
+  const old=new Map();
+  for(const node of [...parent.children]){
+   const key=node.dataset.key;
+   if(old.has(key))node.remove();else old.set(key,node);
+  }
   const anchor=[...old.values()].find(n=>n.getBoundingClientRect().bottom>y);
   const before=anchor?.getBoundingClientRect().top;
   if(!parent.childElementCount)parent.textContent='';
   for(const [i,row] of [...fresh.children].entries()){
-   const key=row.dataset.key||String(i);
+   const key=row.dataset.key||'aux-'+i;
    row.dataset.key=key;
    const current=old.get(key);
    const keep=current?.outerHTML===row.outerHTML;
@@ -150,7 +154,7 @@ window.mountMap = async (load,bearing,process) => {
    if(!timeline.childElementCount)timeline.textContent='Full route unavailable';
    return;
   }
-  if(info.textContent)info.replaceChildren(element('small','summary',info.textContent));
+  if(info.textContent){const summary=element('small','summary',info.textContent);summary.dataset.key="route-summary";info.replaceChildren(summary)}
   const line=j.line;
   let split=0,best=Infinity,target=j.next??0,nearest=70;
   const ink=colour(p.line);
@@ -171,7 +175,7 @@ window.mountMap = async (load,bearing,process) => {
    const tip=element('span','',r.name+' · '+r.time);
    if(dot.getTooltip())dot.setTooltipContent(tip);else dot.bindTooltip(tip);
    const item=element('button','call '+(past?'past ':'')+(here?'next':''),'');
-   item.dataset.key=String(i);
+   item.dataset.key="call-"+i;
    item.style.setProperty('--ink',ink);
    const tag=here&&nearest<70?'Selected stop':i===j.next?'Next stop':i===j.due?'Due here now':past?'Passed':'';
    const text=element('span','',r.name);

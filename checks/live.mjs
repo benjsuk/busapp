@@ -71,6 +71,25 @@ try {
   assert.equal(await page.locator('body').getAttribute('data-accent'),'plum');
   await page.locator('#nearby').click();
   await page.locator('#page .nearbyList').waitFor();
+  await page.locator('#page .placeSearch').fill('Falcon Sq');
+  const falcon=page.locator('.nearbyList .option').filter({hasText:'Falcon Sq'}).first();
+  if(await falcon.count()){
+    await falcon.click();
+    const lineOne=page.locator('#rows .departure').filter({has:page.locator('.badge').filter({hasText:/^1$/})}).first();
+    if(await lineOne.count()){
+      await lineOne.click();
+      await page.locator('#rows .call').first().waitFor({timeout:25000});
+      const mapBox=await page.locator('#map').boundingBox();
+      for(let i=0;i<3;i++){
+        await page.mouse.move(mapBox.x+mapBox.width*.65,mapBox.y+mapBox.height*.4);
+        await page.mouse.wheel(0,i%2?-120:120);
+        await page.waitForTimeout(700);
+      }
+      assert.ok(await page.locator('#rows .timeline > .summary').count()<=1);
+      const keys=await page.locator('#rows .timeline > *').evaluateAll(items=>items.map(n=>n.dataset.key));
+      assert.equal(new Set(keys).size,keys.length);
+    }
+  }
   assert.equal(await page.locator('#map').getAttribute('data-provider'),'google');
   assert.deepEqual(errors,[]);
   await context.close();
