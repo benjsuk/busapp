@@ -9,13 +9,13 @@ pub fn steps(d:&Value)->Value {
   let from=leg["from"]["title"].as_str().unwrap_or("Boarding stop");
   let to=leg["to"]["title"].as_str().unwrap_or("Destination stop");
   let depart=leg["depart"].as_str().unwrap_or("the scheduled time");
-  let detail=match (leg["start"].as_i64(),walk){ (Some(start),Some(w))=>format!("Take {line} at {depart} · leave by {}",crate::planner::clock(start-(w+2)*60000)), _=>format!("Take {line} at {depart}")};
-  steps.push(json!({"routeRef":leg["routeRef"],"arrivalPoint":leg["to"],"arrivalAt":leg["end"],"destination":leg["destination"],"line":leg["line"],"tripId":leg["tripId"],"mode":"walk","walkMinutes":walk,"walkOrigin":origin,"title":format!("Walk to {from}"),"detail":detail,"point":leg["from"],"action":"I'm at the stop","at":leg["start"]}));
-  steps.push(json!({"routeRef":leg["routeRef"],"arrivalPoint":leg["to"],"arrivalAt":leg["end"],"destination":leg["destination"],"line":leg["line"],"tripId":leg["tripId"],"mode":"board","title":format!("Board {line}"),"detail":format!("Towards {} · {}",leg["destination"].as_str().unwrap_or(to),leg["operator"].as_str().unwrap_or("Bus")),"point":leg["from"],"action":"I'm on board","at":leg["start"]}));
-  steps.push(json!({"routeRef":leg["routeRef"],"line":leg["line"],"boardingPoint":leg["from"],"destination":leg["destination"],"line":leg["line"],"tripId":leg["tripId"],"mode":"ride","title":format!("Ride to {to}"),"detail":format!("Scheduled arrival {}",leg["arrive"].as_str().unwrap_or("unknown")),"point":leg["to"],"action":"I've got off","at":leg["end"]}));
+  let detail=match (leg["start"].as_i64(),walk){ (Some(start),Some(w))=>format!("Catch the {line} at {depart} · leave by {}",crate::planner::clock(start-(w+2)*60000)), _=>format!("Catch the {line} at {depart}")};
+  steps.push(json!({"routeRef":leg["routeRef"],"arrivalPoint":leg["to"],"arrivalAt":leg["end"],"destination":leg["destination"],"line":leg["line"],"operator":leg["operator"],"tripId":leg["tripId"],"mode":"walk","walkMinutes":walk,"walkOrigin":origin,"title":format!("Walk to {from}"),"detail":detail,"point":leg["from"],"action":"I'm here","at":leg["start"]}));
+  steps.push(json!({"routeRef":leg["routeRef"],"arrivalPoint":leg["to"],"arrivalAt":leg["end"],"destination":leg["destination"],"line":leg["line"],"operator":leg["operator"],"tripId":leg["tripId"],"mode":"board","title":format!("Hop on the {line}"),"detail":format!("Towards {} · {}",leg["destination"].as_str().unwrap_or(to),leg["operator"].as_str().unwrap_or("Bus")),"point":leg["from"],"action":"I'm on","at":leg["start"]}));
+  steps.push(json!({"routeRef":leg["routeRef"],"line":leg["line"],"boardingPoint":leg["from"],"destination":leg["destination"],"line":leg["line"],"operator":leg["operator"],"tripId":leg["tripId"],"mode":"ride","title":format!("On the way to {to}"),"detail":format!("Arriving around {}",leg["arrive"].as_str().unwrap_or("unknown")),"point":leg["to"],"action":"I'm off","at":leg["end"]}));
  }
  let title=d["to"]["title"].as_str().unwrap_or("your destination");
- steps.push(json!({"mode":"walk","title":format!("Walk to {title}"),"detail":"Follow the walking segment on the map","point":d["to"],"action":"I've arrived","at":route["end"]}));
+ steps.push(json!({"mode":"walk","title":format!("Last bit to {title}"),"detail":"You're nearly there","point":d["to"],"action":"Made it","at":route["end"]}));
  json!(steps)
 }
 

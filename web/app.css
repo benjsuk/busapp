@@ -214,7 +214,6 @@ body[data-accent=forest]{--accent:#007363;--wash:#e1f6ef}
 /* Quiet tactile polish: clear keyboard focus, warmer elevation and controlled motion. */
 #page :is(button,input,[tabindex]):focus-visible,#tabs button:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 68%,white);outline-offset:2px}
 #page .pair:focus-within{border-color:color-mix(in srgb,var(--accent) 22%,var(--hairline));box-shadow:0 4px 14px #193b560b}
-#page .primary{background-image:linear-gradient(120deg,color-mix(in srgb,var(--accent) 92%,white),var(--accent));}
 #page .minor,#page .choice,#page .later{border:1px solid #e8edf3;box-shadow:0 1px 2px #193b5608}
 #page .option:focus-visible,#page .toggle:focus-within{position:relative;z-index:1}
 @media(hover:hover){#page .minor:hover,#page .choice:hover,#page .later:hover{border-color:color-mix(in srgb,var(--accent) 20%,#e8edf3);box-shadow:0 3px 9px #193b5610}}
@@ -261,3 +260,46 @@ body.go-active #panel,body.go-active #tabs{display:none}body.go-active #map{bott
 .goCard:not(.expanded) .goNext{max-height:64px}
 .goCard .goTimeline li{padding:7px 4px}
 @media(max-width:899px){body.go-active .goCard{height:54dvh;padding-top:12px}body.go-active #map{bottom:54dvh!important}body.go-active .goCard.expanded{height:90dvh}}
+
+/* Transit-style GO card: flat, route-coloured, confident. */
+#tabs button[aria-current=page]{background:var(--accent);color:#fff;box-shadow:0 6px 14px color-mix(in srgb,var(--accent) 26%,transparent)}
+#page .primary,#confirmPick{background:var(--accent);box-shadow:0 4px 12px color-mix(in srgb,var(--accent) 22%,transparent)}
+#page h1{font-weight:800}
+.goCard{background:#fff;border:0;border-radius:26px;box-shadow:0 10px 34px #102d481a,0 2px 6px #102d4808}
+.goCard .round{background:#f2f6fb;border-radius:50%;width:42px;height:42px;padding:0;display:grid;place-items:center;min-height:0}
+.goTop{margin-bottom:10px}
+.goKicker{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--ink,var(--accent))}
+.goCard .goTitle{margin:0 0 2px;font-size:clamp(23px,6vw,30px);font-weight:800;letter-spacing:-.6px;color:#102d48}
+.goCard .goDetail{margin:0 0 6px;color:#52667a;font-size:14px;line-height:1.4}
+.goCard .goHint{margin:4px 0 10px;font-size:13px;line-height:1.4;background:#f4f7fb;border-left:3px solid var(--ink,var(--accent));border-radius:8px;padding:10px 12px;color:#3d5367}
+.goProgress{height:4px;margin:12px 0 14px;background:#e9eef5;border-radius:99px;overflow:hidden}
+.goProgress i{display:block;height:100%;border-radius:99px;background:var(--ink,var(--accent));transition:width .5s var(--spring)}
+.goCard .goStats{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:10px 0;padding:0;border:0}
+.goCard .goStats>div{grid-column:span 2;background:#f4f7fb;border-radius:14px;padding:10px 12px;min-width:0}
+.goCard .goStats>div:first-child{grid-column:1/-1;background:var(--ink,var(--accent));color:var(--inkText,#fff);border-radius:16px;padding:14px 16px}
+.goCard .goStats>div:first-child small{color:color-mix(in srgb,var(--inkText,#fff) 72%,transparent)}
+.goCard .goStats>div:first-child strong{font-size:40px!important;font-weight:800;line-height:1;letter-spacing:-1px;color:var(--inkText,#fff)}
+.goCard .goStats .goStat-stopsLeft{font-size:15px!important;font-weight:700}
+.goCard .goStats>div:nth-child(4),.goCard .goStats>div:nth-child(5){grid-column:span 3;background:transparent;padding:4px 6px}
+.goCard .goStats small{font-size:11px;font-weight:700;letter-spacing:.02em;color:#66798c}
+.goCard .goStats strong{font-size:15px;line-height:1.2;color:#192d43}
+.goCard .goStats .is-late strong{color:#d13b22}
+.goCard .goStats .is-early strong{color:#0a8f70}
+.goCard .goNext strong{background:#f4f7fb;color:#102d48;font-weight:700}
+.goCard .goActions{gap:8px;margin:8px 0 4px}
+.goCard .goActions .primary{flex:1;justify-content:center;min-height:52px;border-radius:16px;background:var(--ink,var(--accent));color:var(--inkText,#fff);font-weight:800;font-size:16px}
+.goCard .goActions .primary:active{transform:scale(.98)}
+.goGrab:before{background:#c4d0dc}
+.goDone{display:grid;justify-items:center;text-align:center;padding:36px 24px 10px}
+.goDoneBadge{width:64px;height:64px;border-radius:50%;background:var(--ink,var(--accent));color:var(--inkText,#fff);display:grid;place-items:center}
+.goDoneBadge svg{width:30px;height:30px}
+.goDoneTitle{font-size:30px;font-weight:800;letter-spacing:-.8px;margin-top:16px;color:#142e46}
+.goDoneText{color:#52667a;margin:6px 0 0}
+.goFinish{width:100%;justify-content:center;min-height:52px;border-radius:16px;background:var(--ink,var(--accent));color:var(--inkText,#fff);font-weight:800}
+@media(prefers-reduced-motion:no-preference){
+ .goCard .goHeading{animation:goSlide .3s var(--spring)}
+ @keyframes goSlide{from{transform:translateY(6px);opacity:.4}to{transform:translateY(0);opacity:1}}
+}
+#toast{background:var(--accent);color:#fff}
+#page h2{font-weight:750;letter-spacing:-.01em}
+#page .walkBadge{background:var(--accent);color:#fff}

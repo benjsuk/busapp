@@ -453,7 +453,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    {
     const body=el('div','tripBody');body.id='trip-body-'+i;body.inert=i!==expanded;body.setAttribute('aria-hidden',String(i!==expanded));
     const trip=el('div','steps');
-    trip.append(btn('GO · Start journey',()=>{const segments=process('mapSegments',{route:r,from,to,go:true});startGuide(process('guideSteps',{route:r,from,to}),segments)},'location','primary'));
+    trip.append(btn('Let’s go',()=>{const segments=process('mapSegments',{route:r,from,to,go:true});startGuide(process('guideSteps',{route:r,from,to}),segments)},'location','primary'));
     trip.append(btn('Show journey on map',()=>{const segments=process('mapSegments',{route:r,from,to});show('Map');cancelLocate();showJourney(segments)},'map','primary'));
     const step=(sym,text,p)=>{
      const n=p?btn(text,()=>move(p),sym,'step'):el('div','step',text);
@@ -497,6 +497,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  }
  function drawGuide(){
   if(!guide)return;const step=guide.steps[guide.index];guideCard.replaceChildren();
+  if(step?.line){guideCard.style.setProperty('--ink',colour(step.line,step.operator));guideCard.style.setProperty('--inkText',colourText(step.line,step.operator));}else{guideCard.style.removeProperty('--ink');guideCard.style.removeProperty('--inkText');}
   const grab=btn(guideCard.classList.contains('expanded')?'Collapse journey':'Expand journey',()=>{if(performance.now()>ignoreGuideClick)setGuideExpanded(!guideCard.classList.contains('expanded'))},'','goGrab');
   grab.setAttribute('aria-expanded',String(guideCard.classList.contains('expanded')));
   function dragHandle(node){
@@ -530,18 +531,19 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   }
   dragHandle(grab);
   guideCard.append(grab);
-  if(!step){sendNativeGO('end',{id:guide.id});try{storage?.removeItem('active-guide')}catch{};guideCard.append(el('strong','','You’ve arrived'),btn('Finish journey',()=>stopGuide(),'check'));return}
-  const top=el('div','goTop');top.append(el('small','','GO '+(step.line||'')+' · Step '+(guide.index+1)+' of '+guide.steps.length),btn(guideVoice?'Sound on':'Sound off',()=>{guideVoice=!guideVoice;if(guideVoice&&!nativeGO&&window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance('Journey alerts on'));drawGuide()},'clock','round'),btn('End',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round'));guideCard.append(top);
+  if(!step){sendNativeGO('end',{id:guide.id});try{storage?.removeItem('active-guide')}catch{};const done=el('div','goDone'),badge=el('span','goDoneBadge');badge.append(icon('check'));done.append(badge,el('strong','goDoneTitle','You made it!'),el('p','goDoneText','That’s the whole journey. See you next time.'));guideCard.append(done,btn('Finish journey',()=>stopGuide(),'check','goFinish'));return}
+  const top=el('div','goTop');top.append(el('small','goKicker','Step '+(guide.index+1)+' of '+guide.steps.length+(step.line?' · Line '+step.line:'')),btn(guideVoice?'Sound on':'Sound off',()=>{guideVoice=!guideVoice;if(guideVoice&&!nativeGO&&window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance('Journey alerts on'));drawGuide()},'clock','round'),btn('End',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round'));guideCard.append(top);
   const title=el('strong','goTitle',step.title);title.setAttribute('aria-live','polite');const heading=el('div','goHeading');heading.append(title,el('p','goDetail',step.detail));guideCard.append(heading);dragHandle(heading);
   const hint=el('p','goHint',guide.hint||'Tracking your journey…');guideCard.append(hint);
-  const stats=el('div','goStats');for(const [key,label] of [['stopsLeft','Stops left'],['etaMinutes','ETA'],['delayMinutes','Delay'],['currentStop','Current'],['nextStop','Next']]){const box=el('div','');box.append(el('small','',label),el('strong','goStat-'+key,'—'));stats.append(box)}guideCard.append(stats);
+  const progress=el('div','goProgress'),bar=el('i','');bar.style.width=Math.max(6,Math.round((guide.index+1)/guide.steps.length*100))+'%';progress.append(bar);guideCard.append(progress);
+  const stats=el('div','goStats');for(const [key,label] of [['etaMinutes','Arriving'],['stopsLeft','Stops left'],['delayMinutes','Delay'],['currentStop','Now at'],['nextStop','Next']]){const box=el('div','');box.append(el('small','',label),el('strong','goStat-'+key,'—'));stats.append(box)}guideCard.append(stats);
   const onward=el('div','goNext');
   const nextBoards=guide.steps.slice(guide.index+1).filter(s=>s.mode==='board').slice(0,2);
   if(nextBoards.length)onward.append(el('small','','Next in your journey'),...nextBoards.map(s=>el('strong','',s.title+' · '+s.point.title)));
   guideCard.append(onward);
   const timeline=el('ol','goTimeline');guide.steps.forEach((s,i)=>{const item=el('li',i===guide.index?'current':i<guide.index?'done':'');item.append(el('strong','',s.title),el('small','',s.detail||s.point?.title||''));item.setAttribute('aria-current',i===guide.index?'step':'false');timeline.append(item)});guideCard.append(timeline);
   const actions=el('div','goActions');if(guide.index)actions.append(btn('Back',()=>{guide.index--;guide.hint='';drawGuide()},'back'));
-  actions.append(btn(step.action,()=>{guide.index++;guide.hint='';drawGuide()},'check','primary'),btn('View map',()=>{show('Map');const p=step.point;if(p?.lat&&p?.lng)map.panTo([p.lat,p.lng])},'map'));guideCard.insertBefore(actions,onward);
+  actions.append(btn(step.action,()=>{guide.index++;guide.hint='';drawGuide()},'check','primary'),btn('Map',()=>{show('Map');const p=step.point;if(p?.lat&&p?.lng)map.panTo([p.lat,p.lng])},'map'));guideCard.insertBefore(actions,onward);
   try{storage?.setItem('active-guide',JSON.stringify({...guide,voice:guideVoice}))}catch{}
   sendNativeGO('sync',{id:guide.id,steps:guide.steps,index:guide.index,voice:guideVoice,restore:restoringGuide});
   restoringGuide=false;
@@ -580,7 +582,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const hint=guideCard.querySelector('.goHint');if(hint&&hint.textContent!==status.hint)hint.textContent=status.hint;
    if(status.alert&&guideVoice&&!nativeGO&&window.speechSynthesis){const key=guide.index+':'+status.headline;if(key!==guideLastAlert){guideLastAlert=key;speechSynthesis.speak(new SpeechSynthesisUtterance((status.headline||'Your stop is close')+'. '+step.point.title));}}
    const title=guideCard.querySelector('.goTitle');if(title&&title.textContent!==(status.headline||step.title))title.textContent=status.headline||step.title;
-   for(const key of ['currentStop','nextStop','stopsLeft','etaMinutes','delayMinutes']){const node=guideCard.querySelector('.goStat-'+key);if(node){let value=status[key]??'—';if(key==='etaMinutes'&&value!=='—'){value+=' min';node.parentElement.querySelector('small').textContent=status.etaSource==='Scheduled'?'ETA · scheduled':'ETA';}if(key==='delayMinutes')value=value==='—'?'Unknown':value===0?'On time':Math.abs(value)+' min '+(value>0?'late':'early');if(node.textContent!==String(value))node.textContent=value;}}
+   for(const key of ['currentStop','nextStop','stopsLeft','etaMinutes','delayMinutes']){const node=guideCard.querySelector('.goStat-'+key);if(node){let value=status[key]??'—';if(key==='etaMinutes'&&value!=='—'){value+=' min';node.parentElement.querySelector('small').textContent=status.etaSource==='Scheduled'?'Arriving · scheduled':'Arriving';}if(key==='delayMinutes'){value=value==='—'?'Unknown':value===0?'On time':Math.abs(value)+' min '+(value>0?'late':'early');node.parentElement.classList.toggle('is-late',status.delayMinutes>0);node.parentElement.classList.toggle('is-early',status.delayMinutes<0);}if(node.textContent!==String(value))node.textContent=value;}}
    if(status.autoAdvance){if(!guideAutoSince)guideAutoSince=Date.now();if(Date.now()-guideAutoSince>6000){guide.index++;guideAutoSince=0;drawGuide();}}else guideAutoSince=0;
   };guideTimer=setInterval(refresh,3000);refresh();
   if(navigator.geolocation)guideWatch=navigator.geolocation.watchPosition(({coords:c})=>{guidePosition={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,speed:c.speed,time:Date.now()};refresh()},()=>{guidePosition=null;refresh()},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});
