@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: python3 -m pip install pyproj
       - run: python3 scripts/highland-index.py /tmp/highland-index
       - name: Publish route index
         run: |

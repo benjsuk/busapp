@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections import defaultdict
 from pathlib import Path
+bng_to_wgs84=None
 
 OUT = Path(sys.argv[1])
 URL = "https://data.discoverpassenger.com/operator/highlandcouncilbuses/dataset/current/download/txc"
@@ -92,7 +93,14 @@ for filename, raw in files:
     for link in root.findall(".//RouteLink"):
         points=[]
         for loc in link.findall("Track/Mapping/Location"):
-            try: points.append([round(float(text(loc,"Latitude")),6),round(float(text(loc,"Longitude")),6)])
+            try:
+                lat,lng=float(text(loc,"Latitude")),float(text(loc,"Longitude"))
+                if 0.6<lat<1.3 and 0<lng<0.7:
+                    if bng_to_wgs84 is None:
+                        from pyproj import Transformer
+                        bng_to_wgs84=Transformer.from_crs(27700,4326,always_xy=True)
+                    lng,lat=bng_to_wgs84.transform(lng*1000000,lat*1000000)
+                points.append([round(lat,6),round(lng,6)])
             except ValueError: pass
         links[link.get("id")] = points
     sections={s.get("id"):s.findall("JourneyPatternTimingLink") for s in root.findall(".//JourneyPatternSection")}
