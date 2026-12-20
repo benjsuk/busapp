@@ -545,7 +545,8 @@ unsafe fn render_inner(s: &mut State, preserve_field: bool) {
                     (metres, p)
                 })
                 .collect();
-            items.sort_by_key(|(m, _)| *m);
+            items.retain(|(m, _)| *m <= 20_000);
+            items.sort_by_key(|(m, p)| (p["trip"].is_null(), *m));
             for (metres, p) in items.into_iter().take(80) {
                 a.row(
                     &format!(

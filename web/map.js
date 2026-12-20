@@ -300,7 +300,8 @@ window.mountMap = async (load,bearing,process) => {
    .map(p=>({...p,distance:Math.round(pos.distanceTo([p.lat,p.lng]))})).filter(p=>p.distance<=20000).sort((a,b)=>a.distance-b.distance);
  },openPin:p=>{
    selected=p.id;origin=null;departure=null;focus=true;map.panTo([p.lat,p.lng]);render();
-   if(!p.line&&p.cached)refreshBoard(p);
+   const stop=cache.stops.get(p.id);
+   if(stop?.cached)refreshBoard(stop);
  },stopSelection:()=>$('#close').click(),cancelLocate,apply:()=>render()});
  render();
  setInterval(()=>{
