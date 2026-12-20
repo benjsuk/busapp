@@ -355,7 +355,7 @@ function highlandPoint(p,now,start){
 async function highlandServices(lat,lng,at,stops){
  const patterns=await highlandIndex(),now=at??Date.now(),day=highlandLocalDay(now),previous=new Date(Date.parse(day.slice(0,4)+'-'+day.slice(4,6)+'-'+day.slice(6,8)+'T00:00:00Z')-86400000).toISOString().slice(0,10).replaceAll('-','');
  const serviceDays=[previous,day],services=[],stopMap=new Map(),eventKeys=new Set();
- if(stops)for(const p of patterns)for(const c of p.calls){const distance=distanceMeters(lat,lng,c[2],c[3]);if(distance<=20000){const stopId=c[0];stopMap.set(stopId,{StopLabel:stopId,Name:c[1],Geocode:{Latitude:c[2],Longitude:c[3]},WalkLeg:{LegPath:{TotalDistance:Math.round(distance*1.25)}}});}}
+ if(stops)for(const p of patterns)for(const c of p.calls){const distance=distanceMeters(lat,lng,c[2],c[3]);if(distance<=670){const stopId=c[0];stopMap.set(stopId,{StopLabel:stopId,Name:c[1],Geocode:{Latitude:c[2],Longitude:c[3]},WalkLeg:{LegPath:{TotalDistance:Math.round(distance*1.25)}}});}}
  for(const p of patterns)for(const serviceDay of serviceDays){
   const mask=1<<new Date(serviceDay.slice(0,4)+'-'+serviceDay.slice(4,6)+'-'+serviceDay.slice(6,8)+'T12:00:00Z').getUTCDay();
   if(serviceDay<p.start.replaceAll('-','')||serviceDay>p.end.replaceAll('-',''))continue;
