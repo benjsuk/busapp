@@ -37,6 +37,8 @@ struct Region {
 extern "C" {
     fn UIAccessibilityIsReduceMotionEnabled() -> bool;
     fn objc_getClass(s: *const c_char) -> Id;
+    fn objc_getProtocol(s: *const c_char) -> Id;
+    fn class_addProtocol(cls:Id,protocol:Id)->bool;
     fn sel_registerName(s: *const c_char) -> Id;
     fn objc_msgSend();
     fn objc_allocateClassPair(base: Id, name: *const c_char, size: usize) -> Id;
@@ -304,7 +306,7 @@ struct State {
     tx: mpsc::Sender<Value>,
     rx: mpsc::Receiver<Value>,
 }
-thread_local! {static STATE:RefCell<Option<State>>=const{RefCell::new(None)}; static ROUTE_FOCUSED:Cell<bool>=const{Cell::new(false)}; static ROUTE_STOP_LINES:RefCell<HashMap<usize,String>>=RefCell::new(HashMap::new());}
+thread_local! {static STATE:RefCell<Option<State>>=const{RefCell::new(None)};static SCENE_WINDOW:Cell<Id>=const{Cell::new(null_mut())}; static ROUTE_FOCUSED:Cell<bool>=const{Cell::new(false)}; static ROUTE_STOP_LINES:RefCell<HashMap<usize,String>>=RefCell::new(HashMap::new());}
 fn state(f: impl FnOnce(&mut State)) {
     STATE.with(|s| {
         if let Ok(mut slot) = s.try_borrow_mut() {
@@ -1233,10 +1235,22 @@ unsafe extern "C" fn tick(_: Id, _: Id, _: Id) {
         }
     })
 }
-unsafe extern "C" fn launch(delegate: Id, _: Id, _: Id, _: Id) -> bool {
-    let screen = msg!(class("UIScreen"),"mainScreen"=>Id);
-    let bounds = msg!(screen,"bounds"=>Rect);
-    let window = new("UIWindow");
+unsafe extern "C" fn launch(_:Id,_:Id,_:Id,_:Id)->bool {true}
+unsafe extern "C" fn scene_configuration(_:Id,_:Id,_:Id,session:Id,_:Id)->Id {
+    let config=msg!(class("UISceneConfiguration"),"alloc"=>Id);
+    let config=msg!(config,"initWithName:sessionRole:"=>Id,ns("Busmap")=>Id,msg!(session,"role"=>Id)=>Id);
+    msg!(config,"setDelegateClass:"=>(),class("BusAppDelegate")=>Id);
+    msg!(config,"setSceneClass:"=>(),class("UIWindowScene")=>Id);
+    msg!(config,"autorelease"=>Id)
+}
+unsafe extern "C" fn scene_connect(delegate:Id,_:Id,scene:Id,_:Id,_:Id) {
+    if !msg!(scene,"isKindOfClass:"=>bool,class("UIWindowScene")=>Id){return}
+    let existing=SCENE_WINDOW.with(Cell::get);
+    if !existing.is_null(){msg!(existing,"setWindowScene:"=>(),scene=>Id);msg!(existing,"makeKeyAndVisible"=>());return}
+    let bounds=msg!(msg!(scene,"coordinateSpace"=>Id),"bounds"=>Rect);
+    let window=msg!(class("UIWindow"),"alloc"=>Id);
+    let window=msg!(window,"initWithWindowScene:"=>Id,scene=>Id);
+    SCENE_WINDOW.with(|saved|saved.set(window));
     msg!(window,"setFrame:"=>(),bounds=>Rect);
     let controller = new("UIViewController");
     let root = msg!(controller,"view"=>Id);
@@ -1349,13 +1363,17 @@ unsafe extern "C" fn launch(delegate: Id, _: Id, _: Id, _: Id) -> bool {
         msg!(map,"setShowsUserLocation:"=>(),true=>bool);
     }
     msg!(class("NSTimer"),"scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:"=>Id,0.5=>f64,delegate=>Id,sel("tick:")=>Id,null_mut()=>Id,true=>bool);
-    true
 }
+
 #[no_mangle]
 pub unsafe extern "C" fn busapp_main(argc: i32, argv: *mut *mut c_char) -> i32 {
     let pool = objc_autoreleasePoolPush();
     let delegate = objc_allocateClassPair(class("UIResponder"), c"BusAppDelegate".as_ptr(), 0);
+    class_addProtocol(delegate,objc_getProtocol(c"UIApplicationDelegate".as_ptr()));
+    class_addProtocol(delegate,objc_getProtocol(c"UIWindowSceneDelegate".as_ptr()));
     for (name, imp, types) in [
+        ("application:configurationForConnectingSceneSession:options:",scene_configuration as *const c_void,"@@:@@@"),
+        ("scene:willConnectToSession:options:",scene_connect as *const c_void,"v@:@@@"),
         (
             "mapView:didUpdateUserLocation:",
             located as *const c_void,
