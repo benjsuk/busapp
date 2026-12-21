@@ -1,0 +1,22 @@
+[Unit]
+Description=Busmap fallback gateway (only used after primary HTTP 5xx)
+After=network-online.target
+
+[Service]
+Type=simple
+Environment=BUSMAP_FALLBACK_CONFIG=%h/.config/busmap-fallback/env.json
+ExecStart=/usr/bin/node --max-old-space-size=128 %h/.local/share/busmap-fallback/current/server/fallback.mjs
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=25
+MemoryHigh=192M
+MemoryMax=256M
+CPUQuota=100%
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=default.target

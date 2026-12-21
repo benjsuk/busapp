@@ -286,3 +286,4 @@ try{
  console.log('Highland Council estimated position, direction and route preview passed');
 }finally{globalThis.fetch=savedFetch;if(savedCaches===undefined)delete globalThis.caches;else globalThis.caches=savedCaches}
 execFileSync('python3',['checks/highland-index-fixture.py'],{stdio:'inherit'});
+execFileSync(process.execPath,['checks/failover.mjs'],{stdio:'inherit'});

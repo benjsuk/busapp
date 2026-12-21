@@ -12,6 +12,7 @@ if ! command -v cc >/dev/null && [[ -x .linker ]]; then
 fi
 cargo build --locked --lib --release --target wasm32-unknown-unknown
 node pack.mjs
+scripts/sync-fallback.sh
 if [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]]; then
   # CI can update just the Worker content, retaining all remote bindings.
   curl --fail-with-body --silent --show-error \

@@ -76,6 +76,10 @@ Busmap integrates Ember's official static GTFS and GTFS-Realtime data with Stage
 
 ### Quick web deployment
 
+The app has an authenticated [Carbon fallback](server/README.md), used only
+after a GET returns HTTP 5xx from the primary Worker. Normal traffic stays on
+Cloudflare. The local deployment script syncs Carbon before updating the Worker.
+
 On Carbon or another machine with Wrangler logged in, run `scripts/deploy-web.sh --bump`. This increments the shared Rust, native iOS and Windows versions, builds and packs the web app, and deploys the existing Cloudflare Worker. Use `--bump-minor` for a new feature release. Commit the updated version files with the app changes. GitHub Actions will publish a version change automatically when the repository has a Cloudflare Workers Scripts write token in the `CLOUDFLARE_API_TOKEN` Actions secret.
 
 The journey map displays published bus tracks clipped to boarding and alighting stops, and pedestrian routes requested on selection. Unavailable segments remain undrawn.
