@@ -620,7 +620,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    if(vehicle){
     vehicle.disabled=!tracked;
     const stamp=Number((tracked?.trip||tracked)?.lastSeenAtTelemetrySource),age=Number.isFinite(stamp)?Math.max(0,Math.floor((Date.now()-stamp)/1000)):null;
-    const text=tracked?'Your bus · '+(age===null?'Position time unavailable':age<5?'updated just now':'updated '+age+'s ago'):'Waiting for your bus’s live position';
+    const text=tracked?'Your bus · '+(age===null?'Position time unavailable':age<5?'as of just now':'as of '+age+'s ago'):'Waiting for your bus’s live position';
     const label=vehicle.querySelector('.goVehicleStatus');if(label.textContent!==text)label.textContent=text;
     const badge=vehicle.querySelector('.badge');badge.style.background=colour(step.line,step.operator);badge.style.color=colourText(step.line,step.operator);
    }

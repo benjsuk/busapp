@@ -30,3 +30,5 @@ __pycache__/
 /release/*/screenshots/web-previews/
 /release/*/screenshots/web-marketing-drafts/
 /release/*/screenshots/app-store/
+
+/release/*/screenshots/upload-ready/

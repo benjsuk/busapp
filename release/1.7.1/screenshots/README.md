@@ -39,3 +39,17 @@ This preserves the full capture (including map attribution) and places it below 
 `app-store/01-map.png` and `02-plan.png` are 1206 × 2622 RGB marketing stills using genuine iPhone 16 Pro / iOS 27.1 captures. They preserve the full image and map attribution. Source captures were taken from build 77 (1.7.0); these two screens are visually unchanged in 1.7.1. Read `raw/CAPTURE-SOURCE.txt` for provenance. The source UI test captured these, then failed to locate the Arrive by accessibility toggle; this does not establish a complete passing UI test. The selector is corrected and a fresh 1.7.1 capture run is queued. Review the actual build before uploading the images.
 
 The 1.7.1 browser artwork set is separate, in `web-marketing-drafts/`, and explicitly labelled as browser previews. Do not upload it as native iPhone captures. No Lock Screen image or App Preview video is supplied.
+
+## Choose the matching App Store Connect upload slot
+
+Use the individual PNGs in `upload-ready/`, not either contact-sheet JPG. The generated sets are:
+
+- `iphone-large-1320x2868/`: the large Dynamic Island / 6.9-inch iPhone slot.
+- `iphone-medium-1206x2622/`: the medium Dynamic Island / 6.3-inch iPhone slot.
+- `iphone-6.5-inch-1242x2688/`: the legacy large Face ID / 6.5-inch slot.
+
+Each set contains opaque RGB PNGs, rendered on a correctly sized canvas while preserving the screenshot's proportions and map attribution. Compare the selected slot's accepted dimensions with the folder name. Screenshots go in App Previews and Screenshots as screenshots, not in the App Preview video field.
+
+Regenerate these existing source captures independently of the current code version with `node scripts/render-store-previews.mjs --version=1.7.1`.
+
+[Apple's current screenshot size specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
