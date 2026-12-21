@@ -295,3 +295,62 @@ try{
 }finally{globalThis.fetch=savedFetch;if(savedCaches===undefined)delete globalThis.caches;else globalThis.caches=savedCaches}
 execFileSync('python3',['checks/highland-index-fixture.py'],{stdio:'inherit'});
 execFileSync(process.execPath,['checks/failover.mjs'],{stdio:'inherit'});
+
+// Exercise the actual renderer with a scheduled selection, which deliberately
+// has no live-bus rows. Its resolved route may still carry a delay summary.
+const drawSource=readFileSync('web/map.js','utf8').split(' async function draw(p,version){')[1].split(' let goBusId=')[0];
+function timelineNode(){
+ const classes=new Set(['loading']);
+ return {children:[],dataset:{},style:{setProperty(){}},textContent:'',
+  get childElementCount(){return this.children.length},
+  append(...nodes){this.children.push(...nodes)},prepend(...nodes){this.children.unshift(...nodes)},
+  replaceChildren(...nodes){this.children=nodes},setAttribute(){},querySelector(){return null},
+  classList:{remove:k=>classes.delete(k),contains:k=>classes.has(k)}};
+}
+async function renderJourneyFixture(planned,routeData,failedLive=false){
+ const timeline=timelineNode(),point=[57.48,-4.22],pin={planned,line:'1',title:'Inverness',lat:point[0],lng:point[1],trip:{kmlUrl:failedLive?'00000000-0000-4000-8000-000000000001.kml':'sc-regression.kml'}};
+ let traced;const requests=[];
+ const dot={getLatLng:()=>({equals:()=>true}),setRadius(){return this},setStyle(){return this},getTooltip:()=>null,bindTooltip(){}};
+ const draw=runInNewContext('(async function draw(p,version){'+drawSource+')',{
+  revision:1,direction(){},load:async(kind,trip,key)=>{requests.push(key);if(failedLive&&key!=='sc-regression')throw Error('Live route unavailable');return routeData},process:(kind,data)=>{const result=parse(kind,data);return kind==='scheduledJourney'&&routeData.delaySummary?{...result,delaySummary:routeData.delaySummary}:result},origin:{lat:point[0],lng:point[1]},
+  departure:{routeRef:'sc-regression.kml',time:'16:10 scheduled',calls:[{name:'Falcon Sq',point,time:'16:10 scheduled'}]},
+  element:(tag,cls,text)=>Object.assign(timelineNode(),{textContent:text}),
+  $:selector=>selector==='#rows .timeline'?timeline:timelineNode(),document:{querySelector:()=>null},
+  L:{latLng:()=>({distanceTo:()=>0}),circleMarker:()=>({addTo:()=>dot})},markers:new Map(),motion:new WeakMap(),
+  colour:()=> '#ffae00',routePalette:{local:'#ffffff',outline:'#000000'},route:{removeLayer(){}},dots:[],
+  trace:(...args)=>{traced=args},reconcile:(parent,fresh)=>parent.replaceChildren(...fresh.children),focus:false
+ });
+ await draw(pin,1);
+ return {timeline,pin,traced,requests};
+}
+const withDelay={...route,delaySummary:'Position estimate · 2 min late'};
+const previewRender=await renderJourneyFixture(true,withDelay);
+assert.ok(previewRender.timeline.childElementCount>=2);
+assert.equal(previewRender.timeline.classList.contains('loading'),false);
+assert.equal(previewRender.pin.rows,undefined);
+assert.deepEqual(previewRender.traced[0],route.line);
+const liveRender=await renderJourneyFixture(false,withDelay);
+assert.equal(liveRender.pin.rows[0],withDelay.delaySummary);
+const missingRender=await renderJourneyFixture(false,{rows:[],line:[]});
+assert.equal(missingRender.timeline.classList.contains('loading'),false);
+assert.equal(missingRender.timeline.textContent,'Full route unavailable');
+console.log('Scheduled/live route rendering, missing metadata and loading recovery passed');
+
+const timetableOnly=parse('stops',{Stops:{Stop:[realStop]},Events:{Event:[{StopLabel:realStop.StopLabel,ScheduledDepartureTime:{value:'2026-12-21T09:00:00Z'},Trip:{TripId:'schedule-only',Service:{ServiceId:'line-1',ServiceNumber:'1'},DestinationBoard:'Culloden'}}]}}).pins[0];
+const timetableBoard=parse('board',{id:timetableOnly.id,departures:timetableOnly.departures,vehicles:[],now:Date.parse('2026-12-21T08:00:00Z')});
+assert.equal(timetableBoard.departures.length,1);
+assert.match(timetableBoard.departures[0].time,/09:00 scheduled/);
+assert.equal(parse('scheduledJourney',{calls:scheduledDeparture.calls,origin:[57.479,-4.222],route:withDelay,exactRoute:true}).delaySummary,undefined);
+console.log('Timetable departure fallback without live vehicles passed');
+
+const recoveredRender=await renderJourneyFixture(true,withDelay,true);
+assert.deepEqual(recoveredRender.requests,['00000000-0000-4000-8000-000000000001','sc-regression']);
+assert.equal(recoveredRender.timeline.classList.contains('loading'),false);
+assert.deepEqual(recoveredRender.traced[0],route.line);
+const matchSource=readFileSync('web/map.js','utf8').split(' function match(d){')[1].split(' function selectPin(')[0];
+const staleBus={stale:true,trip:{tripId:'one',serviceId:'service'}};
+const matching=runInNewContext('(function match(d){'+matchSource+')',{models:{buses:{pins:[staleBus]}}});
+assert.equal(matching({tripId:'one',serviceId:'service'}),undefined);
+staleBus.stale=false;
+assert.equal(matching({tripId:'one',serviceId:'service'}),staleBus);
+console.log('Live-route failure and stale-vehicle timetable fallback passed');

@@ -1,0 +1,36 @@
+name: Publish iPhone capture review pack
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/recover-app-store-captures.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Screenshot workflow run ID (empty means most recent run)'
+        required: false
+        type: string
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download captures for visual review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAPTURE_RUN: ${{ inputs.run_id || '50831770550' }}
+        run: |
+          set -euo pipefail
+          run_id="$CAPTURE_RUN"
+          if [ -z "$run_id" ]; then
+            run_id=$(gh run list --workflow app-store-screenshots.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+          fi
+          [[ "$run_id" =~ ^[0-9]+$ ]]
+          gh run download "$run_id" --name Busmap-1.7.0-AppStore-iPhone --dir capture-review
+          find capture-review -type f -name '*.png' | head -20
+          printf 'Actual simulator captures from workflow run %s. Inspect before App Store submission; the source UI test may have failed. Browser drafts are not native captures.\n' "$run_id" > capture-review/CAPTURE-SOURCE.txt
+          (cd capture-review && zip -qr ../Busmap-1.7.0-iPhone-capture-review.zip .)
+          gh release upload v1.7.0 Busmap-1.7.0-iPhone-capture-review.zip --clobber

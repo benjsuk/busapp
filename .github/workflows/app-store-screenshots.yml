@@ -9,11 +9,12 @@ permissions:
 jobs:
   capture:
     runs-on: xcode-27
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Prepare tools
         run: |
+          echo "APP_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')" >> "$GITHUB_ENV"
           rustup target add aarch64-apple-ios-sim
           command -v xcodegen || brew install xcodegen
           xcodebuild -version
@@ -43,28 +44,32 @@ jobs:
       - name: Collect screenshots
         if: always()
         run: |
-          mkdir -p release/1.7.0/screenshots/raw
+          mkdir -p release/${{ env.APP_VERSION }}/screenshots/raw
           if [ -n "${DEVICE:-}" ]; then
-            find "$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data/Containers/Data/Application" -path '*/Documents/app-store/*.png' -exec cp {} release/1.7.0/screenshots/raw/ \; || true
+            find "$HOME/Library/Developer/CoreSimulator/Devices/$DEVICE/data/Containers/Data/Application" -path '*/Documents/app-store/*.png' -exec cp {} release/${{ env.APP_VERSION }}/screenshots/raw/ \; || true
           fi
           if [ -d /tmp/BusmapAppStore.xcresult ]; then
-            xcrun xcresulttool export attachments --path /tmp/BusmapAppStore.xcresult --output-path release/1.7.0/screenshots/attachments || true
+            xcrun xcresulttool export attachments --path /tmp/BusmapAppStore.xcresult --output-path release/${{ env.APP_VERSION }}/screenshots/attachments || true
           fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Busmap-1.7.0-AppStore-iPhone
-          path: release/1.7.0/screenshots
+          name: Busmap-${{ env.APP_VERSION }}-AppStore-iPhone
+          path: release/${{ env.APP_VERSION }}/screenshots
           if-no-files-found: warn
       - name: Publish downloadable screenshot pack
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test -f release/1.7.0/screenshots/raw/01-map.png
-          test -f release/1.7.0/screenshots/raw/02-plan.png
-          (cd release/1.7.0/screenshots/raw && zip -r "$GITHUB_WORKSPACE/Busmap-1.7.0-AppStore-iPhone.zip" .)
-          gh release upload v1.7.0 Busmap-1.7.0-AppStore-iPhone.zip --clobber
+          test -f release/${{ env.APP_VERSION }}/screenshots/raw/01-map.png
+          test -f release/${{ env.APP_VERSION }}/screenshots/raw/02-plan.png
+          (cd release/${{ env.APP_VERSION }}/screenshots/raw && zip -r "$GITHUB_WORKSPACE/Busmap-${{ env.APP_VERSION }}-AppStore-iPhone.zip" .)
+          if gh release view "v$APP_VERSION" >/dev/null 2>&1; then
+            gh release upload "v$APP_VERSION" "Busmap-$APP_VERSION-AppStore-iPhone.zip" --clobber
+          else
+            echo "Screenshots are available in the workflow artifact; no GitHub release exists for this version yet."
+          fi
       - name: Remove temporary simulator
         if: always()
         run: |

@@ -4,9 +4,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-const {chromium}=await import(pathToFileURL(path.resolve('release/1.7.0/.tools/node_modules/playwright/index.mjs')));
+const version=(await fs.readFile('Cargo.toml','utf8')).match(/^version = "([^"]+)"/m)[1];
+const {chromium}=await import(pathToFileURL(path.resolve('release/'+version+'/.tools/node_modules/playwright/index.mjs')));
 const web=process.argv.includes('--web');
-const root='release/1.7.0/screenshots';
+const root='release/'+version+'/screenshots';
 const source=path.join(root,web?'web-previews':'raw');
 const out=path.join(root,web?'web-marketing-drafts':'app-store');
 await fs.mkdir(out,{recursive:true});

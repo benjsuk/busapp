@@ -70,7 +70,7 @@ window.mountMap = async (load,bearing,process) => {
  const element=(tag,cls,txt)=>{const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el};
  const badge=(line,operator)=>{const el=element('span','badge',line);el.classList.toggle('council',operator==='Highland Council');el.style.background=colour(line,operator);el.style.color=colourText(line,operator);return el};
  function match(d){
-  return models.buses?.pins.find(p=>d.tripId&&d.serviceId&&p.trip.tripId===d.tripId&&p.trip.serviceId===d.serviceId);
+  return models.buses?.pins.find(p=>!p.stale&&d.tripId&&d.serviceId&&p.trip.tripId===d.tripId&&p.trip.serviceId===d.serviceId);
  }
  function selectPin(id){
   clearItinerary();selected=id;origin=null;departure=null;focus=true;render();
@@ -191,6 +191,12 @@ window.mountMap = async (load,bearing,process) => {
    const fallback=p.trip.fallbackKml.match(/([a-f0-9-]{36})[.]kml/)?.[1];
    if(fallback)try{j=await load('journey',p.trip,fallback)}catch{}
   }
+  // A stop selection carries an exact timetable reference independently of
+  // vehicle telemetry. Keep that route usable when the live KML is absent.
+  if((!j?.rows?.length||!j?.line?.length)&&departure?.routeRef){
+   const fallback=departure.routeRef.match(/(sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9]{12}-\d{8}-\d{1,6}|ember-[A-Za-z0-9_-]+-\d{8})[.]kml/)?.[1];
+   if(fallback&&fallback!==key)try{j=await load('journey',p.trip||{},fallback)}catch{}
+  }
   if(version!==revision)return;
   if(!planned&&Array.isArray(j?.snapped)){p.lat=j.snapped[0];p.lng=j.snapped[1];const m=markers.get(p.id);if(m){const move=motion.get(m);if(move?.frame)cancelAnimationFrame(move.frame);motion.delete(m);m.setLatLng(j.snapped);}}
   if(!planned&&Number.isFinite(j?.bearing)){p.routeBearing=j.bearing;direction(markers.get(p.id),j.bearing)}
@@ -202,11 +208,12 @@ window.mountMap = async (load,bearing,process) => {
   const timeline=$('#rows .timeline');
   if(!timeline)return;
   if(!j?.rows?.length){
+   timeline.classList.remove('loading');
    if(!timeline.childElementCount)timeline.textContent='Full route unavailable';
    return;
   }
   if(info.textContent){const summary=element('small','summary',info.textContent);summary.dataset.key="route-summary";info.replaceChildren(summary)}
-  if(j.delaySummary&&p.rows[0]!==j.delaySummary){p.rows[0]=j.delaySummary;const summary=document.querySelector("#detail h2 .summary");if(summary){const txt=[...summary.childNodes].find(n=>n.nodeType===3);if(txt)txt.nodeValue=j.delaySummary;}}
+  if(!planned&&j.delaySummary&&p.rows?.[0]!==j.delaySummary){p.rows??=[];p.rows[0]=j.delaySummary;const summary=document.querySelector("#detail h2 .summary");if(summary){const txt=[...summary.childNodes].find(n=>n.nodeType===3);if(txt)txt.nodeValue=j.delaySummary;}}
   p.guideRoute=j;
   const line=j.line;
   let split=0,best=Infinity,target=j.next??0,nearest=70;
@@ -405,10 +412,19 @@ window.mountMap = async (load,bearing,process) => {
   const h=$('#detail h2'),heading=element('div','','');
   if(active.line){
    heading.append(badge(active.line,active.trip?.operator||departure?.operator),element('span','heading',active.title));
-   const summary=element('small','summary',active.planned?departure.time:active.stale?'Last known position · '+(age(active)||'offline'):[active.rows[0].replace('At least · ','At least '),age(active)].filter(Boolean).join(' · '));
+   const summary=element('small','summary',active.planned?departure.time:active.stale?'Last known position · '+(age(active)||'offline'):[(active.rows?.[0]||'Live location').replace('At least · ','At least '),age(active)].filter(Boolean).join(' · '));
    summary.prepend(icon('clock'));heading.lastElementChild.append(summary);
    if(changed)rows.append(element('section','timeline loading','Loading journey…'));
-   draw(active,revision);
+   const version=revision;
+   draw(active,version).catch(error=>{
+    console.warn('Journey preview unavailable',error);
+    if(version!==revision)return;
+    const timeline=$('#rows .timeline');
+    if(timeline?.classList.contains('loading')){
+     timeline.classList.remove('loading');
+     timeline.textContent='Journey unavailable · checking again shortly';
+    }
+   });
   }else{
    heading.append(icon('stop'),element('span','heading',active.title));
    const list=document.createElement('div');

@@ -22,3 +22,11 @@ __pycache__/
 /release/1.7.0/screenshots/web-previews/
 /release/1.7.0/screenshots/web-marketing-drafts/
 /release/1.7.0/screenshots/app-store/
+
+# Versioned release captures and local browser tooling
+/release/*/.tools
+/release/*/screenshots/raw/
+/release/*/screenshots/attachments/
+/release/*/screenshots/web-previews/
+/release/*/screenshots/web-marketing-drafts/
+/release/*/screenshots/app-store/

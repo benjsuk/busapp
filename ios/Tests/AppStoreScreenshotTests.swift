@@ -30,13 +30,15 @@ final class AppStoreScreenshotTests: XCTestCase {
         web.buttons["Plan"].tap()
         XCTAssertTrue(web.staticTexts["Plan a journey"].waitForExistence(timeout: 10))
         try capture("02-plan")
-        web.buttons["Arrive by"].tap()
-        let later = web.buttons.matching(NSPredicate(format: "label CONTAINS 'Mon' OR label CONTAINS 'Tue' OR label CONTAINS 'Wed' OR label CONTAINS 'Thu' OR label CONTAINS 'Fri' OR label CONTAINS 'Sat' OR label CONTAINS 'Sun'")).firstMatch
-        if later.waitForExistence(timeout: 5) {
-            later.tap()
-            if web.staticTexts["Arrival deadline"].waitForExistence(timeout: 5) {try capture("03-arrive-by")}
-            let close = web.buttons["Close departure selection"]
-            if close.exists {close.tap()}
+        // WebKit exposes aria-pressed controls as toggles on iOS, not Buttons.
+        let arrive = web.descendants(matching: .any).matching(NSPredicate(format: "label == 'Arrive by'")).firstMatch
+        if arrive.waitForExistence(timeout: 5) {
+            arrive.tap()
+            let later = web.buttons.matching(NSPredicate(format: "label CONTAINS 'Mon' OR label CONTAINS 'Tue' OR label CONTAINS 'Wed' OR label CONTAINS 'Thu' OR label CONTAINS 'Fri' OR label CONTAINS 'Sat' OR label CONTAINS 'Sun'")).firstMatch
+            if later.waitForExistence(timeout: 5) {
+                later.tap()
+                if app.staticTexts["Arrival deadline"].waitForExistence(timeout: 5) {try capture("03-arrive-by")}
+            }
         }
         // Relaunch gives a clean UI even if the native picker remains presented.
         app.terminate(); app.launch()

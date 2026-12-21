@@ -1,0 +1,8 @@
+Welcome to Busmap 1.7.1.
+
+• Follow your active bus with GO and more frequent position checks.
+• See journey progress in the app and native Live Activities.
+• Plan arrival at your destination, including the remaining walk.
+• Track supported buses, check stop departures and plan journeys around Inverness.
+
+Fixes journey loading from stop departures, with timetable route fallback when live information is unavailable.

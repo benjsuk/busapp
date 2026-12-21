@@ -392,6 +392,10 @@ pub fn scheduled(data: &Value) -> Value {
                     });
             }
         }
+        // Timetable-only previews must not inherit a live delay claim.
+        if let Some(route) = result.as_object_mut() {
+            route.remove("delaySummary");
+        }
         result["next"] = Value::Null;
         result["due"] = Value::Null;
         result["progress"] = Value::Null;
