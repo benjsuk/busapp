@@ -20,6 +20,8 @@ On the Mac, after pulling main:
 scripts/capture-ios-app-store.sh
 ```
 
-This creates a temporary iPhone 16 Pro simulator, captures real app screens and deletes only that temporary simulator. For optional artwork, follow `screenshots/README.md`. The GitHub Actions screenshot workflow performs the same capture and publishes its successful raw capture ZIP to the existing `v1.7.1` GitHub release; this is not an App Store upload.
+This creates a temporary iPhone 16 Pro simulator, captures real app screens and deletes only that temporary simulator. For optional artwork, follow `screenshots/README.md`. The GitHub Actions screenshot workflow performs the same capture and uploads a workflow artifact. If a matching GitHub release exists, it also attaches the raw capture ZIP there; this is not an App Store upload.
 
 Before submission: review the privacy inventory and provider-content rights; verify every screenshot; run GO, lock-screen Live Activity, notification, background-location and End-GO tests on a physical iPhone; then use the manual-release steps in the guide.
+
+Two genuine iPhone Map/Plan captures and captioned stills are included in the downloadable ZIP. Their source is build 77, before the 1.7.1 fix; the pictured screens are unchanged. See `screenshots/README.md` for provenance and `VERIFICATION.md` for checks and remaining device tests.

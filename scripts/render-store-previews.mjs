@@ -1,5 +1,5 @@
 // Render marketing stills from genuine captures, without changing their UI.
-// npm install --prefix release/1.7.0/.tools playwright
+// npm install --prefix release/<version>/.tools playwright
 // node scripts/render-store-previews.mjs [--web]
 import fs from 'node:fs/promises';
 import path from 'node:path';

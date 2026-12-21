@@ -33,3 +33,9 @@ node scripts/render-store-previews.mjs
 ```
 
 This preserves the full capture (including map attribution) and places it below a caption at 1206 × 2622. Results go to `app-store/`. Inspect every image before uploading; missing source images are skipped, never invented. `--web` produces visibly labelled browser-only drafts in `web-marketing-drafts/`, which must not be submitted as native iPhone screenshots. PNGs must be checked for RGB/no alpha before upload. The initial browser GO capture showed an end-of-route state and was intentionally excluded from promotional artwork.
+
+## Captures supplied in this pack
+
+`app-store/01-map.png` and `02-plan.png` are 1206 × 2622 RGB marketing stills using genuine iPhone 16 Pro / iOS 27.1 captures. They preserve the full image and map attribution. Source captures were taken from build 77 (1.7.0); these two screens are visually unchanged in 1.7.1. Read `raw/CAPTURE-SOURCE.txt` for provenance. The source UI test captured these, then failed to locate the Arrive by accessibility toggle; this does not establish a complete passing UI test. The selector is corrected and a fresh 1.7.1 capture run is queued. Review the actual build before uploading the images.
+
+The 1.7.1 browser artwork set is separate, in `web-marketing-drafts/`, and explicitly labelled as browser previews. Do not upload it as native iPhone captures. No Lock Screen image or App Preview video is supplied.
