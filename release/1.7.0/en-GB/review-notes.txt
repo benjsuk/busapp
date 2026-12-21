@@ -1,0 +1,16 @@
+Busmap is an independent Inverness-focused transport app. No account or sign-in is required, and there are no in-app purchases.
+
+The interface is delivered in WKWebView with shared Rust/WebAssembly journey calculations. Native iOS services provide Core Location, background location during an active GO journey, notifications, and ActivityKit Live Activities. This is functional journey guidance, not a marketing website. The app requires internet access to busapp.benjs.uk and its data/map providers.
+
+Review outside the coverage area:
+1. Decline location access if your location is outside the Highlands; the map defaults to central Inverness. You can still browse stops and plan journeys.
+2. Tap a stop for departures, then a departure or a visible bus for its route.
+3. Open Plan, choose two Inverness places or stops, and Find journeys. Leave after and Arrive by are both supported, up to 28 days ahead when published schedules are available.
+4. Start GO from a journey result or a live bus and select an alighting stop. During active GO, location drives progress and get-off guidance. End GO to stop native journey tracking.
+5. Allow notifications and Live Activities to inspect Lock Screen / Dynamic Island guidance, then lock the phone. Background location is used only for an active journey and is not advertising tracking.
+
+Live bus availability varies by time of day. Council positions are explicitly timetable-based estimates. No claim of official operator affiliation is made. Supported providers include Stagecoach, Ember and Highland Council.
+
+Please use the real live service for review. Public screenshots are captures of the actual app, not simulated UI. Review contact details are supplied separately in App Store Connect.
+
+Publisher: BenJS.uk. Support/privacy: dev@benjs.uk.

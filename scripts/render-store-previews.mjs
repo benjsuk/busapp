@@ -1,0 +1,30 @@
+// Render marketing stills from genuine captures, without changing their UI.
+// npm install --prefix release/1.7.0/.tools playwright
+// node scripts/render-store-previews.mjs [--web]
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {chromium}=await import(pathToFileURL(path.resolve('release/1.7.0/.tools/node_modules/playwright/index.mjs')));
+const web=process.argv.includes('--web');
+const root='release/1.7.0/screenshots';
+const source=path.join(root,web?'web-previews':'raw');
+const out=path.join(root,web?'web-marketing-drafts':'app-store');
+await fs.mkdir(out,{recursive:true});
+const captions=[
+ ['01-map','Your next bus.\nIn view.','Live positions and nearby departures around Inverness.'],
+ ['02-plan','A better way\nthere.','Compare buses, connections and walking.'],
+ ['03-arrive-by','Be there when\nit matters.','Choose when to arrive, not just when to leave.'],
+ ['04-personalise','Make it\nyour Busmap.','Your map. Your colours. Your journey.']
+];
+const browser=await chromium.launch({headless:true});
+try {
+ const page=await browser.newPage({viewport:{width:1206,height:2622},deviceScaleFactor:1});
+ for(const [name,title,subtitle] of captions){
+  let image;try{image=await fs.readFile(path.join(source,name+'.png'));}catch(error){if(error.code==='ENOENT'){console.log('No capture for '+name+'; skipped');continue;}throw error;}
+  const html=`<!doctype html><html lang="en-GB"><meta charset="utf-8"><style>
+  *{box-sizing:border-box}body{margin:0;background:#edf3fa;color:#172f4c;font-family:Arial,sans-serif;width:1206px;height:2622px;overflow:hidden}header{padding:88px 100px 0}.brand{font-size:30px;font-weight:700;letter-spacing:2px;color:#245eae}h1{font-size:100px;line-height:1.04;letter-spacing:-5px;margin:35px 0 24px;font-weight:800}p{font-size:38px;line-height:1.35;color:#52657e;margin:0;max-width:940px}.screen{position:absolute;top:660px;left:173px;width:860px;height:1870px;object-fit:contain;border-radius:35px;background:#fff;box-shadow:0 25px 65px #15335530}footer{position:absolute;bottom:26px;left:0;width:100%;text-align:center;font-size:23px;color:#52657e}</style><header><div class="brand">BUSMAP · BENJS.UK</div><h1>${title.replaceAll('\n','<br>')}</h1><p>${subtitle}</p></header><img class="screen" alt="Actual Busmap screen" src="data:image/png;base64,${image.toString('base64')}"><footer>${web?'Browser design preview · not an iOS capture':'Busmap for iPhone'}</footer></html>`;
+  await page.setContent(html);await page.locator('img').evaluate(image=>image.decode());
+  await page.screenshot({path:path.join(out,name+'.png'),omitBackground:false});
+ }
+}finally{await browser.close();}
+console.log('Saved '+out);

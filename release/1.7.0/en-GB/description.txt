@@ -1,0 +1,23 @@
+Your next bus, a clearer journey.
+
+Busmap brings live bus tracking and journey planning together in an app built for Inverness and the surrounding Highlands.
+
+SEE YOUR BUS
+Find nearby stops, check departures and see supported buses moving on the map. Open a bus to follow its route and upcoming stops, with arrival estimates and delay information where available.
+
+PLAN THE WHOLE JOURNEY
+Search for an address, stop or place, or start from your current location. Leave now, choose a future departure, or plan to arrive by a particular time. Compare bus connections and walking options, including journeys with changes where supported.
+
+TRAVEL WITH GO
+Follow the bus you are catching and see your current step, upcoming stops, stops remaining and estimated arrival. Arrival at your destination includes the remaining walk. Native Live Activities keep key journey information on your Lock Screen and Dynamic Island on compatible iPhones.
+
+MAKE IT YOURS
+Save useful places and journeys, choose your map style and personalise the accent colour.
+
+COVERAGE
+Busmap focuses on Inverness and the surrounding Highlands, bringing together supported Stagecoach, Ember and Highland Council services. Availability varies by service and location; UK-wide App Store availability does not mean nationwide transport coverage.
+
+IMPORTANT TO KNOW
+Busmap is an independent app and is not affiliated with the bus operators. Some journeys and vehicles use published timetables or calculated positions rather than live telemetry. Estimates can change and are not guaranteed. Check operator information for cancellations, accessibility, tickets and booking requirements. Ember journeys may require advance booking.
+
+An internet connection is required. Location is optional for browsing and planning; GO works best with location access. Continued location use during an active GO journey can affect battery life. Live Activities require a compatible iPhone and permission in iOS settings.

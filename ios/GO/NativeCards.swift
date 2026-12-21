@@ -266,6 +266,11 @@ private struct SettingsCard: View {
             }.background(.white,in:RoundedRectangle(cornerRadius:20)).overlay(RoundedRectangle(cornerRadius:20).strokeBorder(busmapBorder,lineWidth:1))
             Text("Grey markers show last known positions. Times use the UK local time zone.").font(.footnote).foregroundStyle(.secondary)
             Text("Busmap "+(data["version"] as? String ?? "")).font(.footnote).foregroundStyle(.secondary)
+            HStack(spacing:24) {
+                Link("Support",destination:URL(string:"https://busapp.benjs.uk/support.html")!).frame(minHeight:44)
+                Link("Privacy policy",destination:URL(string:"https://busapp.benjs.uk/privacy.html")!).frame(minHeight:44)
+            }.font(.subheadline.weight(.semibold)).tint(tint)
+            Text("By BenJS.uk · dev@benjs.uk").font(.footnote).foregroundStyle(.secondary)
         }
     }
 }
