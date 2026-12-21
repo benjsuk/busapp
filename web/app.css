@@ -309,3 +309,6 @@ body.go-active #panel,body.go-active #tabs{display:none}body.go-active #map{bott
 #toast{background:var(--accent);color:#fff}
 #page h2{font-weight:750;letter-spacing:-.01em}
 #page .walkBadge{background:var(--accent);color:#fff}
+
+.goCard .goVehicle{width:100%;min-height:44px;margin:10px 0;padding:8px 10px;border-radius:14px;background:#f3f6fa;color:#142e46;text-align:left;gap:10px}
+.goVehicleStatus{flex:1;min-width:0;font-size:13px;line-height:1.35}.goVehicle .badge{min-width:36px;min-height:28px;display:grid;place-items:center;border-radius:9px;font-size:14px;font-weight:750;padding:4px 7px;flex:none}

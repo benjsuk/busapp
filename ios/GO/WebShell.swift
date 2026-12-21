@@ -19,8 +19,8 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         overrideUserInterfaceStyle = .light
         view.backgroundColor = .white
         location.delegate = self
-        location.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
-        location.distanceFilter = 10
+        location.desiredAccuracy = kCLLocationAccuracyBest
+        location.distanceFilter = kCLDistanceFilterNone
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true
@@ -162,6 +162,10 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             return
         }
         guard let id=body["id"] as? String,id.count<=100 else{return}
+        if kind=="telemetry" {
+            guard defaults.string(forKey:journeyKey)==id,let buses=body["buses"] as? [[String:Any]],buses.count<=750 else{return}
+            go.buses=buses;go.lastFetch=Date();go.render();return
+        }
         if kind=="end" {
             guard defaults.string(forKey:journeyKey)==id else{return}
             defaults.removeObject(forKey:journeyKey);go.end()

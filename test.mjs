@@ -278,6 +278,14 @@ try{
  const response=await worker.fetch(new Request('https://busapp.benjs.uk/api/buses?lat=57.48&lng=-4.22'),{}, {waitUntil(){}}),payload=await response.json();
  const estimate=payload.services.find(service=>service.operator==='Highland Council');
  assert.equal(estimate.positionEstimate,true);assert.equal(estimate.serviceNumber,'HC1');assert.equal(estimate.nextStopName,'End');assert.ok(Number.isFinite(estimate.heading));
+ let goKey,goTTL;
+ const goResponse=await worker.fetch(new Request('https://busapp.benjs.uk/api/buses?lat=57.48&lng=-4.22&go=1'),{}, {waitUntil(){}});
+ assert.equal(goResponse.headers.get('Cache-Control'),'no-store');
+ const originalPut=globalThis.caches.default.put;
+ globalThis.caches.default.put=async(key,response)=>{goKey=key.url;goTTL=response.headers.get('Cache-Control');};
+ await worker.fetch(new Request('https://busapp.benjs.uk/api/buses?lat=57.48&lng=-4.22&go=1'),{}, {waitUntil(){}});
+ globalThis.caches.default.put=originalPut;
+ assert.ok(goKey.endsWith('&go=1'));assert.equal(goTTL,'public, max-age=3');
  const stopResponse=await worker.fetch(new Request('https://busapp.benjs.uk/api/stops?lat=57.48&lng=-4.22'),{}, {waitUntil(){}}),stopData=await stopResponse.json(),board=parse('stops',stopData).pins.find(pin=>pin.title==='Start');
  assert.ok(board?.departures.some(d=>d.operator==='Highland Council'&&d.routeRef?.startsWith('hc-')),JSON.stringify({stops:stopData.Stops,pins:parse('stops',stopData).pins}));
  const tripId='hc-'+councilPattern.id+'-'+day+'-'+departure;

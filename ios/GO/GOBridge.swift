@@ -20,6 +20,7 @@ import os
     private var lastActivityWrite = Date.distantPast
     var activity: Any?, timer: Timer?, lastFetch = Date.distantPast
     var fetching = false, alertStep = -1, generation = 0
+    private var rideTotal: Double = 0, rideIndex = -1
     var xml: [String: String] = [:], xmlLoading = Set<String>(), advanceSince: Date?
     override init() {
         super.init()
@@ -38,22 +39,23 @@ import os
               let list = object["steps"] as? [[String: Any]] else { return }
         generation += 1
         let changedJourney = !(NSArray(array: steps).isEqual(to: list))
-        if changedJourney { buses = []; position = [:]; lastFetch = .distantPast; alertStep = -1; UserDefaults.standard.removeObject(forKey: "busmap-go-status") }
+        if changedJourney { rideTotal=0;rideIndex = -1; buses = []; position = [:]; lastFetch = .distantPast; alertStep = -1; UserDefaults.standard.removeObject(forKey: "busmap-go-status") }
         advanceSince = nil
         steps = list; index = object["index"] as? Int ?? 0
         UserDefaults.standard.set(index, forKey: "busmap-go-index")
         guard steps.indices.contains(index) else { end(); return }
         UserDefaults.standard.set(payload, forKey: "busmap-go-platform")
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        location.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
-        location.distanceFilter = 30
+        location.desiredAccuracy = kCLLocationAccuracyBest
+        location.distanceFilter = kCLDistanceFilterNone
+        location.pausesLocationUpdatesAutomatically = false
         location.requestWhenInUseAuthorization()
         if location.authorizationStatus == .authorizedWhenInUse || location.authorizationStatus == .authorizedAlways {
             location.allowsBackgroundLocationUpdates = true
             location.showsBackgroundLocationIndicator = true
             location.startUpdatingLocation()
         }
-        timer?.invalidate(); timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in Task { @MainActor in self.refresh() } }
+        timer?.invalidate(); timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in Task { @MainActor in self.refresh() } }
         scheduleReminders(); refresh()
     }
     func scheduleReminders() {
@@ -96,12 +98,12 @@ import os
                 }.resume()
             }
         }
-        let matched = buses.first { ($0["tripId"] as? String) != nil && ($0["tripId"] as? String) == (step["tripId"] as? String) }
+        let matched = buses.first { ($0["tripId"] as? String) != nil && ($0["tripId"] as? String) == (step["tripId"] as? String) && ((step["serviceId"] as? String) == nil || ($0["serviceId"] as? String) == (step["serviceId"] as? String)) }
         func number(_ value: Any?) -> Double? { if let n = value as? Double { return n }; if let s = value as? String { return Double(s) }; return nil }
         let point = step["boardingPoint"] as? [String: Any] ?? step["point"] as? [String: Any] ?? [:]
-        guard !fetching, Date().timeIntervalSince(lastFetch) > 20,
+        guard !fetching, Date().timeIntervalSince(lastFetch) >= 5,
               let lat = number(matched?["latitude"]) ?? number(point["lat"]), let lng = number(matched?["longitude"]) ?? number(point["lng"]),
-              let url = URL(string: "https://busapp.benjs.uk/api/buses?lat=\(lat)&lng=\(lng)") else { return }
+              let url = URL(string: "https://busapp.benjs.uk/api/buses?lat=\(lat)&lng=\(lng)&go=1") else { return }
         fetching = true; lastFetch = Date(); let ticket = generation
         URLSession.shared.dataTask(with: url) { data, _, _ in
             Task { @MainActor in
@@ -115,11 +117,13 @@ import os
     func render() {
         guard steps.indices.contains(index) else { return }
         let step = steps[index]
-        var input: [String: Any] = ["step": step, "buses": buses, "position": position, "now": Date().timeIntervalSince1970 * 1000]
+        if rideIndex != index {rideIndex=index;rideTotal=0}
+        var input: [String: Any] = ["step": step, "steps": steps, "index": index, "rideTotal": rideTotal, "buses": buses, "position": position, "now": Date().timeIntervalSince1970 * 1000]
         if let reference = step["routeRef"] as? String, let text = xml[reference] { input["xml"] = text }
         guard let data = try? JSONSerialization.data(withJSONObject: input), let json = String(data: data, encoding: .utf8) else { return }
         let output = json.withCString { String(cString: evaluate($0)) }
         let status = (try? JSONSerialization.jsonObject(with: Data(output.utf8))) as? [String: Any] ?? [:]
+        rideTotal=status["rideTotal"] as? Double ?? rideTotal
         let title = status["headline"] as? String ?? step["title"] as? String ?? "Journey"
         var detail = status["hint"] as? String ?? "Open Busmap for guidance"
         if let current = status["currentStop"] as? String { detail += "\nCurrent: " + current }
@@ -148,7 +152,7 @@ import os
             if UserDefaults.standard.bool(forKey: "busmap-go-voice") { speech.speak(AVSpeechUtterance(string: content.title + ". " + title)) }
         }
         if #available(iOS 16.2, *) {
-            let content = ActivityContent(state: GOAttributes.ContentState(title: title, detail: detail, source: status["source"] as? String ?? "Schedule", step: index + 1, total: steps.count, nextStop: status["nextStop"] as? String, stopsLeft: status["stopsLeft"] as? Int, etaMinutes: status["etaMinutes"] as? Int, etaSource: status["etaSource"] as? String, delayMinutes: status["delayMinutes"] as? Int), staleDate: Date().addingTimeInterval(90))
+            let content = ActivityContent(state: GOAttributes.ContentState(title: title, detail: detail, source: status["source"] as? String ?? "Schedule", step: index + 1, total: steps.count, nextStop: status["nextStop"] as? String, stopsLeft: status["stopsLeft"] as? Int, etaMinutes: status["etaMinutes"] as? Int, etaSource: status["etaSource"] as? String, delayMinutes: status["delayMinutes"] as? Int, journeyProgress: status["journeyProgress"] as? Double, destinationArrival: status["destinationArrival"] as? String), staleDate: Date().addingTimeInterval(90))
             publish(content)
 
         }
@@ -164,7 +168,7 @@ import os
             let important=previous?.step != content.state.step || previous?.title != content.state.title || previous?.nextStop != content.state.nextStop
             // Coalesce fluctuating GPS distance while keeping new stops and
             // get-off instructions immediate, and renew the stale deadline.
-            guard important || (previous != content.state && elapsed >= 8) || elapsed >= 60 else {return}
+            guard important || (previous != content.state && elapsed >= 3) || elapsed >= 60 else {return}
             lastActivityState=content.state;lastActivityWrite=Date()
             activityUpdate?.cancel()
             activityUpdate = Task {

@@ -2,6 +2,16 @@ import ActivityKit
 import WidgetKit
 import SwiftUI
 
+private struct JourneyProgress: View {
+    let state: GOAttributes.ContentState
+    private var progress: Double { min(1, max(0, state.journeyProgress ?? Double(max(0,state.step-1))/Double(max(1,state.total)))) }
+    var body: some View {
+        ProgressView(value: progress, total: 1).tint(.blue)
+            .accessibilityLabel("Journey progress")
+            .accessibilityValue("\(Int(progress*100)) percent")
+    }
+}
+
 private struct JourneySummary: View {
     let state: GOAttributes.ContentState
     let stale: Bool
@@ -14,6 +24,9 @@ private struct JourneySummary: View {
                 Text("Next · " + next).font(.subheadline).lineLimit(2)
             } else {
                 Text(state.detail).font(.caption).lineLimit(2)
+            }
+            if let arrival = state.destinationArrival {
+                Text("Arriving around " + arrival + " · including walking").font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
                 if let left = state.stopsLeft { Label("\(left) stops", systemImage: "mappin.circle") }
@@ -37,14 +50,19 @@ struct BusmapGOActivity: Widget {
                     Text("\(context.state.step)/\(context.state.total)").font(.caption.monospacedDigit())
                 }
                 JourneySummary(state: context.state, stale: context.isStale)
-                ProgressView(value: Double(context.state.step), total: Double(max(1,context.state.total))).tint(.blue)
+                JourneyProgress(state: context.state)
             }.padding(16).foregroundStyle(Color(red:0.10,green:0.18,blue:0.26))
                 .activityBackgroundTint(.white).activitySystemActionForegroundColor(.black)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Label("GO",systemImage:"location.fill").font(.caption.bold()) }
                 DynamicIslandExpandedRegion(.trailing) { Text("\(context.state.step)/\(context.state.total)").font(.caption.monospacedDigit()) }
-                DynamicIslandExpandedRegion(.bottom) { JourneySummary(state: context.state, stale: context.isStale) }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        JourneySummary(state: context.state, stale: context.isStale)
+                        JourneyProgress(state: context.state)
+                    }
+                }
             } compactLeading: { Image(systemName: "bus.fill") }
               compactTrailing: { if let eta = context.state.etaMinutes { Text("\(eta)m").monospacedDigit() } else { Text("GO") } }
               minimal: { Image(systemName: "bus.fill") }

@@ -284,6 +284,14 @@ window.mountMap = async (load,bearing,process) => {
  document.addEventListener('followbus',e=>{followedBus=e.detail});
  document.addEventListener('gofocus',e=>{
   const p=e.detail, id=p?.id??null;
+  if(p?.pin){
+   const old=cache.buses.get(id),pin=p.pin;
+   if(!old||old.lat!==pin.lat||old.lng!==pin.lng||old.trip?.lastSeenAtTelemetrySource!==pin.trip?.lastSeenAtTelemetrySource){
+    const pins=cache.merge('buses',[pin],Date.now(),[selected,id],bearing);
+    models.buses={message:models.buses?.message||'Tracking your bus',pins};
+    render();
+   }
+  }
   if(id!==goBusId){
    goBusId=id;goFocus=null;goWalkFitted=false;
    render();
@@ -306,6 +314,12 @@ window.mountMap = async (load,bearing,process) => {
    }
   }
  });
+ document.addEventListener('goposition',e=>{
+  const p=e.detail;if(!Number.isFinite(p?.lat)||!Number.isFinite(p?.lng))return;
+  lastLocation={lat:p.lat,lng:p.lng};
+  if(locationDot)locationDot.setLatLng([p.lat,p.lng]);
+  else locationDot=L.circleMarker([p.lat,p.lng],{radius:7,color:'white',fillColor:'#2785ff',fillOpacity:1,interactive:false}).addTo(map);
+ });
  map.on('dragstart zoomstart',()=>{goManualUntil=Date.now()+6000;clearTimeout(goFollowTimer);});
  map.on('dragend zoomend',()=>{clearTimeout(goFollowTimer);goFollowTimer=setTimeout(()=>{if(!goFocus)return;goManualUntil=0;map.panTo(goFocus,{animate:true,duration:.6});},1500);});
 
@@ -324,14 +338,15 @@ window.mountMap = async (load,bearing,process) => {
   for(const k of kinds){
    const enabled=$('#'+k).getAttribute('aria-pressed')!=='false';
    for(const p of models[k]?.pins||[]){
+    const guiding=k==='buses'&&p.id===goBusId;
     if(k==='stops'&&(routeFocused||!stopLimit.has(p.id)))continue;
-    if(k==='buses'&&itineraryServices&& !itineraryServices.some(service=>service.line===String(p.line||'').toLowerCase()&&(!service.operator||service.operator===String(p.trip?.operator||'').toLowerCase())))continue;
+    if(k==='buses'&&!guiding&&itineraryServices&& !itineraryServices.some(service=>service.line===String(p.line||'').toLowerCase()&&(!service.operator||service.operator===String(p.trip?.operator||'').toLowerCase())))continue;
     if(k==='buses'&&document.body.classList.contains('go-active')&&goBusId&&p.id!==goBusId)continue;
-    if(k==='buses'&&p.stale&&!preferences.stale&&p.id!==selected)continue;
-    if(p.id!==selected&&(!enabled||search&&![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search)))continue;
+    if(k==='buses'&&p.stale&&!preferences.stale&&p.id!==selected&&!guiding)continue;
+    if(p.id!==selected&&!guiding&&(!enabled||search&&![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search)))continue;
     const bus=k==='buses',chosen=p.id===selected;
     if(chosen)active=p;
-    if(!chosen&&bounds&&!bounds.contains([p.lat,p.lng]))continue;
+    if(!chosen&&!guiding&&bounds&&!bounds.contains([p.lat,p.lng]))continue;
     visible.add(p.id);
     const snapPos=(bus&&p.id===goBusId&&goLines.length)?snapPoint(p.lat,p.lng,goLines):null;
     const q=snapPos?{...p,lat:snapPos[0],lng:snapPos[1]}:p;
@@ -404,6 +419,7 @@ window.mountMap = async (load,bearing,process) => {
  }
  async function update(k){
   if(document.hidden)return;
+  if(k==='buses'&&document.body.classList.contains('go-active')&&!new URLSearchParams(location.search).has('demo'))return;
   if(inFlight[k]){pending[k]=true;return}
   inFlight[k]=true;pending[k]=false;
   const {lat,lng}=map.getCenter(),n=++seq[k];

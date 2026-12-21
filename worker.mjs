@@ -419,9 +419,10 @@ export default {
   const lat=Number(url.searchParams.get('lat')),lng=Number(url.searchParams.get('lng'));
   if(!url.searchParams.has('lng')||!(lat>=49&&lat<=61&&lng>=-9&&lng<=2))return new Response('Invalid location',{status:400});
   const stops=path==='/api/stops';
+  const go=!stops&&url.searchParams.get('go')==='1';
   const at=stops&&url.searchParams.has('at')?Number(url.searchParams.get('at')):null;
   if(at!==null&&(!Number.isSafeInteger(at)||at<Date.now()-6*3600000||at>Date.now()+29*86400000))return Response.json({error:'Outside planning window'},{status:400});
-  const key=new Request(url.origin+path+'?lat='+lat.toFixed(at?5:3)+'&lng='+lng.toFixed(at?5:3)+(at?'&at='+at:''));
+  const key=new Request(url.origin+path+'?lat='+lat.toFixed(at?5:3)+'&lng='+lng.toFixed(at?5:3)+(at?'&at='+at:'')+(go?'&go=1':''));
   const cached=await caches.default.match(key);
   // Vehicle responses may be cached briefly at the edge, but the browser must poll the gateway.
   const clientResponse=r=>stops?r:new Response(r.body,{status:r.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
@@ -457,7 +458,7 @@ export default {
      if(data.ResponseMessages)delete data.ResponseMessages;
     }else data.services=[...(data.services||[]),...council.services];
    }
-   const result=Response.json(data,{headers:{'Cache-Control':'public, max-age='+(at?300:stops?25:10)}});
+   const result=Response.json(data,{headers:{'Cache-Control':'public, max-age='+(at?300:stops?25:go?3:10)}});
    ctx.waitUntil(caches.default.put(key,result.clone()));
    return clientResponse(result);
   }catch(e){const [extra,council]=await Promise.all([ember,highland]);if(extra&&council){return Response.json(stops?{...extra,Stops:{Stop:[...(extra.Stops?.Stop||[]),...council.Stops.Stop]},Events:{Event:[...(extra.Events?.Event||[]),...council.Events.Event]}}:{services:[...(extra.services||[]),...council.services]},{headers:{'Cache-Control':'no-store'}})}if(council)return Response.json(council,{headers:{'Cache-Control':'no-store'}});if(extra)return Response.json(extra,{headers:{'Cache-Control':'no-store'}});console.warn(path,e.message);return Response.json({error:'Feed unavailable',status:Number(e.message)||null},{status:502})}
