@@ -2,7 +2,7 @@
 
 Use the **raw native simulator screenshots** as the authoritative app captures. Browser previews, if present, are design previews only and are not a substitute for checking the signed iPhone build.
 
-Capture is automated by `.github/workflows/app-store-screenshots.yml` using `XCUIDevice.shared.screenshot()` in `AppStoreScreenshotTests`. The simulator has a public Inverness location, 09:41 status time and a full battery. It uses the actual app and live feeds, without a demo bus or fabricated results. Do not use a loading/error screen.
+Capture is automated by `.github/workflows/app-store-screenshots.yml` using `XCUIScreen.main.screenshot()` in `AppStoreScreenshotTests`. The simulator has a public Inverness location, 09:41 status time and a full battery. It uses the actual app and live feeds, without a demo bus or fabricated results. Do not use a loading/error screen.
 
 The CI workflow uploads `Busmap-1.7.0-AppStore-iPhone` as an artifact and, on success, appends `Busmap-1.7.0-AppStore-iPhone.zip` to the existing GitHub v1.7.0 release. The workflow does not submit the app to Apple. If simulator startup fails, run `scripts/capture-ios-app-store.sh` on the Mac instead.
 

@@ -2,7 +2,8 @@ import XCTest
 
 final class AppStoreScreenshotTests: XCTestCase {
     private func capture(_ name: String) throws {
-        let image = XCUIDevice.shared.screenshot()
+        Thread.sleep(forTimeInterval: 1) // Let card transitions settle before taking store artwork.
+        let image = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: image)
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -23,6 +24,7 @@ final class AppStoreScreenshotTests: XCTestCase {
         // Wait for real map data before capturing the map.
         let loaded = web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'stops' AND label CONTAINS 'buses'")).firstMatch
         XCTAssertTrue(loaded.waitForExistence(timeout: 40), "Live map did not finish loading")
+        Thread.sleep(forTimeInterval: 4) // Allow real map tiles to finish after feed data.
         try capture("01-map")
 
         web.buttons["Plan"].tap()
@@ -33,7 +35,7 @@ final class AppStoreScreenshotTests: XCTestCase {
         if later.waitForExistence(timeout: 5) {
             later.tap()
             if web.staticTexts["Arrival deadline"].waitForExistence(timeout: 5) {try capture("03-arrive-by")}
-            let close = web.buttons["Close date and time picker"]
+            let close = web.buttons["Close departure selection"]
             if close.exists {close.tap()}
         }
         // Relaunch gives a clean UI even if the native picker remains presented.
