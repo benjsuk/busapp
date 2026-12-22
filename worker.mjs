@@ -381,9 +381,58 @@ async function highlandServices(lat,lng,at,stops){
  return stops?{Stops:{Stop:[...stopMap.values()]},Events:{Event:services}}:{services};
 }
 
+// Short links store only a bounded itinerary, never device/GO state. The Rust
+// sharedJourney contract still validates and derives every displayed journey.
+async function sharedLink(req,url,env){
+ const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+ const match=url.pathname.match(/^\/api\/shared-journeys(?:\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}))?$/);
+ if(!match)return reply({error:'Invalid journey link'},400);
+ if(!['GET','POST'].includes(req.method)||req.method==='GET'&&!match[1]||req.method==='POST'&&match[1])return reply({error:'Method not allowed'},405);
+ if(!env.SHARED_JOURNEYS)return reply({error:'Journey sharing is temporarily unavailable'},503);
+ try{
+  const now=Date.now();
+  if(req.method==='GET'){
+   const row=await env.SHARED_JOURNEYS.prepare('SELECT payload FROM shared_journeys WHERE id = ?1 AND expires > ?2').bind(match[1],now).first();
+   return row?reply(JSON.parse(row.payload)):reply({error:'This journey link has expired or does not exist'},404);
+  }
+  if(req.headers.get('Origin')!==url.origin)return reply({error:'Invalid origin'},403);
+  if(!env.DESKTOP_LIMITER)return reply({error:'Journey sharing is temporarily unavailable'},503);
+  const {success}=await env.DESKTOP_LIMITER.limit({key:'share:'+ (req.headers.get('CF-Connecting-IP')||'unknown')});
+  if(!success)return reply({error:'Please wait before sharing again'},429);
+  if(!req.headers.get('Content-Type')?.startsWith('application/json'))return reply({error:'JSON required'},415);
+  const reader=req.body?.getReader();if(!reader)return reply({error:'Missing itinerary'},400);
+  const chunks=[];let size=0;
+  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>40000){await reader.cancel();return reply({error:'Journey too large'},413)}chunks.push(value)}
+  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length}
+  let input;try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))}catch{return reply({error:'Invalid itinerary'},400)}
+  if(input?.v!==1||!Array.isArray(input.steps)||!input.steps.length||input.steps.length>25)return reply({error:'Invalid itinerary'},400);
+  const point=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&p.lat>=49&&p.lat<=61&&p.lng>=-9&&p.lng<=2?{lat:p.lat,lng:p.lng,title:typeof p.title==='string'?p.title.slice(0,160):'Stop'}:null;
+  const steps=[];let last=0;
+  for(const step of input.steps){
+   if(!step||!['walk','board','ride'].includes(step.mode)||!Number.isSafeInteger(step.at)||step.at<1577836800000||step.at>4102444800000||step.at<last||(last&&step.at-last>86400000)||!point(step.point))return reply({error:'Invalid itinerary'},400);
+   const duration=step.duration??0;if(!Number.isSafeInteger(duration)||duration<0||duration>86400000)return reply({error:'Invalid itinerary'},400);
+   last=step.at;
+   const out={mode:step.mode,at:step.at,duration,point:point(step.point)};
+   for(const key of ['title','action','line','operator','tripId','serviceId','destination','detail'])if(typeof step[key]==='string')out[key]=step[key].slice(0,key==='detail'?240:160);
+   for(const key of ['walkOrigin','boardingPoint','arrivalPoint'])if(step[key]!=null){out[key]=point(step[key]);if(!out[key])return reply({error:'Invalid itinerary'},400)}
+   if(step.routeRef!=null){if(typeof step.routeRef!=='string'||!/^[-_~.a-zA-Z0-9]{1,512}\.kml$/.test(step.routeRef)||step.routeRef.includes('..'))return reply({error:'Invalid route reference'},400);out.routeRef=step.routeRef}
+   if(Number.isSafeInteger(step.arrivalAt)&&step.arrivalAt>=step.at&&step.arrivalAt-step.at<=86400000)out.arrivalAt=step.arrivalAt;
+   steps.push(out);
+  }
+  if(last-steps[0].at>172800000)return reply({error:'Invalid itinerary'},400);
+  const id=crypto.randomUUID(),expires=now+90*86400000;
+  await env.SHARED_JOURNEYS.batch([
+   env.SHARED_JOURNEYS.prepare('DELETE FROM shared_journeys WHERE id IN (SELECT id FROM shared_journeys WHERE expires <= ?1 LIMIT 100)').bind(now),
+   env.SHARED_JOURNEYS.prepare('INSERT INTO shared_journeys (id, payload, expires) VALUES (?1, ?2, ?3)').bind(id,JSON.stringify({v:1,steps}),expires)
+  ]);
+  return reply({id,expires},201);
+ }catch{return reply({error:'Journey sharing is temporarily unavailable'},503)}
+}
+
 export default {
  async fetch(req,env,ctx){
   const url=new URL(req.url), path=url.pathname;
+  if(path.startsWith('/api/shared-journeys'))return sharedLink(req,url,env);
   if(path.startsWith('/api/desktop/'))return desktop(req,url,env);
   if(req.method!=='GET')return new Response(null,{status:405});
   if(path==='/api/version')return Response.json({version},{headers:{'Cache-Control':'no-store'}});

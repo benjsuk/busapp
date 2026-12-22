@@ -6,8 +6,27 @@
   "workers_dev": false,
   "preview_urls": false,
   "keep_vars": true,
-  "routes": [{"pattern": "busapp.benjs.uk", "custom_domain": true}],
+  "routes": [
+    {
+      "pattern": "busapp.benjs.uk",
+      "custom_domain": true
+    }
+  ],
   "ratelimits": [
-    {"name": "DESKTOP_LIMITER", "namespace_id": "62501971", "simple": {"limit": 180, "period": 60}}
+    {
+      "name": "DESKTOP_LIMITER",
+      "namespace_id": "62501971",
+      "simple": {
+        "limit": 180,
+        "period": 60
+      }
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "SHARED_JOURNEYS",
+      "database_name": "busmap-shared-journeys",
+      "database_id": "fcc45b28-5e44-4a35-aaf0-5198e4dfdbf2"
+    }
   ]
 }

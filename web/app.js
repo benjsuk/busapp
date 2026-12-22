@@ -671,13 +671,20 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   };guideRefresh=refresh;guideTimer=setInterval(refresh,1000);refresh();
   if(navigator.geolocation)guideWatch=navigator.geolocation.watchPosition(({coords:c})=>{guidePosition={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,speed:c.speed,time:Date.now()};document.dispatchEvent(new CustomEvent('goposition',{detail:guidePosition}));refresh()},()=>{guidePosition=null;refresh()},{enableHighAccuracy:true,maximumAge:0,timeout:15000});
  }
+ const sharedLinkCache=new Map();
  async function shareSteps(steps){
   const journey=process('sharedJourney',{v:1,steps});
   if(journey.error||!Array.isArray(journey.steps)||!journey.steps.length){toast('This journey needs confirmed times before it can be shared');return}
-  const bytes=new TextEncoder().encode(JSON.stringify({v:1,steps:journey.steps}));
-  const encoded=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
-  if(encoded.length>32000){toast('This journey is too long to share as one link');return}
-  const url=location.origin+location.pathname+(new URLSearchParams(location.search).has('demo')?'?demo':'')+'#journey='+encoded;
+  const payload=JSON.stringify({v:1,steps:journey.steps});
+  let id=sharedLinkCache.get(payload);
+  if(!id)try{
+   toast('Creating journey link…');
+   const response=await fetch('/api/shared-journeys',{method:'POST',headers:{'Content-Type':'application/json'},body:payload,signal:AbortSignal.timeout(10000)});
+   const result=await response.json();if(!response.ok)throw Error(result.error||'Unable to create journey link');
+   if(!/^[0-9a-f-]{36}$/.test(result.id))throw Error('Unable to create journey link');
+   id=result.id;if(sharedLinkCache.size>=20)sharedLinkCache.delete(sharedLinkCache.keys().next().value);sharedLinkCache.set(payload,id);
+  }catch(error){toast(error.message==='The operation was aborted due to timeout'?'Sharing timed out. Please try again.':error.message||'Unable to create journey link. Please try again.');return}
+  const url=location.origin+'/' +(new URLSearchParams(location.search).has('demo')?'?demo':'')+'#journey='+id;
   if(window.busmapNativeShare&&nativeGO)try{nativeGO.postMessage({kind:'share',url});return}catch{}
   if(navigator.share)try{await navigator.share({title:'Follow my journey · Busmap',text:'See my expected journey progress and arrival time.',url});return}catch(error){if(error.name==='AbortError')return}
   try{await navigator.clipboard.writeText(url);toast('Journey link copied · includes your route, not live phone location');return}catch{}
@@ -693,15 +700,27 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   document.dispatchEvent(new CustomEvent('sharedposition',{detail:null}));stopSelection();
   if(clear&&location.hash.startsWith('#journey='))history.replaceState(null,'',location.pathname+location.search);
  }
- function openSharedLink(){
+ async function openSharedLink(){
   if(!location.hash.startsWith('#journey='))return;
   if(guide){pendingSharedLink=true;toast('End GO to view this shared journey');return}
   let journey;
   try{
-   const encoded=location.hash.slice(9);if(encoded.length>32000||!/^[A-Za-z0-9_-]+$/.test(encoded))throw Error();
-   const binary=atob(encoded.replaceAll('-','+').replaceAll('_','/'));
-   journey=process('sharedJourney',JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(binary,c=>c.charCodeAt(0)))));
+   const hash=location.hash,encoded=hash.slice(9);
+   let snapshot;
+   if(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(encoded)){
+    try{
+     const response=await fetch('/api/shared-journeys/'+encoded,{cache:'no-store',signal:AbortSignal.timeout(10000)});
+     snapshot=await response.json();if(!response.ok)throw Error(snapshot.error||'Unable to open journey link');
+    }catch(error){if(location.hash===hash)toast(error.message||'Unable to open journey link. Please try again.');return}
+    if(location.hash!==hash||guide)return;
+   }else{
+    if(encoded.length>32000||!/^[A-Za-z0-9_-]+$/.test(encoded))throw Error();
+    const binary=atob(encoded.replaceAll('-','+').replaceAll('_','/'));
+    snapshot=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(binary,c=>c.charCodeAt(0))));
+   }
+   journey=process('sharedJourney',snapshot);
    if(journey.error||!Array.isArray(journey.steps)||!Array.isArray(journey.segments))throw Error();
+   if(encoded.length===36)sharedLinkCache.set(JSON.stringify({v:1,steps:journey.steps}),encoded);
   }catch{toast('This journey link is invalid or unsupported');history.replaceState(null,'',location.pathname+location.search);return}
   stopShared(false);show('Map');cancelLocate();
   const card=el('section','goCard sharedCard');card.setAttribute('aria-label','Shared journey tracking');
