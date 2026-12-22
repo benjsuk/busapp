@@ -265,7 +265,7 @@ body.go-active #panel,body.go-active #tabs{display:none}body.go-active #map{bott
 .goCard .goNext{margin:4px 0}
 .goCard:not(.expanded) .goNext{max-height:64px}
 .goCard .goTimeline li{padding:7px 4px}
-@media(max-width:899px){body.go-active .goCard{height:54dvh;padding-top:12px}body.go-active #map{bottom:54dvh!important}body.go-active .goCard.expanded{height:90dvh}}
+@media(max-width:899px){body.go-active .goCard{height:54dvh;padding-top:12px}body.go-active #map{bottom:calc(54dvh - 1.5em)!important}body.go-active .goCard.expanded{height:90dvh}}
 
 /* Transit-style GO card: flat, route-coloured, confident. */
 #tabs button[aria-current=page]{background:var(--accent);color:#fff;box-shadow:0 6px 14px color-mix(in srgb,var(--accent) 26%,transparent)}
@@ -279,7 +279,7 @@ body[data-ios] #tabs button[aria-current=page]{box-shadow:none}
 .goKicker{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--ink,var(--accent))}
 .goCard .goTitle{margin:0 0 2px;font-size:clamp(23px,6vw,30px);font-weight:800;letter-spacing:-.6px;color:#102d48}
 .goCard .goDetail{margin:0 0 6px;color:#52667a;font-size:14px;line-height:1.4}
-.goCard .goHint{margin:4px 0 10px;font-size:13px;line-height:1.4;background:#f4f7fb;border-left:3px solid var(--ink,var(--accent));border-radius:8px;padding:10px 12px;color:#3d5367}
+.goCard .goHint{margin:4px 0 10px;font-size:13px;line-height:1.4;background:#f4f7fb;border-radius:8px;padding:10px 12px;color:#3d5367}
 .goProgress{height:4px;margin:12px 0 14px;background:#e9eef5;border-radius:99px;overflow:hidden}
 .goProgress i{display:block;height:100%;border-radius:99px;background:var(--ink,var(--accent));transition:width .5s var(--spring)}
 .goCard .goStats{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:10px 0;padding:0;border:0}
@@ -316,7 +316,7 @@ body[data-ios] #tabs button[aria-current=page]{box-shadow:none}
 .goCard .goVehicle{width:100%;min-height:44px;margin:10px 0;padding:8px 10px;border-radius:14px;background:#f3f6fa;color:#142e46;text-align:left;gap:10px}
 .goVehicleStatus{flex:1;min-width:0;font-size:13px;line-height:1.35}.goVehicle .badge{min-width:36px;min-height:28px;display:grid;place-items:center;border-radius:9px;font-size:14px;font-weight:750;padding:4px 7px;flex:none}
 
-.shareDialog{width:min(500px,calc(100vw - 32px));border:1px solid var(--hairline);border-radius:24px;padding:24px;color:#192d43}.shareDialog textarea{width:100%;min-height:100px;padding:12px;font:inherit}.shareDialog::backdrop{background:#102d4866}.sharedPrivacy{font-size:12px;color:#52667a}.sharedCard{max-height:48dvh;overflow:auto}.sharedCard.expanded{max-height:86dvh}.sharedCard .goGrab{font-size:0}.sharedCard .goDetail{font-size:20px;font-weight:750}.sharedCard .goTop .round{min-width:44px;min-height:44px}.sharedCard .goActions button{min-height:44px}.sharedCard .goActions{flex-wrap:wrap}body.shared-active #panel,body.shared-active #tabs{display:none}body.shared-active #map{bottom:48dvh!important}body.shared-active .sharedCard{left:0;right:0;bottom:0;width:100%;height:48dvh;max-height:none;padding:14px 20px calc(16px + env(safe-area-inset-bottom));border-radius:26px 26px 0 0}body.shared-active .sharedCard.expanded{height:88dvh}@media(min-width:900px){body.shared-active #map{bottom:0!important}body.shared-active .sharedCard{left:18px;bottom:18px;width:420px;height:auto;max-height:70dvh;border-radius:26px;padding:20px}body.shared-active .sharedCard.expanded{height:85dvh;max-height:85dvh}}
+.shareDialog{width:min(500px,calc(100vw - 32px));border:1px solid var(--hairline);border-radius:24px;padding:24px;color:#192d43}.shareDialog textarea{width:100%;min-height:100px;padding:12px;font:inherit}.shareDialog::backdrop{background:#102d4866}.sharedPrivacy{font-size:12px;color:#52667a}.sharedCard{max-height:48dvh;overflow:auto}.sharedCard.expanded{max-height:86dvh}.sharedCard .goGrab{font-size:0}.sharedCard .goDetail{font-size:20px;font-weight:750}.sharedCard .goTop .round{min-width:44px;min-height:44px}.sharedCard .goActions button{min-height:44px}.sharedCard .goActions{flex-wrap:wrap}body.shared-active #panel,body.shared-active #tabs{display:none}body.shared-active #map{bottom:calc(48dvh - 1.5em)!important}body.shared-active .sharedCard{left:0;right:0;bottom:0;width:100%;height:48dvh;max-height:none;padding:14px 20px calc(16px + env(safe-area-inset-bottom));border-radius:26px 26px 0 0}body.shared-active .sharedCard.expanded{height:88dvh}@media(min-width:900px){body.shared-active #map{bottom:0!important}body.shared-active .sharedCard{left:18px;bottom:18px;width:420px;height:auto;max-height:70dvh;border-radius:26px;padding:20px}body.shared-active .sharedCard.expanded{height:85dvh;max-height:85dvh}}
 
 .shareDialog textarea{user-select:text;-webkit-user-select:text;touch-action:auto;font-size:16px}.shareDialog button{min-height:44px}
 
