@@ -152,7 +152,7 @@ import os
             if UserDefaults.standard.bool(forKey: "busmap-go-voice") { speech.speak(AVSpeechUtterance(string: content.title + ". " + title)) }
         }
         if #available(iOS 16.2, *) {
-            let content = ActivityContent(state: GOAttributes.ContentState(title: title, detail: detail, source: status["source"] as? String ?? "Schedule", step: index + 1, total: steps.count, nextStop: status["nextStop"] as? String, stopsLeft: status["stopsLeft"] as? Int, etaMinutes: status["etaMinutes"] as? Int, etaSource: status["etaSource"] as? String, delayMinutes: status["delayMinutes"] as? Int, journeyProgress: status["journeyProgress"] as? Double, destinationArrival: status["destinationArrival"] as? String), staleDate: Date().addingTimeInterval(90))
+            let content = ActivityContent(state: GOAttributes.ContentState(title: title, detail: detail, source: status["source"] as? String ?? "Schedule", step: index + 1, total: steps.count, nextStop: status["nextStop"] as? String, stopsLeft: status["stopsLeft"] as? Int, etaMinutes: status["etaMinutes"] as? Int, leaveInMinutes: status["leaveInMinutes"] as? Int, etaSource: status["etaSource"] as? String, delayMinutes: status["delayMinutes"] as? Int, journeyProgress: status["journeyProgress"] as? Double, destinationArrival: status["destinationArrival"] as? String), staleDate: Date().addingTimeInterval(90))
             publish(content)
 
         }

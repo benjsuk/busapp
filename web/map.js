@@ -316,13 +316,13 @@ window.mountMap = async (load,bearing,process) => {
    render();
   }
   if(!p){goManualUntil=0;return}
-  if(p.riding!==true){
-   goManualUntil=0;
+  if(p.riding!==true&&p.waiting!==true){
+   goManualUntil=0;goFocus=null;clearTimeout(goFollowTimer);
    if(!goWalkFitted&&goWalkLines.length){fitLines(goWalkLines);goWalkFitted=true;}
    return;
   }
   if(Number.isFinite(p.lat)&&Number.isFinite(p.lng)){
-   const snapped=goLines.length?snapPoint(p.lat,p.lng,goLines):null;
+   const snapped=p.riding&&goLines.length?snapPoint(p.lat,p.lng,goLines):null;
    const pos=snapped||[p.lat,p.lng];
    const first=!goFocus;
    const moved=first||L.latLng(goFocus[0],goFocus[1]).distanceTo(pos)>8;
@@ -511,7 +511,7 @@ window.mountMap = async (load,bearing,process) => {
     }
    }catch{missing++}
   }
-  if(follow&&segments[0]?.mode==='walk'&&goWalkLines.length&&!goWalkFitted){fitLines(goWalkLines);goWalkFitted=true;}
+  if(follow&&segments[0]?.mode==='walk'&&goWalkLines.length&&!goWalkFitted&&!goFocus){fitLines(goWalkLines);goWalkFitted=true;}
   if(controller.signal.aborted)return;
   itineraryText.textContent=missing?'Journey · Some route segments unavailable':'Journey · Bus and walking routes';
   if(segments.some(s=>s.mode==='walk')){

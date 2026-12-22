@@ -637,7 +637,6 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     const label=vehicle.querySelector('.goVehicleStatus');if(label.textContent!==text)label.textContent=text;
     const badge=vehicle.querySelector('.badge');badge.style.background=colour(step.line,step.operator);badge.style.color=colourText(step.line,step.operator);
    }
-   if(tracked){const trip=tracked.trip||tracked;document.dispatchEvent(new CustomEvent('gofocus',{detail:{id:tracked.id,lat:Number(trip.latitude),lng:Number(trip.longitude),riding:step.mode==='ride',pin:tracked}}));}else document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));
    if(step.routeRef&&!guideXml.has(step.routeRef)&&!guideXmlLoading.has(step.routeRef)&&!new URLSearchParams(location.search).has('demo')){
     const key=step.routeRef.split('/').pop().replace(/\.kml$/,'');
     if(/^(?:[a-f0-9-]{36}|sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9-]+|ember-[A-Za-z0-9_-]+)$/.test(key)){
@@ -657,6 +656,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    }
    if(guideRideIndex!==guide.index){guideRideIndex=guide.index;guideRideTotal=0;}
    const status=process('guideStatus',{step,steps:guide.steps,index:guide.index,rideTotal:guideRideTotal,buses,xml:guideXml.get(step.routeRef),position:guidePosition,now:Date.now()});guide.hint=status.hint;
+   if(tracked){const trip=tracked.trip||tracked;document.dispatchEvent(new CustomEvent('gofocus',{detail:{id:tracked.id,lat:Number(trip.latitude),lng:Number(trip.longitude),riding:step.mode==='ride',waiting:status.waitingAtStop===true,pin:tracked}}));}else document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));
    const hint=guideCard.querySelector('.goHint');if(hint&&hint.textContent!==status.hint)hint.textContent=status.hint;
    const title=guideCard.querySelector('.goTitle');if(title&&title.textContent!==(status.headline||step.title))title.textContent=status.headline||step.title;
    const detail=guideCard.querySelector('.goDetail');if(detail){const text=status.connectionRisk?'Connection at risk · check your next bus':typeof status.destinationArrival==='string'?'Arriving around '+status.destinationArrival+' · including walking':step.detail;if(detail.textContent!==text)detail.textContent=text;}

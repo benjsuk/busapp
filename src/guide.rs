@@ -53,7 +53,7 @@ pub fn status(d:&Value)->Value {
  let near=distance.is_some_and(|m|m<180.);
  let dist_text=if distance.is_some_and(|m|m>=1000.){format!("{:.1} km",distance.unwrap_or(0.)/1000.)}else{format!("{} m",distance.unwrap_or(0.).round())};
  let hint=if source=="Schedule" {"Live location unavailable · follow scheduled times and confirm your stop".to_owned()}else if !has_user&&!riding{format!("{source} · tracking your bus; confirm when you reach the boarding stop")}else if near&&riding{"Your stop is close · check its name before getting off".to_owned()}else if near{"You are close to this step's destination".to_owned()}else{format!("{source} · {dist_text} to {}",if riding{"your stop"}else{"this stop"})};
- let mut out=json!({"hint":hint,"source":source,"near":near,"distance":distance,"alert":near&&riding,"autoAdvance":false});
+ let mut out=json!({"hint":hint,"source":source,"near":near,"distance":distance,"alert":near&&riding,"autoAdvance":false,"waitingAtStop":s["mode"]=="board"});
  let waiting=s["mode"]=="walk"||s["mode"]=="board";
  let scheduled=if waiting{number(&s["at"])}else{number(&s["arrivalAt"]).or_else(||number(&s["at"]))}.filter(|t|*t>0);
  if let Some(at)=scheduled {
@@ -152,6 +152,8 @@ pub fn status(d:&Value)->Value {
    let title=if at_stop{"You're at the stop".to_owned()}else if missed{"You may miss this bus".to_owned()}else if slack<=60000{"Leave now".to_owned()}else{format!("Leave in {} min",(slack+59999)/60000)};
    out["headline"]=json!(title);
    out["leaveAt"]=json!(leave);
+   out["waitingAtStop"]=json!(at_stop);
+   if !at_stop&&!missed {out["leaveInMinutes"]=json!(if slack<=60000 {0}else{(slack+59999)/60000});}
    out["missedConnection"]=json!(missed&&!at_stop);
    out["hint"]=json!(format!("{} min walk · bus {} · leave by {}",walk,crate::planner::clock(board),crate::planner::clock(leave)));
   }
@@ -260,9 +262,18 @@ fn eta_is_available_before_boarding_and_without_live_data(){
 fn walk_guidance_updates_with_delay(){
  let mut d=json!({"step":{"mode":"walk","tripId":"mine","at":1000000,"walkMinutes":5},"now":400000});
  assert_eq!(status(&d)["headline"],"Leave in 3 min");
- d["now"]=json!(800000);assert_eq!(status(&d)["headline"],"You may miss this bus");
+ assert_eq!(status(&d)["leaveInMinutes"],3);
+ assert_eq!(status(&d)["waitingAtStop"],false);
+ d["now"]=json!(800000);assert_eq!(status(&d)["headline"],"You may miss this bus");assert!(status(&d)["leaveInMinutes"].is_null());
  d["buses"]=json!([{"tripId":"mine","lastSeenAtTelemetrySource":800000,"delaySeconds":300}]);
  assert_eq!(status(&d)["headline"],"Leave now");
+ assert_eq!(status(&d)["leaveInMinutes"],0);
+ d["step"]["point"]=json!({"lat":57.48,"lng":-4.22});
+ d["position"]=json!({"lat":57.48,"lng":-4.22,"accuracy":5,"time":800000});
+ assert_eq!(status(&d)["waitingAtStop"],true);assert!(status(&d)["leaveInMinutes"].is_null());
+ d["step"]["mode"]=json!("board");d["position"]=Value::Null;
+ assert_eq!(status(&d)["waitingAtStop"],true);
+ d["step"]["mode"]=json!("ride");assert_eq!(status(&d)["waitingAtStop"],false);
 }
 
 #[test]

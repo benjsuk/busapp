@@ -419,3 +419,5 @@ assert.equal((await versionReply.json()).version,parse('version',null));
 const relevant=parse('sharedJourneyVehicles',{journey:sharedPayload,buses:[{trip:{tripId:'other',serviceId:'s'}},{trip:{tripId:'share-1',serviceId:'s',lastSeenAtTelemetrySource:shareStart}}]});
 assert.equal(relevant.length,1);assert.equal(relevant[0].trip.tripId,'share-1');
 console.log('Independent server version and matching shared-journey telemetry passed');
+
+await import('./checks/go-focus.mjs');

@@ -30,7 +30,8 @@ private struct JourneySummary: View {
             }
             HStack(spacing: 12) {
                 if let left = state.stopsLeft { Label("\(left) stops", systemImage: "mappin.circle") }
-                if let eta = state.etaMinutes { Label("\(eta) min" + (state.etaSource == "Scheduled" ? " sched." : ""), systemImage: "clock") }
+                if let leave = state.leaveInMinutes { Label(leave == 0 ? "Leave now" : "Leave in \(leave) min", systemImage: "figure.walk") }
+                else if let eta = state.etaMinutes { Label("\(eta) min" + (state.etaSource == "Scheduled" ? " sched." : ""), systemImage: "clock") }
                 if let delay = state.delayMinutes {
                     Text(delay == 0 ? "On time" : "\(abs(delay)) min \(delay > 0 ? "late" : "early")")
                 }
@@ -63,9 +64,9 @@ struct BusmapGOActivity: Widget {
                         JourneyProgress(state: context.state)
                     }
                 }
-            } compactLeading: { Image(systemName: "bus.fill") }
-              compactTrailing: { if let eta = context.state.etaMinutes { Text("\(eta)m").monospacedDigit() } else { Text("GO") } }
-              minimal: { Image(systemName: "bus.fill") }
+            } compactLeading: { Image(systemName: context.state.leaveInMinutes != nil ? "figure.walk" : "bus.fill") }
+              compactTrailing: { if let minutes = context.state.leaveInMinutes ?? context.state.etaMinutes { Text("\(minutes)m").monospacedDigit().accessibilityLabel(context.state.leaveInMinutes != nil ? "Leave in \(minutes) minutes" : "ETA \(minutes) minutes") } else { Text("GO") } }
+              minimal: { Image(systemName: context.state.leaveInMinutes != nil ? "figure.walk" : "bus.fill") }
         }
     }
 }
