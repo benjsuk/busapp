@@ -133,17 +133,18 @@ function emberExpected(scheduled,prediction,kind){
 }
 const iso=time=>({value:new Date(time).toISOString()});
 const emberKey=(id,day)=>'ember-'+id+'-'+day;
-async function emberStops(lat,lng,at,live){
+async function emberStops(lat,lng,at,live,maxWalk=670){
+ const radius=maxWalk===670?780:maxWalk/1.25,latSpan=radius/111195,lngSpan=latSpan/Math.cos(lat*Math.PI/180);
  const [calendar,trips]=await Promise.all([emberIndex('calendar'),emberIndex('trips')]);
  if(!calendar||!trips)throw Error('Ember index unavailable');
  const keys=[];
- for(let x=Math.floor((lat-.007)*20);x<=Math.floor((lat+.007)*20);x++)
-  for(let y=Math.floor((lng-.013)*20);y<=Math.floor((lng+.013)*20);y++)keys.push('cell/'+x+'_'+y);
+ for(let x=Math.floor((lat-latSpan)*20);x<=Math.floor((lat+latSpan)*20);x++)
+  for(let y=Math.floor((lng-lngSpan)*20);y<=Math.floor((lng+lngSpan)*20);y++)keys.push('cell/'+x+'_'+y);
  const cells=await Promise.all(keys.map(emberIndex)),stops=[],events=[];
  const start=at??Date.now()-45*60000,end=start+8*3600000;
  const days=Object.entries(calendar).filter(([day])=>Math.abs(emberTime(day,43200)-start)<2*86400000).map(([day,services])=>[day,new Set(services)]);
  for(const cell of cells)for(const [id,[name,a,b,calls]] of Object.entries(cell||{})){
-  const distance=distanceMeters(lat,lng,a,b);if(distance>670)continue;
+  const distance=distanceMeters(lat,lng,a,b);if(distance>(maxWalk===670?670:maxWalk/1.25))continue;
   stops.push({StopLabel:id,Name:name,Geocode:{Latitude:a,Longitude:b},WalkLeg:{LegPath:{TotalDistance:Math.ceil(distance*1.25)}}});
   for(const [trip,seq,arrival,departure,pickup,dropoff] of calls){
    const meta=trips[trip];if(!meta)continue;
@@ -352,10 +353,10 @@ function highlandPoint(p,now,start){
  const y=Math.sin((calls[b][3]-calls[a][3])*Math.PI/180)*Math.cos(calls[b][2]*Math.PI/180),x=Math.cos(calls[a][2]*Math.PI/180)*Math.sin(calls[b][2]*Math.PI/180)-Math.sin(calls[a][2]*Math.PI/180)*Math.cos(calls[b][2]*Math.PI/180)*Math.cos((calls[b][3]-calls[a][3])*Math.PI/180);
  return {lat,lng,bearing:(Math.atan2(y,x)*180/Math.PI+360)%360,next,previous:a};
 }
-async function highlandServices(lat,lng,at,stops){
+async function highlandServices(lat,lng,at,stops,maxWalk=670){
  const patterns=await highlandIndex(),now=at??Date.now(),day=highlandLocalDay(now),previous=new Date(Date.parse(day.slice(0,4)+'-'+day.slice(4,6)+'-'+day.slice(6,8)+'T00:00:00Z')-86400000).toISOString().slice(0,10).replaceAll('-','');
  const serviceDays=[previous,day],services=[],stopMap=new Map(),eventKeys=new Set();
- if(stops)for(const p of patterns)for(const c of p.calls){const distance=distanceMeters(lat,lng,c[2],c[3]);if(distance<=670){const stopId=c[0];stopMap.set(stopId,{StopLabel:stopId,Name:c[1],Geocode:{Latitude:c[2],Longitude:c[3]},WalkLeg:{LegPath:{TotalDistance:Math.round(distance*1.25)}}});}}
+ if(stops)for(const p of patterns)for(const c of p.calls){const distance=distanceMeters(lat,lng,c[2],c[3]);if(distance<=(maxWalk===670?670:maxWalk/1.25)){const stopId=c[0];stopMap.set(stopId,{StopLabel:stopId,Name:c[1],Geocode:{Latitude:c[2],Longitude:c[3]},WalkLeg:{LegPath:{TotalDistance:Math.round(distance*1.25)}}});}}
  for(const p of patterns)for(const serviceDay of serviceDays){
   const mask=1<<new Date(serviceDay.slice(0,4)+'-'+serviceDay.slice(4,6)+'-'+serviceDay.slice(6,8)+'T12:00:00Z').getUTCDay();
   if(serviceDay<p.start.replaceAll('-','')||serviceDay>p.end.replaceAll('-',''))continue;
@@ -366,7 +367,7 @@ async function highlandServices(lat,lng,at,stops){
    if(stops){
     for(let i=0;i<p.calls.length;i++){
      const c=p.calls[i],when=callTimes[i];if(when<now-60000||when>now+8*3600000||distanceMeters(lat,lng,c[2],c[3])>20000)continue;
-     if(distanceMeters(lat,lng,c[2],c[3])>670)continue;
+     if(distanceMeters(lat,lng,c[2],c[3])>(maxWalk===670?670:maxWalk/1.25))continue;
      const stopId=c[0];
      const eventKey=stopId+'|'+tripId+'|'+when;if(eventKeys.has(eventKey))continue;eventKeys.add(eventKey);
      services.push({StopLabel:stopId,ScheduledDepartureTime:{value:new Date(when).toISOString()},Trip:{TripId:tripId,Operator:'Highland Council',positionEstimate:true,Service:{ServiceId:'hc-'+p.id,ServiceNumber:p.line,Direction:p.direction,Description:p.destination},DestinationBoard:p.destination,originStopName:p.calls[0][1],finalStopName:p.calls.at(-1)[1],aimedOriginStopDepartureTime:start,aimedNextStopArrivalTime:when,aimedFinalStopArrivalTime:end,kmlUrl:'/api/journey/'+tripId+'.kml'}});
@@ -472,19 +473,21 @@ export default {
   const go=!stops&&url.searchParams.get('go')==='1';
   const at=stops&&url.searchParams.has('at')?Number(url.searchParams.get('at')):null;
   if(at!==null&&(!Number.isSafeInteger(at)||at<Date.now()-6*3600000||at>Date.now()+29*86400000))return Response.json({error:'Outside planning window'},{status:400});
-  const key=new Request(url.origin+path+'?lat='+lat.toFixed(at?5:3)+'&lng='+lng.toFixed(at?5:3)+(at?'&at='+at:'')+(go?'&go=1':''));
+  const maxWalk=stops&&url.searchParams.get('walk')==='2000'?2000:670;
+  if(url.searchParams.has('walk')&&(!stops||at===null||!['670','2000'].includes(url.searchParams.get('walk'))))return Response.json({error:'Invalid walking range'},{status:400});
+  const key=new Request(url.origin+path+'?lat='+lat.toFixed(at?5:3)+'&lng='+lng.toFixed(at?5:3)+(at?'&at='+at:'')+(go?'&go=1':'')+(maxWalk!==670?'&walk='+maxWalk:''));
   const cached=await caches.default.match(key);
   // Vehicle responses may be cached briefly at the edge, but the browser must poll the gateway.
   const clientResponse=r=>stops?r:new Response(r.body,{status:r.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
   if(cached)return clientResponse(cached);
   const query={
    NearbyPlaces:{Place:[{Geocode:{Grid:{value:'WGS84'},Longitude:lng,Latitude:lat}}]},
-   Restrictions:{SingleEventPerTrip:false},Walking:{MaxWalkDistance:670},
+   Restrictions:{SingleEventPerTrip:false},Walking:{MaxWalkDistance:maxWalk},
    Departure:{TargetDepartureTime:{value:new Date(at??(Date.now()-45*60000)).toISOString()},EarliestDepartureLeeway:'PT0M',LatestDepartureLeeway:'PT480M'},
    ResponseCharacteristics:{MaxLaterEvents:{value:300},StopCoordinates:true,GenerateKML:!at},RequestId:'bus-stop-query-stagecoach'
   };
-  const ember=emberRealtime().catch(()=>null).then(live=>stops?emberStops(lat,lng,at,live):emberBuses(lat,lng,live)).catch(error=>{console.warn('Ember feed',error.message);return null});
-  const highland=highlandServices(lat,lng,at,stops).catch(error=>{console.warn('Highland Council timetable',error.message);return null});
+  const ember=emberRealtime().catch(()=>null).then(live=>stops?emberStops(lat,lng,at,live,maxWalk):emberBuses(lat,lng,live)).catch(error=>{console.warn('Ember feed',error.message);return null});
+  const highland=highlandServices(lat,lng,at,stops,maxWalk).catch(error=>{console.warn('Highland Council timetable',error.message);return null});
   try{
    const response=await fetch(stops?'https://api.stagecoachbus.com/tis/v3/stop-event-query':
     'https://api.stagecoach-technology.net/vehicle-tracking/v1/vehicles?client_version=UKBUS_APP&descriptive_fields=1&lat='+lat+'&lng='+lng+'&radius=20000',

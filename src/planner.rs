@@ -11,6 +11,7 @@ pub fn london(input: &str) -> Option<i64> {
         .earliest()
         .map(|d| d.timestamp_millis())
 }
+pub const MAX_ACCESS_WALK_METRES: i64 = 2000;
 pub const DEPARTURE_LIMIT: i64 = 28 * 86_400_000;
 pub fn valid_departure(at: i64, now: i64) -> bool {
     at >= now.saturating_sub(60_000) && at <= now.saturating_add(DEPARTURE_LIMIT)
@@ -123,7 +124,7 @@ fn calls(d: &Value) -> Vec<Call> {
  let pickup=a["StopActivity"]=="pickUpOnly"||b["StopActivity"]=="pickUpOnly";
  let drop=a["StopActivity"]=="setDownOnly"||b["StopActivity"]=="setDownOnly";
  let walk=stop["WalkLeg"]["LegPath"]["TotalDistance"].as_f64()?;
- if !walk.is_finite() || !(0.0..=1000.0).contains(&walk) { return None; }
+ if !walk.is_finite() || !(0.0..=MAX_ACCESS_WALK_METRES as f64).contains(&walk) { return None; }
  Some(Call{key,stop:json!({"id":stop["StopLabel"],"title":stop["Name"],"lat":stop["Geocode"]["Latitude"].as_f64()?,"lng":stop["Geocode"]["Longitude"].as_f64()?}),depart:if drop{None}else{crate::feed::expected_for_trip(t,ms(b),ms(&e["EstimatedDepartureTime"])).or_else(||ms(b))},arrive:if pickup{None}else{crate::feed::expected_for_trip(t,ms(a).or_else(||ms(b)),ms(&e["EstimatedArrivalTime"])).or_else(||ms(a)).or_else(||ms(b))},walk:(walk/75.).ceil() as i64,line:s["ServiceNumber"].as_str()?.into(),dest:t["DestinationBoard"].as_str().unwrap_or("").into(),operator:t["Operator"].as_str().unwrap_or("Stagecoach").into(),trip:t.clone(),scheduled:ms(b).or_else(||ms(a))})
  }).collect()
 }
@@ -308,17 +309,36 @@ pub fn search(d: &Value) -> Value {
             }
         }
     }
-    if arrive_by {
-        options.sort_by_key(|x| (std::cmp::Reverse(x.3), x.1));
-    } else {
-        options.sort_by_key(|x| (x.0, x.1));
-    }
+    let sort = d["sort"].as_str().unwrap_or("arrival");
+    let walking_minutes = |legs: &[Leg<'_>]| {
+        legs[0].a.walk
+            + legs.last().unwrap().b.walk
+            + legs
+                .windows(2)
+                .map(|pair| (distance(&pair[0].b.stop, &pair[1].a.stop) / 75.).ceil() as i64)
+                .sum::<i64>()
+    };
+    options.sort_by_key(|x| {
+        let primary = match sort {
+            "walking" => walking_minutes(&x.5),
+            "duration" => x.0 - x.3,
+            "changes" => x.4.len() as i64,
+            _ => {
+                if arrive_by {
+                    -x.3
+                } else {
+                    x.0
+                }
+            }
+        };
+        (primary, if arrive_by { -x.3 } else { x.0 }, x.1)
+    });
     let mut seen = HashSet::new();
     let mut routes:Vec<Value>=options.into_iter().filter(|x|seen.insert(x.2.clone())).take(12)
         .map(|(reach,_,_,leave,changes,legs)| {
             let first=legs[0];let last=*legs.last().unwrap();
             json!({"leave":clock(leave),"finish":clock(reach),"at":leave,"end":reach,
-                "walkIn":first.a.walk,"walkOut":last.b.walk,"duration":(reach-leave+59999)/60000,
+                "walkingMinutes":walking_minutes(&legs),"walkIn":first.a.walk,"walkOut":last.b.walk,"duration":(reach-leave+59999)/60000,
                 "change":changes.first().copied().unwrap_or_default(),"changes":changes,"legs":legs.iter().map(Leg::data).collect::<Vec<_>>()})
         }).collect();
     let walk = walking_option(&d["walking"], at, arrive_by)
@@ -344,6 +364,21 @@ pub fn search(d: &Value) -> Value {
             walking["fastest"] = json!(true);
         }
         routes.insert(index, walking);
+    }
+    match sort {
+        "walking" => routes.sort_by_key(|r| {
+            (
+                r["mode"] == "walk",
+                r["walkingMinutes"].as_i64().unwrap_or_default(),
+            )
+        }),
+        "duration" => routes.sort_by_key(|r| r["duration"].as_i64().unwrap_or(i64::MAX)),
+        "changes" => routes.sort_by_key(|r| {
+            r["legs"]
+                .as_array()
+                .map_or(0, |legs| legs.len().saturating_sub(1))
+        }),
+        _ => {}
     }
     json!({"routes":routes,"fromCount":from.len(),"toCount":to.len(),
         "walkingAvailable":walking_available,

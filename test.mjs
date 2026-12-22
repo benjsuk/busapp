@@ -123,6 +123,22 @@ query.to=board('end','25','pickUpOnly');
 assert.equal(parse('plan',query).routes.length,0);
 assert.equal((await fetchLocal('/api/stops?lat=57&lng=-4&at=invalid')).status,400);
 assert.equal((await fetchLocal('/api/postcode?q=invalid')).status,400);
+
+// A reachable town-centre bus must survive a longer walk from the origin.
+const evening=Date.parse('2026-12-22T22:00:00Z');
+const eveningBoard=(label,time,walk)=>{
+ const feed=board(label,'45',label==='Queensgate'?'pickUpOnly':'setDownOnly');
+ feed.Stops.Stop[0].Name=label;feed.Stops.Stop[0].WalkLeg.LegPath.TotalDistance=walk;
+ const event=feed.Events.Event[0];event.Trip.Service.ServiceNumber='13A';
+ event.ScheduledArrivalTime.value=event.ScheduledDepartureTime.value='2026-12-22T'+time+':00Z';return feed;
+};
+const eveningQuery={at:evening,from:eveningBoard('Queensgate','22:45',1500),to:eveningBoard('Culloden','23:10',225)};
+const eveningPlan=parse('plan',eveningQuery).routes;
+assert.equal(eveningPlan[0].legs[0].line,'13A');assert.equal(eveningPlan[0].walkIn,20);assert.equal(eveningPlan[0].leave,'22:25');
+assert.equal(parse('plan',{...eveningQuery,at:evening+30*60000}).routes.length,0,'Reject a bus if the walk makes it unreachable');
+assert.equal(parse('planningLimits',{}).maxWalkMetres,2000);
+assert.equal((await fetchLocal('/api/stops?lat=57&lng=-4&walk=2000')).status,400);
+assert.equal((await fetchLocal('/api/stops?lat=57&lng=-4&at='+Date.now()+'&walk=99999')).status,400);
 console.log('Future journeys, UK time, boarding and request validation passed');
 const past=parse('stops',board('origin','05','pickUpOnly')).pins[0];
 const oneMinuteLate={id:past.id,departures:past.departures,now:at+360000,vehicles:[{
@@ -170,6 +186,24 @@ assert.equal(parse('plan',walkingQuery).routes[0].finish,'09:10');
 assert.equal(parse('plan',{...walkingQuery,walking:walkResponse(2700)}).routes[0].legs[0].line,'3');
 assert.equal(parse('plan',{at,walking:walkResponse(600),busAvailable:false}).routes[0].mode,'walk');
 assert.equal(parse('plan',{at,walking:{code:'NoRoute'}}).routes.length,0);
+const leastWalking=parse('plan',{...walkingQuery,sort:'walking'}).routes;
+assert.equal(leastWalking[0].legs[0].line,'3');assert.equal(leastWalking.at(-1).mode,'walk');
+assert.equal(parse('plan',{...walkingQuery,sort:'duration'}).routes[0].mode,'walk');
+// Sorting must choose candidates before the 12-result cap, not just reorder it.
+const manyFrom=structuredClone(walkingQuery.from),manyTo=structuredClone(walkingQuery.to);
+manyFrom.Events.Event=[];manyTo.Events.Event=[];
+for(let i=0;i<13;i++){
+ const a=structuredClone(walkingQuery.from.Events.Event[0]),b=structuredClone(walkingQuery.to.Events.Event[0]);
+ a.Trip.TripId=b.Trip.TripId='sort-'+i;
+ b.ScheduledArrivalTime.value=b.ScheduledDepartureTime.value=new Date(at+(25+i)*60000).toISOString();
+ // Last departure has a later arrival but a shorter ride, so duration must retain it.
+ a.ScheduledDepartureTime.value=new Date(at+(5+i*2)*60000).toISOString();
+ manyFrom.Events.Event.push(a);manyTo.Events.Event.push(b);
+}
+const shortest=parse('plan',{at,from:manyFrom,to:manyTo,sort:'duration'}).routes;
+assert.equal(shortest[0].legs[0].tripId,'sort-12');
+console.log('Longer access walks and genuine least-walking/duration ranking passed');
+
 assert.match(parse('walkRequest',{from:{lat:57.48084,lng:-4.22526},to:{lat:57.47975,lng:-4.22353}}),/routed-foot/);
 const windowStart=Date.parse('2026-12-21T09:00:00Z');
 assert.equal(parse('departureWindow',{now:windowStart,at:windowStart}).valid,true);
@@ -273,7 +307,8 @@ const date=local('year')+'-'+String(local('month')).padStart(2,'0')+'-'+String(l
 const departure=local('hour')*3600+local('minute')*60+local('second')-30;
 const councilPattern={id:'012345abcdef',line:'HC1',destination:'End',direction:'outbound',start:'2000-01-01',end:'2099-12-31',calls:[['A','Start',57.477,-4.225,0],['B','End',57.480,-4.220,600]],shape:[[57.477,-4.225],[57.480,-4.220]],trips:[['T1',departure,127]]};
 globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
-globalThis.fetch=async input=>{const url=String(input);if(url.includes('/highland-data/network.json'))return Response.json([councilPattern]);if(url.includes('api.ember.to/v1/gtfs/realtime'))return new Response(new Uint8Array());if(url.includes('/ember-data/calendar.json')||url.includes('/ember-data/trips.json')||url.includes('/ember-data/cell/'))return Response.json({});if(url.includes('stagecoachbus.com')||url.includes('stagecoach-technology.net'))return Response.json({services:[]});throw Error('simulated unavailable upstream')};
+let requestedWalk;
+globalThis.fetch=async (input,options)=>{const url=String(input);if(url.includes('stop-event-query'))requestedWalk=JSON.parse(options.body).Walking.MaxWalkDistance;if(url.includes('/highland-data/network.json'))return Response.json([councilPattern]);if(url.includes('api.ember.to/v1/gtfs/realtime'))return new Response(new Uint8Array());if(url.includes('/ember-data/calendar.json')||url.includes('/ember-data/trips.json')||url.includes('/ember-data/cell/'))return Response.json({});if(url.includes('stagecoachbus.com')||url.includes('stagecoach-technology.net'))return Response.json({services:[]});throw Error('simulated unavailable upstream')};
 try{
  const response=await worker.fetch(new Request('https://busapp.benjs.uk/api/buses?lat=57.48&lng=-4.22'),{}, {waitUntil(){}}),payload=await response.json();
  const estimate=payload.services.find(service=>service.operator==='Highland Council');
@@ -291,6 +326,14 @@ try{
  const tripId='hc-'+councilPattern.id+'-'+day+'-'+departure;
  const routeResponse=await worker.fetch(new Request('https://busapp.benjs.uk/api/journey/'+tripId+'.kml'),{}, {waitUntil(){}});
  assert.equal(routeResponse.status,200);assert.match(await routeResponse.text(),/<LineString>/);
+
+ let planningCacheKey;globalThis.caches.default.put=async key=>{planningCacheKey=key.url};
+ const planAt=Date.now();
+ const wider=await worker.fetch(new Request('https://busapp.benjs.uk/api/stops?lat=57.489&lng=-4.225&at='+planAt+'&walk=2000'),{}, {waitUntil(){}});
+ assert.equal(requestedWalk,2000);assert.ok(planningCacheKey.endsWith('&walk=2000'));
+ assert.ok((await wider.json()).Stops.Stop.some(s=>s.StopLabel==='A'),'Council planning must include a reachable stop beyond the nearby radius');
+ await worker.fetch(new Request('https://busapp.benjs.uk/api/stops?lat=57.489&lng=-4.225&at='+planAt),{}, {waitUntil(){}});
+ assert.equal(requestedWalk,670);assert.ok(!planningCacheKey.includes('&walk=2000'),'Nearby and planning responses must not share cache keys');
  console.log('Highland Council estimated position, direction and route preview passed');
 }finally{globalThis.fetch=savedFetch;if(savedCaches===undefined)delete globalThis.caches;else globalThis.caches=savedCaches}
 execFileSync('python3',['checks/highland-index-fixture.py'],{stdio:'inherit'});

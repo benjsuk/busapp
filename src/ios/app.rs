@@ -853,20 +853,21 @@ fn choose(a: &mut App, p: Value) {
     a.results = Value::Null;
     a.screen = if a.screen == 6 { 7 } else { 1 };
 }
-unsafe fn fetch(p: &Value, at: i64) -> Option<Value> {
+unsafe fn fetch(p: &Value, at: i64, wide: bool) -> Option<Value> {
     let c = pos(p);
     let b = get(&format!(
-        "stops?lat={:.5}&lng={:.5}&at={}",
+        "stops?lat={:.5}&lng={:.5}&at={}&walk={}",
         c.lat,
         c.lng,
-        at / 60000 * 60000
+        at / 60000 * 60000,
+        if wide { planner::MAX_ACCESS_WALK_METRES } else { 670 }
     ))?;
     let v: Value = serde_json::from_slice(&b).ok()?;
     v.get("error").is_none().then_some(v)
 }
-unsafe fn fetch_with_pool(p: &Value, at: i64) -> Option<Value> {
+unsafe fn fetch_with_pool(p: &Value, at: i64, wide: bool) -> Option<Value> {
     let pool = objc_autoreleasePoolPush();
-    let result = fetch(p, at);
+    let result = fetch(p, at, wide);
     objc_autoreleasePoolPop(pool);
     result
 }
@@ -928,13 +929,13 @@ unsafe fn search(s: &mut State) {
             })
         });
         let (start, end, changes) = thread::scope(|scope| {
-            let start = scope.spawn(|| fetch_with_pool(&from, feed_at));
-            let end = scope.spawn(|| fetch_with_pool(&to, feed_at));
+            let start = scope.spawn(|| fetch_with_pool(&from, feed_at, true));
+            let end = scope.spawn(|| fetch_with_pool(&to, feed_at, true));
             let change_jobs = hubs
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(|hub| scope.spawn(|| fetch_with_pool(hub, feed_at)))
+                .map(|hub| scope.spawn(|| fetch_with_pool(hub, feed_at, false)))
                 .collect::<Vec<_>>();
             let start = start.join().unwrap_or(None);
             let end = end.join().unwrap_or(None);

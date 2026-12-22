@@ -447,9 +447,9 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    }
    if(id(from)===id(to))throw Error('Choose two different places.');
    const hubs=preferences.direct?[]:process('interchanges',{from,to});
-   const query=async p=>{
+   const query=async (p,wide=false)=>{
     const feedAt=arriveBy?Math.max(at-8*3600000,Date.now()-45*60000):at;
-    const r=await fetch('/api/stops?lat='+p.lat.toFixed(5)+'&lng='+p.lng.toFixed(5)+'&at='+Math.floor(feedAt/60000)*60000);
+    const r=await fetch('/api/stops?lat='+p.lat.toFixed(5)+'&lng='+p.lng.toFixed(5)+'&at='+Math.floor(feedAt/60000)*60000+(wide?'&walk='+process('planningLimits',{}).maxWalkMetres:''));
     if(!r.ok)throw Error('Timetable unavailable. Try again shortly.');
     return r.json();
    };
@@ -464,7 +464,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     if(!r.ok)throw Error('Walking route unavailable');
     return r.json();
    };
-   const [a,b,c,w]=await Promise.allSettled([query(from),query(to),Promise.allSettled(hubs.map(query)),walking()]);
+   const [a,b,c,w]=await Promise.allSettled([query(from,true),query(to,true),Promise.allSettled(hubs.map(p=>query(p))),walking()]);
    const busAvailable=a.status==='fulfilled'&&b.status==='fulfilled';
    const value=r=>r.status==='fulfilled'?r.value:null;
    if(ticket!==run)return;

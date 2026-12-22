@@ -79,6 +79,9 @@ pub fn model_value(kind: &str, d: &Value) -> Value {
     if kind == "interchanges" {
         return planner::interchanges(&d["from"], &d["to"]);
     }
+    if kind == "planningLimits" {
+        return json!({"maxWalkMetres":planner::MAX_ACCESS_WALK_METRES});
+    }
     if kind == "plan" {
         return planner::search(d);
     }
