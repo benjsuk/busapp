@@ -180,6 +180,7 @@ body[data-accent=forest]{--accent:#007363;--wash:#e1f6ef}
 #page .tripBody .steps{min-height:0;overflow:hidden;padding:0 14px;border-top:0;animation:none}
 #page .itinerary.expanded .steps{padding:12px 14px 14px;border-top:1px solid var(--hairline)}
 #page .steps .primary{margin-bottom:12px;min-height:46px}
+#page .tripBody .steps .minor{width:100%;margin-bottom:12px;min-height:46px;justify-content:center}
 #page .step{border-radius:10px;padding-left:6px;padding-right:6px;gap:12px}
 #page .toward{margin-left:14px;border-left-color:var(--wash)}
 #page .clusterOption{gap:12px;min-height:64px;padding:14px}
