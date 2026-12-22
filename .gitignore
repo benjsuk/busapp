@@ -3,6 +3,7 @@
 /.linker
 
 *DS_Store
+.*test.html
 
 .env
 .env.*
