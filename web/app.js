@@ -46,6 +46,8 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   document.body.dataset.accent=preferences.accent;
   map.setStyle(preferences.style);
  }
+ // Mark the native iOS shell so CSS can avoid shadow clipping at the viewport edge.
+ if(window.webkit?.messageHandlers?.busmapGO||/iPad|iPhone|iPod/.test(navigator.userAgent))document.body.dataset.ios='1';
  style();
  fetch('/places.json').then(r=>r.json()).then(v=>presets=v).catch(()=>{});
  function centre(){return {...map.getCenter(),title:'Map centre'}}
