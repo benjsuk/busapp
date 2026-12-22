@@ -1,4 +1,4 @@
-import {assets} from './assets.mjs';
+import {assets,version} from './assets.mjs';
 // Native desktop requests never receive a Google API key. The public routes
 // validate their inputs and use a Cloudflare rate limiter before upstream calls.
 async function desktop(req,url,env){
@@ -386,6 +386,7 @@ export default {
   const url=new URL(req.url), path=url.pathname;
   if(path.startsWith('/api/desktop/'))return desktop(req,url,env);
   if(req.method!=='GET')return new Response(null,{status:405});
+  if(path==='/api/version')return Response.json({version},{headers:{'Cache-Control':'no-store'}});
   if(path==='/api/maps-sdk'){
    if(!env.GAPI)return new Response(null,{status:503});
    const sdk=new URL('https://maps.googleapis.com/maps/api/js');

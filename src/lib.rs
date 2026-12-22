@@ -9,6 +9,7 @@ mod guide;
 mod ios;
 mod journey;
 mod planner;
+mod shared;
 use serde_json::{json, Value};
 
 pub fn model(input: &str) -> String {
@@ -19,6 +20,9 @@ pub fn model(input: &str) -> String {
 }
 
 pub fn model_value(kind: &str, d: &Value) -> Value {
+    if kind == "sharedJourneyVehicles" {return shared::vehicles(d);}
+    if kind == "sharedJourney" {return shared::normalise(d);}
+    if kind == "sharedJourneyStatus" {return shared::status(d);}
     if kind == "guideBus" {return guide::tracked_bus(d).cloned().unwrap_or(Value::Null);}
     if kind == "guideStatus" {return guide::status(d);}
     if kind == "guideSteps" { return guide::steps(d); }

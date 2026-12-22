@@ -310,7 +310,7 @@ pub fn route(data: &Value) -> Value {
 }
 
 /// Snap a GPS fix onto the published track when it is within plausible jitter.
-fn snap(lat:f64,lng:f64,line:&[[f64;2]])->Option<([f64;2],f64)>{
+pub(crate) fn snap(lat:f64,lng:f64,line:&[[f64;2]])->Option<([f64;2],f64)>{
  let cos=lat.to_radians().cos();
  let mut best:(f64,[f64;2])=(f64::INFINITY,[lat,lng]);
  for pair in line.windows(2){

@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import UIKit
 @_silgen_name("busapp_native_action") private func nativeAction(_ index: UInt)
@@ -232,6 +233,7 @@ private struct SettingsCard: View {
     let data:[String:Any]
     let index:UInt
     let tint:Color
+    @State private var serverVersion="Checking…"
     private var prefs:[String:Any] {data["prefs"] as? [String:Any] ?? [:]}
     private let accents:[Color] = [.init(red:0.08,green:0.34,blue:0.67),.init(red:0.51,green:0.23,blue:0.53),.init(red:0,green:0.45,blue:0.39),.init(red:0.91,green:0.459,blue:0.0745),.init(red:0.27,green:0.34,blue:0.43)]
     private func choice(_ name:String,_ offset:UInt,_ selected:Bool,_ dot:Color?=nil) -> some View {
@@ -265,12 +267,24 @@ private struct SettingsCard: View {
                 toggle("Direct journeys only","direct",10)
             }.background(.white,in:RoundedRectangle(cornerRadius:20)).overlay(RoundedRectangle(cornerRadius:20).strokeBorder(busmapBorder,lineWidth:1))
             Text("Grey markers show last known positions. Times use the UK local time zone.").font(.footnote).foregroundStyle(.secondary)
-            Text("Busmap "+(data["version"] as? String ?? "")).font(.footnote).foregroundStyle(.secondary)
+            VStack(alignment:.leading,spacing:10) {
+                Text("App version "+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown")+" (build "+(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "Unknown")+")")
+                Text("Server version "+serverVersion)
+            }.font(.footnote).foregroundStyle(.secondary)
             HStack(spacing:24) {
                 Link("Support",destination:URL(string:"https://busapp.benjs.uk/support.html")!).frame(minHeight:44)
                 Link("Privacy policy",destination:URL(string:"https://busapp.benjs.uk/privacy.html")!).frame(minHeight:44)
             }.font(.subheadline.weight(.semibold)).tint(tint)
             Text("By BenJS.uk · dev@benjs.uk").font(.footnote).foregroundStyle(.secondary)
+        }.task {
+            do {
+                let request=URLRequest(url:URL(string:"https://busapp.benjs.uk/api/version")!,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:5)
+                let (bytes,response)=try await URLSession.shared.data(for:request)
+                guard (response as? HTTPURLResponse)?.statusCode==200,
+                      let object=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],let version=object["version"] as? String,
+                      version.range(of:"^[0-9]+[.][0-9]+[.][0-9]+$",options:.regularExpression) != nil else{throw URLError(.badServerResponse)}
+                serverVersion=version
+            }catch{serverVersion="Unavailable · offline"}
         }
     }
 }

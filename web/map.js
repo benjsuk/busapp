@@ -287,6 +287,18 @@ window.mountMap = async (load,bearing,process) => {
   }
   return bestError<50?best:null;
  }
+ document.addEventListener('sharedvehicles',({detail:pins})=>{
+  if(!document.body.classList.contains('shared-active'))return;
+  models.buses={message:'Tracking the shared journey',pins:cache.merge('buses',pins,Date.now(),[],bearing)};render();
+ });
+ let sharedDot,sharedPoint;
+ document.addEventListener('sharedposition',({detail:p})=>{
+  if(!p){sharedDot?.remove();sharedDot=null;sharedPoint=null;if(!document.body.classList.contains('shared-active'))kinds.forEach(update);return}
+  if(sharedPoint?.label===p.label&&sharedPoint.point[0]===p.point[0]&&sharedPoint.point[1]===p.point[1])return;
+  sharedPoint=p;
+  if(!sharedDot){sharedDot=L.circleMarker(p.point,{radius:10,color:'#fff',weight:3,fillColor:'#1456ac',fillOpacity:1,dashArray:'3 2'}).addTo(map);sharedDot.bindTooltip(p.label)}
+  else{sharedDot.setLatLng(p.point);sharedDot.setTooltipContent(p.label)}
+ });
  let followedBus=null;
  document.addEventListener('followbus',e=>{followedBus=e.detail});
  document.addEventListener('gofocus',e=>{
@@ -347,7 +359,7 @@ window.mountMap = async (load,bearing,process) => {
    for(const p of models[k]?.pins||[]){
     const guiding=k==='buses'&&p.id===goBusId;
     if(k==='stops'&&(routeFocused||!stopLimit.has(p.id)))continue;
-    if(k==='buses'&&!guiding&&itineraryServices&& !itineraryServices.some(service=>service.line===String(p.line||'').toLowerCase()&&(!service.operator||service.operator===String(p.trip?.operator||'').toLowerCase())))continue;
+    if(k==='buses'&&!guiding&&itineraryServices&& !itineraryServices.some(service=>service.line===String(p.line||'').toLowerCase()&&(!service.operator||service.operator===String(p.trip?.operator||'').toLowerCase())&&(!service.tripId||service.tripId===p.trip?.tripId&&(!service.serviceId||service.serviceId===p.trip?.serviceId)&&Number(p.trip?.lastSeenAtTelemetrySource)>=service.after&&Number(p.trip?.lastSeenAtTelemetrySource)<=service.before)))continue;
     if(k==='buses'&&document.body.classList.contains('go-active')&&goBusId&&p.id!==goBusId)continue;
     if(k==='buses'&&p.stale&&!preferences.stale&&p.id!==selected&&!guiding)continue;
     if(p.id!==selected&&!guiding&&(!enabled||search&&![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search)))continue;
@@ -394,7 +406,7 @@ window.mountMap = async (load,bearing,process) => {
    const dest=(departure.destination||"").toLowerCase();
    const pattern=dest&&[...patterns.entries()].find(([k])=>k.startsWith(departure.serviceId+"|")&&k.split("|")[1].toLowerCase().includes(dest))?.[1];
    const trip=departure.tripId?.startsWith('ember-')?{kmlUrl:departure.tripId+'.kml'}:departure.routeRef?{kmlUrl:departure.routeRef,fallbackKml:pattern?.kmlUrl}:pattern;
-   active={planned:true,trip,line:departure.line,title:departure.destination};
+   active={planned:true,trip:{...trip,tripId:departure.tripId,serviceId:departure.serviceId,operator:departure.operator,scheduledDepartureAt:departure.scheduled},lat:origin.lat,lng:origin.lng,line:departure.line,title:departure.destination};
   }
   const detail=$('#detail'),rows=$('#rows');
   if(!active&&!detail.hidden)sheet.close();
@@ -434,7 +446,7 @@ window.mountMap = async (load,bearing,process) => {
   if(h.innerHTML!==heading.innerHTML)h.replaceChildren(...heading.childNodes);
  }
  async function update(k){
-  if(document.hidden)return;
+  if(document.hidden||document.body.classList.contains('shared-active'))return;
   if(k==='buses'&&document.body.classList.contains('go-active')&&!new URLSearchParams(location.search).has('demo'))return;
   if(inFlight[k]){pending[k]=true;return}
   inFlight[k]=true;pending[k]=false;
@@ -454,7 +466,7 @@ window.mountMap = async (load,bearing,process) => {
  }
  async function showJourney(segments,follow){
   clearItinerary();
-  itineraryServices=segments.filter(s=>s.mode==='bus').map(s=>({line:String(s.line||'').toLowerCase(),operator:String(s.operator||'').toLowerCase()}));
+  itineraryServices=segments.filter(s=>s.mode==='bus').map(s=>({line:String(s.line||'').toLowerCase(),operator:String(s.operator||'').toLowerCase(),tripId:s.sharedId?s.tripId:null,serviceId:s.serviceId,after:s.after,before:s.before}));
   if(follow){goLines=[];goWalkLines=[];goWalkFitted=false;}
   const controller=new AbortController();itineraryRequest=controller;
   itineraryStatus.hidden=false;itineraryText.textContent='Loading journey…';render();
@@ -472,7 +484,7 @@ window.mountMap = async (load,bearing,process) => {
   for(const segment of segments){
    if(controller.signal.aborted)return;
    try{
-    let preview;
+    let preview,sharedXml;
     if(segment.mode==='walk'){
      const wait=Math.max(0,1000-(Date.now()-lastWalk));if(wait)await new Promise(r=>setTimeout(r,wait));
      if(controller.signal.aborted)return;
@@ -482,10 +494,11 @@ window.mountMap = async (load,bearing,process) => {
     }else{
      if(!segment.key)throw Error();
      if(new URLSearchParams(location.search).has('demo')&&segment.key==='00000000-0000-4000-8000-000000000001'){const route=await load('journey',{},segment.key);preview={line:route.line,stops:route.rows.map(r=>({name:r.name,point:r.point}))}}else{const r=await fetch('/api/journey/'+segment.key,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error();
-     preview=process('segmentPreview',{segment,xml:await r.text()});}
+     sharedXml=await r.text();preview=process('segmentPreview',{segment,xml:sharedXml});}
     }
     if(controller.signal.aborted)return;
     if(preview.line.length<2)throw Error();
+    if(segment.sharedId&&!controller.signal.aborted)document.dispatchEvent(new CustomEvent('sharedgeometry',{detail:{id:segment.sharedId,stepIndex:segment.stepIndex,line:preview.line,xml:sharedXml}}));
     if(follow&&segment.mode==='bus')goLines.push(preview.line);
     if(follow&&segment.mode==='walk')goWalkLines.push(preview.line);
     const ink=segment.mode==='walk'?routePalette.walk:segment.operator==='Highland Council'?'#000000':colour(segment.line);
@@ -567,5 +580,5 @@ window.mountMap = async (load,bearing,process) => {
  map.on('dragstart zoomstart',cancelLocate);
  map.getContainer().addEventListener('pointerdown',cancelLocate,{passive:true});
  $('#locate').onclick=()=>locate(false);
- if(preferences.auto)locate(true);
+ if(preferences.auto&&!location.hash.startsWith('#journey='))locate(true);
 };

@@ -354,3 +354,25 @@ assert.equal(matching({tripId:'one',serviceId:'service'}),undefined);
 staleBus.stale=false;
 assert.equal(matching({tripId:'one',serviceId:'service'}),staleBus);
 console.log('Live-route failure and stale-vehicle timetable fallback passed');
+
+// Portable sharing uses the same Rust implementation in native and WASM.
+const shareStart=Date.parse('2026-12-22T12:00:00Z');
+const sharedPayload={v:1,steps:[{mode:'ride',title:'Inbhir Nis · Café',at:shareStart+1200000,duration:1200000,point:{lat:57.48,lng:-4.22,title:'Alight'},boardingPoint:{lat:57.48,lng:-4.24,title:'Board'},tripId:'share-1',serviceId:'s',routeRef:'sc-share.kml'}],position:{lat:57.5,lng:-4.3}};
+const portable=parse('sharedJourney',sharedPayload);
+assert.equal(portable.steps[0].title,sharedPayload.steps[0].title);
+assert.equal(portable.position,undefined);
+assert.equal(portable.segments[0].key,'sc-share');
+assert.equal(portable.segments[0].tripId,'share-1');
+assert.ok(parse('sharedJourney',{v:2,steps:[]}).error);
+const tracking=parse('sharedJourneyStatus',{journey:sharedPayload,now:shareStart+600000,geometry:{0:[[57.48,-4.24],[57.48,-4.22]]},buses:[]});
+assert.equal(tracking.etaMinutes,10);
+assert.equal(tracking.positionSource,'Estimated progress');
+assert.equal(tracking.position[1],-4.23);
+console.log('Shared itinerary portability, private-state exclusion and expected tracking passed');
+const versionReply=await fetchLocal('/api/version');
+assert.equal(versionReply.status,200);
+assert.equal(versionReply.headers.get('cache-control'),'no-store');
+assert.equal((await versionReply.json()).version,parse('version',null));
+const relevant=parse('sharedJourneyVehicles',{journey:sharedPayload,buses:[{trip:{tripId:'other',serviceId:'s'}},{trip:{tripId:'share-1',serviceId:'s',lastSeenAtTelemetrySource:shareStart}}]});
+assert.equal(relevant.length,1);assert.equal(relevant[0].trip.tripId,'share-1');
+console.log('Independent server version and matching shared-journey telemetry passed');

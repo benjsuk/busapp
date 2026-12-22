@@ -23,6 +23,7 @@ function colour(line,operator){
 }
 function colourText(line,operator){if(operator==='Highland Council')return '#000000';if(!serviceText.has(line))serviceText.set(line,resolveText(line));return serviceText.get(line)}
 Object.assign(symbols,{
+ share:'M12 16V3M7 8L12 3L17 8M5 13V21H19V13',
  list:'M4 6H5M9 6H21M4 12H5M9 12H21M4 18H5M9 18H21',
  map:'M3 5L9 3L15 5L21 3V19L15 21L9 19L3 21ZM9 3V19M15 5V21',
  heart:'M12 21L4 13C-3 5 7 0 12 7C17 0 27 5 20 13Z',

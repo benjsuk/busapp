@@ -2,6 +2,7 @@ const preferences={auto:true,stale:true,direct:false,style:'simple',accent:'ocea
 function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopSelection,cancelLocate,apply,showJourney}){
  const $=s=>document.querySelector(s),page=$('#page'),tabs=$('#tabs');
  const el=(tag,cls='',text='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;return n};
+ const setText=(node,value)=>{const text=String(value);if(node.textContent!==text)node.textContent=text};
  const btn=(label,fn,symbol,cls='')=>{
   const b=el('button',cls,label);b.type='button';b.onclick=fn;
   if(symbol)b.prepend(icon(symbol));return b;
@@ -13,6 +14,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  Object.assign(preferences,get('settings',{}));
  const places=get('places',[]),journeys=get('journeys',[]);
  let planInfo=null,lastWalkRequest=0;
+ let sharedWatcher=null,sharedTimer,serverVersionRequest,pendingSharedLink=false;
  let presets=[],tab='Map',from=null,to=null,when='',arriveBy=false,run=0,shown=[],expanded=-1,sort='arrival',planArgs=null;
  let plannerWorker=null,plannerSequence=0,planCalculation=0;
  const plannerRequests=new Map();
@@ -60,6 +62,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  }
  compactLayout.addEventListener('change',syncLayout);
  function show(name){
+  if(sharedWatcher&&name!=='Map')stopShared();
   tab=name;run++;if(!document.body.classList.contains('go-active'))stopSelection();if(name!=='Map')cancelLocate();
   document.body.classList.remove('picking');$('#pick').hidden=true;
   page.hidden=name==='Map';syncLayout();
@@ -271,7 +274,14 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    input.onchange=()=>{preferences[key]=input.checked;put('settings',preferences);apply();if(key==='direct')shown=[]};
    line.append(input);box.append(line);
   }
-  page.append(box,el('p','hint','Grey markers show last known positions. Times use the UK local time zone.'),el('p','hint','Busmap '+process('version',null)));
+  page.append(box,el('p','hint','Grey markers show last known positions. Times use the UK local time zone.'));
+  section('Versions');
+  const native=window.busmapNativeApp;
+  const appVersion=native?.version?native.version+' (build '+native.build+')':window.webkit?.messageHandlers?.busmapGO?'Available after an iOS app update':process('version',null)+' · web app';
+  const versions=el('div','options'),appRow=el('p','versionRow'),serverRow=el('p','versionRow'),serverValue=el('strong','','Checking…');
+  appRow.append(el('span','','App version'),el('strong','',appVersion));serverRow.append(el('span','','Server version'),serverValue);versions.append(appRow,serverRow);page.append(versions);
+  serverVersionRequest??=fetch('/api/version',{cache:'no-store',signal:AbortSignal.timeout(5000)}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{if(!/^\d+\.\d+\.\d+$/.test(data.version))throw Error();return data.version}).finally(()=>serverVersionRequest=null);
+  serverVersionRequest.then(version=>serverValue.textContent=version).catch(()=>serverValue.textContent='Unavailable · offline');
   const links=el('div','choices');
   for(const [label,path] of [['Support','support.html'],['Privacy policy','privacy.html']]){
    const link=el('a','choice',label);link.href='/'+path;link.target='_blank';link.rel='noopener';link.style.cssText='display:flex;align-items:center;justify-content:center;min-height:44px;text-decoration:none';links.append(link);
@@ -503,6 +513,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     const body=el('div','tripBody');body.id='trip-body-'+i;body.inert=i!==expanded;body.setAttribute('aria-hidden',String(i!==expanded));
     const trip=el('div','steps');
     trip.append(btn('Let’s go',()=>{const segments=process('mapSegments',{route:r,from,to,go:true});startGuide(process('guideSteps',{route:r,from,to}),segments)},'location','primary'));
+    trip.append(btn('Share journey',()=>shareSteps(process('guideSteps',{route:r,from,to})),'share','minor'));
     trip.append(btn('Show journey on map',()=>{const segments=process('mapSegments',{route:r,from,to});show('Map');cancelLocate();showJourney(segments)},'map','primary'));
     const step=(sym,text,p)=>{
      const n=p?btn(text,()=>move(p),sym,'step'):el('div','step',text);
@@ -538,7 +549,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  }
  let ignoreGuideClick=0;
  const guideCard=el('section','goCard');guideCard.hidden=true;guideCard.setAttribute('aria-label','Active journey');document.body.append(guideCard);
- function stopGuide(notify=true){if(notify&&guide)sendNativeGO("end",{id:guide.id});document.body.classList.remove('go-active');document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));stopSelection();document.dispatchEvent(new CustomEvent('followbus',{detail:null}));if(window.speechSynthesis)speechSynthesis.cancel();guide=null;guideRefresh=null;guideFetchController?.abort();guideFetchController=null;guideFetching=false;guideBuses=[];guideTracked=null;guidePosition=null;guideFetchAt=0;guideAutoSince=0;guideLastAlert='';guideRideIndex=-1;guideRideTotal=0;guideCard.hidden=true;guideCard.classList.remove('expanded');if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{}}
+ function stopGuide(notify=true){if(notify&&guide)sendNativeGO("end",{id:guide.id});document.body.classList.remove('go-active');document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));stopSelection();document.dispatchEvent(new CustomEvent('followbus',{detail:null}));if(window.speechSynthesis)speechSynthesis.cancel();guide=null;guideRefresh=null;guideFetchController?.abort();guideFetchController=null;guideFetching=false;guideBuses=[];guideTracked=null;guidePosition=null;guideFetchAt=0;guideAutoSince=0;guideLastAlert='';guideRideIndex=-1;guideRideTotal=0;guideCard.hidden=true;guideCard.classList.remove('expanded');if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{};if(notify&&pendingSharedLink){pendingSharedLink=false;setTimeout(openSharedLink,0)}}
  function setGuideExpanded(expanded){
   guideCard.classList.toggle('expanded',expanded);
   const grab=guideCard.querySelector('.goGrab');if(grab){grab.setAttribute('aria-expanded',String(expanded));grab.textContent=expanded?'Collapse journey':'Expand journey'}
@@ -582,7 +593,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   guideCard.append(grab);
   if(!step){sendNativeGO('end',{id:guide.id});try{storage?.removeItem('active-guide')}catch{};const done=el('div','goDone'),badge=el('span','goDoneBadge');badge.append(icon('check'));done.append(badge,el('strong','goDoneTitle','You made it!'),el('p','goDoneText','That’s the whole journey. See you next time.'));guideCard.append(done,btn('Finish journey',()=>stopGuide(),'check','goFinish'));return}
   const end=btn('',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round');end.setAttribute('aria-label','End journey');
-  const top=el('div','goTop');top.append(el('small','goKicker','Step '+(guide.index+1)+' of '+guide.steps.length+(step.line?' · Line '+step.line:'')),end);guideCard.append(top);
+  const top=el('div','goTop'),tools=el('div','goTop');const share=btn('',()=>shareSteps(guide.steps),'share','round');share.ariaLabel='Share journey';tools.append(share,end);top.append(el('small','goKicker','Step '+(guide.index+1)+' of '+guide.steps.length+(step.line?' · Line '+step.line:'')),tools);guideCard.append(top);
   const title=el('strong','goTitle',step.title);title.setAttribute('aria-live','polite');const heading=el('div','goHeading');heading.append(title,el('p','goDetail',step.detail));guideCard.append(heading);dragHandle(heading);
   if(step.tripId){
    const vehicle=btn('',()=>{if(!guideTracked)return;show('Map');map.panTo([guideTracked.lat,guideTracked.lng]);},null,'goVehicle');
@@ -608,8 +619,8 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   if(!guide||state?.id!==guide.id||!Number.isInteger(state.index)||state.index<=guide.index||state.index>guide.steps.length)return;
   guide.index=state.index;guide.hint='';guideAutoSince=0;drawGuide();
  });
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){sendNativeGO('ready',{empty:!guide});guideFetchAt=0;guideRefresh?.();}});
- function startGuide(steps,segments,index=0,id=null,voice=false){stopGuide(!id);if(id)guideVoice=voice;restoringGuide=!!id;guide={id:id||crypto.randomUUID(),steps,index,hint:'',segments};show('Map');cancelLocate();showJourney(segments,true);guideCard.hidden=false;document.body.classList.add('go-active');drawGuide();
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){sendNativeGO('ready',{empty:!guide&&!sharedWatcher});guideFetchAt=0;guideRefresh?.();}});
+ function startGuide(steps,segments,index=0,id=null,voice=false){pendingSharedLink=false;if(location.hash.startsWith('#journey='))history.replaceState(null,'',location.pathname+location.search);stopShared();stopGuide(!id);if(id)guideVoice=voice;restoringGuide=!!id;guide={id:id||crypto.randomUUID(),steps,index,hint:'',segments};show('Map');cancelLocate();showJourney(segments,true);guideCard.hidden=false;document.body.classList.add('go-active');drawGuide();
 
   navigator.wakeLock?.request('screen').then(lock=>wakeLock=lock).catch(()=>{});
   const refresh=()=>{if(!guide)return;const step=guide.steps[guide.index];if(!step)return;
@@ -658,7 +669,98 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   };guideRefresh=refresh;guideTimer=setInterval(refresh,1000);refresh();
   if(navigator.geolocation)guideWatch=navigator.geolocation.watchPosition(({coords:c})=>{guidePosition={lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,speed:c.speed,time:Date.now()};document.dispatchEvent(new CustomEvent('goposition',{detail:guidePosition}));refresh()},()=>{guidePosition=null;refresh()},{enableHighAccuracy:true,maximumAge:0,timeout:15000});
  }
- try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps,saved.segments,saved.index,saved.id||crypto.randomUUID(),!!saved.voice),0);else sendNativeGO('ready',{empty:true})}catch{}
+ async function shareSteps(steps){
+  const journey=process('sharedJourney',{v:1,steps});
+  if(journey.error||!Array.isArray(journey.steps)||!journey.steps.length){toast('This journey needs confirmed times before it can be shared');return}
+  const bytes=new TextEncoder().encode(JSON.stringify({v:1,steps:journey.steps}));
+  const encoded=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+  if(encoded.length>32000){toast('This journey is too long to share as one link');return}
+  const url=location.origin+location.pathname+(new URLSearchParams(location.search).has('demo')?'?demo':'')+'#journey='+encoded;
+  if(window.busmapNativeShare&&nativeGO)try{nativeGO.postMessage({kind:'share',url});return}catch{}
+  if(navigator.share)try{await navigator.share({title:'Follow my journey · Busmap',text:'See my expected journey progress and arrival time.',url});return}catch(error){if(error.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(url);toast('Journey link copied · includes your route, not live phone location');return}catch{}
+  const dialog=el('dialog','shareDialog'),title=el('h2','','Share this journey'),field=el('textarea');
+  title.id='shareLinkTitle';dialog.setAttribute('aria-labelledby',title.id);field.value=url;field.readOnly=true;field.ariaLabel='Journey link';
+  dialog.append(title,el('p','','This link includes journey locations and times. Progress is estimated from buses and timetables.'),field,btn('Close',()=>{dialog.close();dialog.remove()},'close','primary'));
+  document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();field.focus();field.select();
+ }
+ function stopShared(clear=true){
+  if(!sharedWatcher)return;
+  sharedWatcher.controller?.abort();clearInterval(sharedTimer);sharedTimer=null;
+  sharedWatcher.card.remove();sharedWatcher=null;document.body.classList.remove('shared-active');
+  document.dispatchEvent(new CustomEvent('sharedposition',{detail:null}));stopSelection();
+  if(clear&&location.hash.startsWith('#journey='))history.replaceState(null,'',location.pathname+location.search);
+ }
+ function openSharedLink(){
+  if(!location.hash.startsWith('#journey='))return;
+  if(guide){pendingSharedLink=true;toast('End GO to view this shared journey');return}
+  let journey;
+  try{
+   const encoded=location.hash.slice(9);if(encoded.length>32000||!/^[A-Za-z0-9_-]+$/.test(encoded))throw Error();
+   const binary=atob(encoded.replaceAll('-','+').replaceAll('_','/'));
+   journey=process('sharedJourney',JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(binary,c=>c.charCodeAt(0)))));
+   if(journey.error||!Array.isArray(journey.steps)||!Array.isArray(journey.segments))throw Error();
+  }catch{toast('This journey link is invalid or unsupported');history.replaceState(null,'',location.pathname+location.search);return}
+  stopShared(false);show('Map');cancelLocate();
+  const card=el('section','goCard sharedCard');card.setAttribute('aria-label','Shared journey tracking');
+  const watcher={journey,card,id:crypto.randomUUID(),buses:[],geometry:{},xmls:{},routes:{},routeStamps:{},hasBus:journey.steps.some(s=>s.mode==='ride'),pending:false,lastPoll:0,position:null};sharedWatcher=watcher;
+  let ignoreSharedClick=0;
+  const grab=btn('Expand shared journey',()=>{if(performance.now()<ignoreSharedClick)return;const expanded=card.classList.toggle('expanded');grab.setAttribute('aria-expanded',String(expanded));grab.ariaLabel=expanded?'Collapse shared journey':'Expand shared journey'},null,'goGrab');grab.setAttribute('aria-expanded','false');
+  let touch;
+  grab.onpointerdown=e=>{touch={id:e.pointerId,y:e.clientY};grab.setPointerCapture(e.pointerId)};
+  grab.onpointerup=e=>{if(touch?.id!==e.pointerId)return;const dy=e.clientY-touch.y;touch=null;if(Math.abs(dy)>30){ignoreSharedClick=performance.now()+400;card.classList.toggle('expanded',dy<0);grab.setAttribute('aria-expanded',String(dy<0));}};
+  grab.onpointercancel=()=>touch=null;
+  const top=el('div','goTop'),tools=el('div','goTop'),share=btn('',()=>shareSteps(journey.steps),'share','round'),close=btn('',()=>stopShared(),'close','round');share.ariaLabel='Share journey';close.ariaLabel='Close shared journey';tools.append(share,close);top.append(el('small','goKicker','Shared journey'),tools);
+  const title=el('strong','goTitle','Following the journey'),eta=el('p','goDetail'),hint=el('p','goHint'),progress=el('div','goProgress'),bar=el('i');progress.append(bar);
+  eta.setAttribute('aria-live','polite');eta.setAttribute('aria-atomic','true');
+  const controls=el('div','goActions');controls.append(btn('Expected position',()=>{if(watcher.position)map.panTo(watcher.position)},'location'),btn('Take this journey',()=>{const steps=journey.steps,segments=journey.segments;stopShared();startGuide(steps,segments,watcher.state?.index||0)},'route','primary'));
+  const timeline=el('ol','goTimeline');
+  journey.steps.forEach(s=>{const row=el('li');row.append(el('strong','',s.title),el('small','',process('departureLabel',s.at)));timeline.append(row)});
+  card.append(grab,top,title,eta,hint,progress,controls,el('p','sharedPrivacy','Expected progress from live buses and schedules · not the traveller’s live phone location'),timeline);
+  document.body.append(card);document.body.classList.add('shared-active');
+  const dateFormat=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short',year:'numeric'});
+  const clockFormat=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}),clock=ms=>clockFormat.format(ms);
+  const refresh=()=>{
+   if(sharedWatcher!==watcher||document.hidden)return;
+   for(const step of journey.steps){
+    const ref=step.routeRef,xml=watcher.xmls[ref];if(step.mode!=='ride'||!xml)continue;
+    const tracked=process('guideBus',{step,buses:watcher.buses}),trip=tracked?.trip||tracked||{};
+    const stamp=String(trip.lastSeenAtTelemetrySource||'schedule');
+    if(watcher.routeStamps[ref]!==stamp){
+     const route=process('journey',{trip,xml});watcher.routes[ref]={rows:route.rows,next:route.next};watcher.routeStamps[ref]=stamp;
+    }
+   }
+   const state=process('sharedJourneyStatus',{journey,now:Date.now(),buses:watcher.buses,geometry:watcher.geometry,routes:watcher.routes});
+   const step=state.step;if(!step)return;watcher.state=state;top.firstChild.textContent='Shared journey · '+dateFormat.format(state.intervals[0].start);
+   setText(title,state.complete?'Expected arrival reached':state.upcoming?'Journey starts '+clock(state.intervals[0].start):step.mode==='board'?'Waiting for the '+(step.line||'bus'):step.title);
+   setText(eta,state.connectionRisk?'Connection at risk · arrival needs checking':state.complete?'Expected arrival '+clock(state.arrivalAt):state.upcoming&&state.intervals[0].start-Date.now()>21600000?'Arriving '+process('departureLabel',state.arrivalAt):'Arriving around '+clock(state.arrivalAt)+' · '+state.etaMinutes+' min');
+   setText(hint,(state.position?state.positionSource:'Route position unavailable')+' · '+(state.complete?'expected destination':state.source==='Scheduled'?'timetable ETA':state.source+' ETA')+(state.asOf?' · as of '+clock(state.asOf):''));
+   const width=Math.round(state.progress*100)+'%';if(bar.style.width!==width)bar.style.width=width;
+   [...timeline.children].forEach((row,i)=>{row.className=i===state.index?'current':i<state.index?'done':'';row.setAttribute('aria-current',i===state.index?'step':'false');const interval=state.intervals[i],text=(interval.source==='Scheduled'?'Scheduled ':'Expected ')+clock(interval.end);if(row.lastChild.textContent!==text)row.lastChild.textContent=text;});
+   watcher.position=state.position;controls.firstChild.disabled=!state.position;
+   document.dispatchEvent(new CustomEvent('sharedposition',{detail:state.position?{point:state.position,label:state.positionSource}:null}));
+   if(watcher.hasBus&&!watcher.pending&&!state.complete&&(!state.upcoming||state.intervals[0].start-Date.now()<7200000)&&Date.now()-watcher.lastPoll>=5000){
+    watcher.lastPoll=Date.now();watcher.pending=true;
+    const point=state.position||[step.point.lat,step.point.lng];
+    const controller=new AbortController();watcher.controller=controller;const timeout=setTimeout(()=>controller.abort(),10000);
+    fetch('/api/buses?lat='+point[0].toFixed(4)+'&lng='+point[1].toFixed(4)+'&go=1',{cache:'no-store',signal:controller.signal})
+     .then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{if(sharedWatcher===watcher){watcher.buses=process('sharedJourneyVehicles',{journey,buses:process('buses',data).pins});document.dispatchEvent(new CustomEvent('sharedvehicles',{detail:watcher.buses}));refresh()}})
+     .catch(()=>{}).finally(()=>{clearTimeout(timeout);watcher.pending=false;});
+   }
+  };
+  watcher.refresh=refresh;sharedTimer=setInterval(refresh,1000);
+  showJourney(journey.segments.map(s=>({...s,sharedId:watcher.id})),false);refresh();
+ }
+ document.addEventListener('sharedgeometry',({detail:d})=>{
+  const watcher=sharedWatcher;if(!watcher||d.id!==watcher.id)return;
+  watcher.geometry[d.stepIndex]=d.line;
+  const step=watcher.journey.steps[d.stepIndex];if(d.xml&&step?.routeRef)watcher.xmls[step.routeRef]=d.xml;
+  watcher.refresh();
+ });
+ window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#journey='))openSharedLink();else stopShared(false)});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sharedWatcher){sharedWatcher.lastPoll=0;sharedWatcher.refresh()}});
+
+ if(location.hash.startsWith('#journey='))setTimeout(openSharedLink,0);else try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps,saved.segments,saved.index,saved.id||crypto.randomUUID(),!!saved.voice),0);else sendNativeGO('ready',{empty:true})}catch{}
  const selectActions=p=>{
   actions.hidden=false;actions.replaceChildren();if(p.line){
    actions.append(btn('Follow',()=>{show('Map');map.panTo([p.lat,p.lng]);document.dispatchEvent(new CustomEvent('followbus',{detail:p.id}))},'location'),btn('GO',()=>{
@@ -668,7 +770,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     for(const row of journey.rows.slice(journey.next??0)){
      choices.append(btn(row.name,()=>{
       const to={title:row.name,lat:row.point[0],lng:row.point[1]},from={title:'Current bus location',lat:current.lat,lng:current.lng};
-      const route={legs:[{line:current.line,serviceId:current.trip.serviceId,tripId:current.trip.tripId,operator:current.trip.operator,destination:current.title,from,to,start:Date.now(),end:row.scheduled,depart:'Now',arrive:row.time||'See timetable',routeRef:current.trip.kmlUrl?.split('/').pop()}]};
+      const route={legs:[{line:current.line,serviceId:current.trip.serviceId,tripId:current.trip.tripId,operator:current.trip.operator,destination:current.title,from,to,start:current.planned?current.trip.scheduledDepartureAt:Date.now(),end:row.scheduled,depart:'Now',arrive:row.time||'See timetable',routeRef:current.trip.kmlUrl?.split('/').pop()}]};
       startGuide(process('guideSteps',{route,to}).slice(2,3),process('mapSegments',{route,from,to,go:true}));
      },'stop','option'));
     }page.append(choices);

@@ -24,7 +24,13 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true
+        let appInfo=["version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown",
+                     "build":Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "Unknown"]
+        if let data=try? JSONSerialization.data(withJSONObject:appInfo),let json=String(data:data,encoding:.utf8){
+            configuration.userContentController.addUserScript(WKUserScript(source:"window.busmapNativeApp="+json,injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        }
         configuration.userContentController.add(self, name:"busmapGO")
+        configuration.userContentController.addUserScript(WKUserScript(source:"window.busmapNativeShare=true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         configuration.userContentController.add(self, name:"busmapLocation")
         configuration.userContentController.addUserScript(WKUserScript(source:Self.locationScript,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         webView = WKWebView(frame:.zero,configuration:configuration)
@@ -152,6 +158,16 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             return
         }
         guard message.name=="busmapGO" else{return}
+        if kind=="share" {
+            guard let value=body["url"] as? String,value.utf8.count<40000,
+                  let url=URL(string:value),trusted(url),url.fragment?.hasPrefix("journey=")==true,
+                  presentedViewController == nil else{return}
+            let sheet=UIActivityViewController(activityItems:[url],applicationActivities:nil)
+            sheet.popoverPresentationController?.sourceView=view
+            sheet.popoverPresentationController?.sourceRect=CGRect(x:view.bounds.midX,y:view.bounds.midY,width:1,height:1)
+            present(sheet,animated:true)
+            return
+        }
         let defaults=UserDefaults.standard
         let go=GOPlatform.shared
         if kind=="ready" {

@@ -95,3 +95,7 @@ Cloudflare. The local deployment script syncs Carbon before updating the Worker.
 On Carbon or another machine with Wrangler logged in, run `scripts/deploy-web.sh --bump`. This increments the shared Rust, native iOS and Windows versions, builds and packs the web app, and deploys the existing Cloudflare Worker. Use `--bump-minor` for a new feature release. Commit the updated version files with the app changes. GitHub Actions will publish a version change automatically when the repository has a Cloudflare Workers Scripts write token in the `CLOUDFLARE_API_TOKEN` Actions secret.
 
 The journey map displays published bus tracks clipped to boarding and alighting stops, and pedestrian routes requested on selection. Unavailable segments remain undrawn.
+
+### Share a journey
+
+Use **Share journey** in an expanded plan or the share icon in GO to send a link to the exact itinerary. Recipients can follow expected progress and a refreshing ETA, including walking and connections, without sharing anyone’s phone GPS. [Behaviour, privacy and validation](docs/shared-journeys.md). iOS Settings shows the installed app/build and current server versions separately.

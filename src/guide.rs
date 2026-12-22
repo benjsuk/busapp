@@ -1,7 +1,12 @@
 //! Shared active journey instructions for native and web clients.
 use serde_json::{json,Value};
 pub fn steps(d:&Value)->Value {
- let route=&d["route"];let mut steps=vec![];let walk_out=route["walkOut"].as_i64().unwrap_or(0).max(0);
+ let route=&d["route"];
+ if route["mode"]=="walk"{
+  let duration=route["end"].as_i64().zip(route["at"].as_i64()).map_or(0,|(end,start)|(end-start).max(0));
+  return json!([{"mode":"walk","walkOrigin":d["from"],"point":d["to"],"at":route["end"],"duration":duration,"walkMinutes":(duration+59999)/60000,"title":format!("Walk to {}",d["to"]["title"].as_str().unwrap_or("your destination")),"detail":"Walking journey","action":"Made it"}]);
+ }
+ let mut steps=vec![];let walk_out=route["walkOut"].as_i64().unwrap_or(0).max(0);
  for (i,leg) in route["legs"].as_array().into_iter().flatten().enumerate(){
   let origin=if i==0{&d["from"]}else{&route["legs"][i-1]["to"]};
   let walk=if i==0{route["walkIn"].as_i64()}else{walk_minutes(origin,&leg["from"])};
@@ -27,9 +32,10 @@ fn walk_minutes(from:&Value,to:&Value)->Option<i64>{
  let metres=111195.*((a-x).powi(2)+((b-y)*a.to_radians().cos()).powi(2)).sqrt();
  Some((metres*1.25/75.).ceil() as i64)
 }
-pub fn tracked_bus<'a>(d:&'a Value)->Option<&'a Value>{
- let step=&d["step"];let id=step["tripId"].as_str().filter(|id|!id.is_empty())?;
- d["buses"].as_array()?.iter().filter(|b|{
+pub fn tracked_bus<'a>(d:&'a Value)->Option<&'a Value>{tracked_for_step(&d["step"],&d["buses"])}
+pub(crate) fn tracked_for_step<'a>(step:&Value,buses:&'a Value)->Option<&'a Value>{
+ let id=step["tripId"].as_str().filter(|id|!id.is_empty())?;
+ buses.as_array()?.iter().filter(|b|{
   let trip=b.get("trip").unwrap_or(b);
   trip["tripId"]==id&&step["serviceId"].as_str().filter(|s|!s.is_empty()).is_none_or(|service|trip["serviceId"]==service)
  }).max_by_key(|b|{let trip=b.get("trip").unwrap_or(b);trip["lastSeenAtTelemetrySource"].as_i64().or_else(||trip["lastSeenAtTelemetrySource"].as_str()?.parse().ok()).unwrap_or_default()})
