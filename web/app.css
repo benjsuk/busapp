@@ -361,3 +361,8 @@ html[data-native-edge-to-edge] #systemTop span:nth-child(3){-webkit-backdrop-fil
  html[data-native-edge-to-edge] #systemTop span{backdrop-filter:none;-webkit-backdrop-filter:none}
  html[data-native-edge-to-edge] #tabs{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
 }
+/* Own the top safe area in the sticky header once, never as a sticky offset. */
+@media(max-width:600px){
+ html[data-native-edge-to-edge] #page{padding-top:0;scroll-padding-top:calc(var(--system-top) + 100px)}
+ html[data-native-edge-to-edge] #page .pagehead{top:0;padding-top:calc(var(--system-top) + 22px)}
+}
