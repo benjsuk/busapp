@@ -14,6 +14,8 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private let journeyKey = "busmap-shell-journey"
     private var loadingError = false
 
+    override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         overrideUserInterfaceStyle = .light
@@ -30,7 +32,7 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             configuration.userContentController.addUserScript(WKUserScript(source:"window.busmapNativeApp="+json,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         }
         configuration.userContentController.add(self, name:"busmapGO")
-        configuration.userContentController.addUserScript(WKUserScript(source:"window.busmapNativeShare=true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        configuration.userContentController.addUserScript(WKUserScript(source:"window.busmapNativeShare=true;window.busmapNativeEdgeToEdge=true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         configuration.userContentController.add(self, name:"busmapLocation")
         configuration.userContentController.addUserScript(WKUserScript(source:Self.locationScript,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         webView = WKWebView(frame:.zero,configuration:configuration)
@@ -45,8 +47,8 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         NSLayoutConstraint.activate([
             webView.leadingAnchor.constraint(equalTo:view.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo:view.trailingAnchor),
-            webView.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor),
-            webView.bottomAnchor.constraint(equalTo:view.safeAreaLayoutGuide.bottomAnchor)
+            webView.topAnchor.constraint(equalTo:view.topAnchor),
+            webView.bottomAnchor.constraint(equalTo:view.bottomAnchor)
         ])
         NotificationCenter.default.addObserver(self,selector:#selector(foreground),name:UIApplication.didBecomeActiveNotification,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(background),name:UIApplication.willResignActiveNotification,object:nil)

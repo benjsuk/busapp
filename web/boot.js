@@ -1,3 +1,4 @@
+if(window.busmapNativeEdgeToEdge)document.documentElement.dataset.nativeEdgeToEdge='1';
 // Demo is opt-in and never enters provider feeds or persisted vehicle caches.
 const demoMode=new URLSearchParams(location.search).has('demo');
 const demoKey='00000000-0000-4000-8000-000000000001';

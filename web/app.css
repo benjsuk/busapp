@@ -338,3 +338,26 @@ body.go-active .goCard.expanded{overflow-y:auto;touch-action:pan-y}
 .goCard:not(.expanded) .goStats>div:first-child strong{font-size:28px!important}
 .goCard:not(.expanded) .goHint{padding:7px 10px;margin:4px 0 6px}
 @media(max-width:899px){body.go-active .goCard:not(.expanded){height:auto;max-height:calc(100dvh - 100px)}}
+
+/* Only full-viewport native shells opt in; older installed shells keep their layout. */
+#systemTop{display:none;pointer-events:none}
+html[data-native-edge-to-edge]{--system-top:env(safe-area-inset-top,0px);--system-bottom:env(safe-area-inset-bottom,0px)}
+html[data-native-edge-to-edge] #systemTop{display:block;position:fixed;z-index:5000;inset:0 0 auto;height:calc(var(--system-top) + min(var(--system-top),24px));background:linear-gradient(to bottom,rgba(248,250,252,.8),rgba(248,250,252,.35) 65%,transparent);pointer-events:none}
+html[data-native-edge-to-edge] #systemTop span{position:absolute;inset:0;pointer-events:none;-webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent);mask-image:linear-gradient(to bottom,#000 40%,transparent)}
+html[data-native-edge-to-edge] #systemTop span:nth-child(1){height:70%;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+html[data-native-edge-to-edge] #systemTop span:nth-child(2){height:85%;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+html[data-native-edge-to-edge] #systemTop span:nth-child(3){-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+@media(max-width:600px){
+ html[data-native-edge-to-edge] body:not(.go-active):not(.shared-active):not(.picking):not(.fullscreen) #map{bottom:0!important}
+ html[data-native-edge-to-edge] body.sidebar-open #page{bottom:0;padding-bottom:calc(var(--nav) + 22px)}
+ html[data-native-edge-to-edge] #tabs{background:rgba(255,255,255,.78);-webkit-backdrop-filter:blur(24px) saturate(1.3);backdrop-filter:blur(24px) saturate(1.3)}
+ /* Keep map-provider credits visible above the translucent navigation. */
+ html[data-native-edge-to-edge] body:not(.go-active):not(.shared-active):not(.picking):not(.fullscreen) #map .gm-style-cc,
+ html[data-native-edge-to-edge] body:not(.go-active):not(.shared-active):not(.picking):not(.fullscreen) #map a[href^="https://maps.google.com/maps"]{transform:translateY(calc(-1 * var(--nav)))}
+ html[data-native-edge-to-edge] body:not(.go-active):not(.shared-active):not(.picking):not(.fullscreen) #map .leaflet-bottom{bottom:var(--nav)}
+}
+@media(prefers-reduced-transparency:reduce){
+ html[data-native-edge-to-edge] #systemTop{background:linear-gradient(to bottom,#f8fafc 0%,#f8fafc 65%,transparent)}
+ html[data-native-edge-to-edge] #systemTop span{backdrop-filter:none;-webkit-backdrop-filter:none}
+ html[data-native-edge-to-edge] #tabs{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
