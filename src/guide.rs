@@ -59,9 +59,9 @@ pub fn status(d:&Value)->Value {
  if let Some(at)=scheduled {
   let delta=fresh.and_then(crate::journey::offset);
   if let Some((ms,_))=delta {out["delayMinutes"]=json!(ms/60000);}
-  let expected=if waiting{at}else{at.saturating_add(delta.map_or(0,|(ms,_)|ms))};
+  let expected=at.saturating_add(delta.map_or(0,|(ms,_)|ms));
   out["etaMinutes"]=json!(((expected-now+59999)/60000).max(0));
-  out["etaSource"]=json!(if waiting{"Scheduled"}else{delta.map_or("Scheduled",|(_,kind)|kind)});
+  out["etaSource"]=json!(delta.map_or("Scheduled",|(_,kind)|kind));
   out["arrival"]=json!(crate::planner::clock(expected));
   out["arrivalAt"]=json!(expected);
  }
@@ -78,7 +78,7 @@ pub fn status(d:&Value)->Value {
  }
  let mut boarding_at=number(&s["at"]);
  if riding || s["tripId"].is_string() {
-  let point=if !riding && s["arrivalPoint"].is_object(){&s["arrivalPoint"]}else{point};
+  // ETA while walking/boarding targets the boarding stop, never the alighting stop.
   let mut trip=fresh.cloned().unwrap_or(json!({}));
   if riding && fresh.is_none() && has_user {trip["latitude"]=json!(lat);trip["longitude"]=json!(lng);}
   let journey=if d["xml"].is_string(){crate::journey::route(&json!({"trip":trip,"xml":d["xml"]}))}else if trip["demoCalls"].is_array(){crate::journey::plan(&json!({"trip":trip,"stops":trip["demoCalls"]}))}else{d["journey"].clone()};
@@ -98,19 +98,17 @@ pub fn status(d:&Value)->Value {
   }
   if let Some(rows)=journey["rows"].as_array().filter(|r|!r.is_empty()) {
    let stop_distance=|r:&Value|->f64{let a=r["point"][0].as_f64().unwrap_or(0.);let b=r["point"][1].as_f64().unwrap_or(0.);111195.*((a-point["lat"].as_f64().unwrap_or(0.)).powi(2)+((b-point["lng"].as_f64().unwrap_or(0.))*a.to_radians().cos()).powi(2)).sqrt()};
-   if !riding {
-    let target_point=&s["point"];
-    if let Some(row)=rows.iter().min_by(|a,b|{let dist=|r:&Value|walk_minutes(&json!({"lat":r["point"][0],"lng":r["point"][1]}),target_point).unwrap_or(i64::MAX);dist(a).cmp(&dist(b))}).filter(|r|walk_minutes(&json!({"lat":r["point"][0],"lng":r["point"][1]}),target_point).is_some_and(|m|m<=2)){
-      if let Some(scheduled)=row["scheduled"].as_i64().or_else(||row["expected"].as_i64()){boarding_at=Some(scheduled);}
-    }
-   }
    let target=rows.iter().enumerate().min_by(|a,b|stop_distance(a.1).total_cmp(&stop_distance(b.1))).filter(|(_,r)|stop_distance(r)<180.).map(|(i,_)|i);
    let next=journey["next"].as_u64().map(|n|n as usize).filter(|n|*n<rows.len());
    if let Some(target)=target {
     let row=&rows[target];out["arrival"]=row["time"].clone();
-    if riding {if let Some(at)=row["expected"].as_i64().or_else(||row["scheduled"].as_i64()){out["arrivalAt"]=json!(at);}}
-    if let (Some(scheduled),Some(expected))=(row["scheduled"].as_i64(),row["expected"].as_i64()){out["etaSource"]=json!("Estimated");out["delayMinutes"]=json!((expected-scheduled)/60000);out["etaMinutes"]=json!(((expected-now+59999)/60000).max(0));}
-    else if let Some(at)=row["scheduled"].as_i64(){if out["etaSource"].is_null()||out["etaSource"]=="Scheduled"{out["etaSource"]=json!("Scheduled");out["etaMinutes"]=json!(((at-now+59999)/60000).max(0));}}
+    if !riding {if let Some(at)=row["scheduled"].as_i64(){boarding_at=Some(at);}}
+    let scheduled=row["scheduled"].as_i64();let prediction=row["expected"].as_i64();let delta=fresh.and_then(crate::journey::offset);
+    if let Some(expected)=prediction.or_else(||scheduled.map(|at|at.saturating_add(delta.map_or(0,|(ms,_)|ms)))) {
+     out["arrivalAt"]=json!(expected);out["etaMinutes"]=json!(((expected-now+59999)/60000).max(0));
+     out["etaSource"]=json!(if prediction.is_some(){"Estimated"}else{delta.map_or("Scheduled",|(_,kind)|kind)});
+     if let Some(at)=scheduled {if prediction.is_some()||delta.is_some(){out["delayMinutes"]=json!((expected-at)/60000);}}
+    }
     if riding && source!="Schedule" {if let Some(next)=next {
      let mut left=target.saturating_sub(next)+usize::from(target>=next);
      out["stopsLeft"]=json!(left);out["nextStop"]=rows[next]["name"].clone();let at_next=lat.zip(lng).is_some_and(|(a,b)|{let u=rows[next]["point"][0].as_f64().unwrap_or(0.);let v=rows[next]["point"][1].as_f64().unwrap_or(0.);111195.*((a-u).powi(2)+((b-v)*a.to_radians().cos()).powi(2)).sqrt()<65.});
@@ -156,6 +154,14 @@ pub fn status(d:&Value)->Value {
    if !at_stop&&!missed {out["leaveInMinutes"]=json!(if slack<=60000 {0}else{(slack+59999)/60000});}
    out["missedConnection"]=json!(missed&&!at_stop);
    out["hint"]=json!(format!("{} min walk · bus {} · leave by {}",walk,crate::planner::clock(board),crate::planner::clock(leave)));
+  }
+ }
+ if out["waitingAtStop"]==true && s["tripId"].is_string() {
+  if let (Some(minutes),Some(at))=(out["etaMinutes"].as_i64(),out["arrivalAt"].as_i64()) {
+   let scheduled=out["etaSource"]=="Scheduled";
+   out["boardingEtaMinutes"]=json!(minutes);out["boardingArrivalAt"]=json!(at);
+   out["headline"]=json!(if minutes==0 {"Your bus is due now".to_owned()}else{format!("Bus arrives in {minutes} min")});
+   out["hint"]=json!(format!("{} {} at {}",if scheduled {"Scheduled"}else{"Expected"},crate::planner::clock(at),s["point"]["title"].as_str().unwrap_or("your stop")));
   }
  }
  if let Some(all)=d["steps"].as_array(){
@@ -253,8 +259,8 @@ fn eta_is_available_before_boarding_and_without_live_data(){
  assert_eq!(status(&d)["etaMinutes"],1);
  assert_eq!(status(&d)["etaSource"],"Scheduled");
  d["buses"]=json!([{"tripId":"mine","latitude":57.48,"longitude":-4.24,"lastSeenAtTelemetrySource":99000,"delaySeconds":120}]);
- assert_eq!(status(&d)["etaMinutes"],1);
- assert_eq!(status(&d)["etaSource"],"Scheduled");
+ assert_eq!(status(&d)["etaMinutes"],3);
+ assert_eq!(status(&d)["etaSource"],"Reported");
  assert_eq!(status(&d)["delayMinutes"],2);
 }
 
@@ -285,4 +291,23 @@ fn steps_weight_by_duration(){
  assert_eq!(steps[1]["duration"].as_i64(),Some(0));
  assert_eq!(steps[2]["duration"].as_i64(),Some(1800000));
  assert_eq!(steps[3]["duration"].as_i64(),Some(60000));
+}
+
+#[test]
+fn waiting_eta_targets_boarding_stop_and_refreshes_with_telemetry(){
+ let mut d=json!({"step":{"mode":"board","tripId":"mine","at":400000,"arrivalAt":1600000,"point":{"lat":57.48,"lng":-4.23,"title":"Queensgate"},"arrivalPoint":{"lat":57.48,"lng":-4.20}},"now":100000,
+ "journey":{"rows":[{"name":"Queensgate","point":[57.48,-4.23],"scheduled":400000,"expected":520000},{"name":"Destination","point":[57.48,-4.20],"scheduled":1600000,"expected":1720000}]}});
+ let result=status(&d);assert_eq!(result["boardingEtaMinutes"],7);assert_eq!(result["boardingArrivalAt"],520000);assert_eq!(result["headline"],"Bus arrives in 7 min");assert!(result["hint"].as_str().unwrap().contains("Queensgate"));
+ let mut reported=d.clone();reported["journey"]["rows"][0]["expected"]=Value::Null;
+ reported["buses"]=json!([{"tripId":"mine","lastSeenAtTelemetrySource":99000,"delaySeconds":120}]);
+ assert_eq!(status(&reported)["boardingEtaMinutes"],7);assert_eq!(status(&reported)["boardingArrivalAt"],520000);assert_eq!(status(&reported)["etaSource"],"Reported");
+ d["journey"]["rows"][0]["expected"]=json!(640000);assert_eq!(status(&d)["boardingEtaMinutes"],9);
+ d["now"]=json!(700000);assert_eq!(status(&d)["headline"],"Your bus is due now");
+ d["journey"]=Value::Null;assert_eq!(status(&d)["etaSource"],"Scheduled");assert!(status(&d)["hint"].as_str().unwrap().starts_with("Scheduled"));
+ // GPS can detect that we are waiting before the walk step auto-advances.
+ d["now"]=json!(100000);d["step"]["mode"]=json!("walk");d["step"]["walkMinutes"]=json!(5);
+ d["position"]=json!({"lat":57.48,"lng":-4.23,"accuracy":5,"time":100000});
+ assert_eq!(status(&d)["waitingAtStop"],true);assert_eq!(status(&d)["boardingEtaMinutes"],5);
+ d["buses"]=json!([{"tripId":"mine","lastSeenAtTelemetrySource":1,"delaySeconds":600}]);d["now"]=json!(200000);d["position"]["time"]=json!(200000);
+ assert_eq!(status(&d)["etaSource"],"Scheduled");assert_eq!(status(&d)["boardingEtaMinutes"],4);
 }
