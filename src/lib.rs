@@ -24,6 +24,9 @@ pub fn model_value(kind: &str, d: &Value) -> Value {
     if kind == "sharedJourney" {return shared::normalise(d);}
     if kind == "sharedJourneyStatus" {return shared::status(d);}
     if kind == "guideBus" {return guide::tracked_bus(d).cloned().unwrap_or(Value::Null);}
+    if kind == "guideTimeline" {
+        return guide::timeline(d);
+    }
     if kind == "guideStatus" {return guide::status(d);}
     if kind == "guideSteps" { return guide::steps(d); }
     if kind == "version" {

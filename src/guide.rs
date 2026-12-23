@@ -311,3 +311,43 @@ fn waiting_eta_targets_boarding_stop_and_refreshes_with_telemetry(){
  d["buses"]=json!([{"tripId":"mine","lastSeenAtTelemetrySource":1,"delaySeconds":600}]);d["now"]=json!(200000);d["position"]["time"]=json!(200000);
  assert_eq!(status(&d)["etaSource"],"Scheduled");assert_eq!(status(&d)["boardingEtaMinutes"],4);
 }
+
+/// Published stop sequences for each bus leg, clipped to this itinerary.
+pub fn timeline(d:&Value)->Value {
+ let Some(steps)=d["steps"].as_array() else{return json!({"rides":[]})};
+ let index=d["index"].as_u64().unwrap_or(0) as usize;
+ let mut rides=vec![];
+ for (i,step) in steps.iter().enumerate().filter(|(_,s)|s["mode"]=="ride") {
+  let reference=step["routeRef"].as_str().unwrap_or("");
+  let demo=tracked_for_step(step,&d["buses"]).map(|b|b.get("trip").unwrap_or(b)).filter(|t|t["demoCalls"].is_array()).map(|trip|crate::journey::plan(&json!({"trip":trip,"stops":trip["demoCalls"]})));
+  let route=demo.as_ref().unwrap_or(&d["routes"][reference]);
+  let Some(rows)=route["rows"].as_array().filter(|r|!r.is_empty()) else{continue};
+  let origin=if step["boardingPoint"].is_object(){&step["boardingPoint"]}else if i>0{&steps[i-1]["point"]}else{&Value::Null};
+  let closest=|point:&Value,after:usize,at:Option<i64>|->Option<usize>{
+   let (lat,lng)=(point["lat"].as_f64()?,point["lng"].as_f64()?);
+   rows.iter().enumerate().skip(after).filter_map(|(n,r)|{
+    let distance=111195.*((r["point"][0].as_f64()?-lat).powi(2)+((r["point"][1].as_f64()?-lng)*lat.to_radians().cos()).powi(2)).sqrt();
+    (distance<180.).then_some((n,distance,at.zip(r["scheduled"].as_i64()).map_or(0,|(a,b)|(a-b).abs())))
+   }).min_by(|a,b|a.1.total_cmp(&b.1).then(a.2.cmp(&b.2))).map(|r|r.0)
+  };
+  let start=closest(origin,0,steps.get(i.wrapping_sub(1)).and_then(|s|s["at"].as_i64())).unwrap_or(0);
+  let Some(end)=closest(&step["point"],start,step["at"].as_i64()) else{continue};
+  let next=route["next"].as_u64().map(|n|n as usize);
+  let stops:Vec<_>=rows.iter().enumerate().take(end+1).skip(start).map(|(n,r)|{
+   let passed=i<index||(i==index&&next.is_some_and(|next|n<next));
+   json!({"key":format!("{i}:{n}"),"name":r["name"],"time":r["time"],"passed":passed,"current":i==index&&next==Some(n),"point":r["point"]})
+  }).collect();
+  rides.push(json!({"step":i,"stops":stops}));
+ }
+ json!({"rides":rides})
+}
+
+#[test]
+fn timeline_includes_every_stop_between_boarding_and_alighting(){
+ let mut d=json!({"steps":[{"mode":"board","point":{"lat":57.48,"lng":-4.23},"at":200000},{"mode":"ride","routeRef":"test","boardingPoint":{"lat":57.48,"lng":-4.23},"point":{"lat":57.48,"lng":-4.20},"at":500000}],"index":1,
+ "routes":{"test":{"next":3,"rows":[{"name":"Before","point":[57.48,-4.24]},{"name":"Board","point":[57.48,-4.23]},{"name":"Middle A","point":[57.48,-4.22]},{"name":"Middle B","point":[57.48,-4.21]},{"name":"Alight","point":[57.48,-4.20]},{"name":"Beyond","point":[57.48,-4.19]}]}}});
+ let result=timeline(&d);let rows=result["rides"][0]["stops"].as_array().unwrap();assert_eq!(rows.len(),4);assert_eq!(rows[0]["name"],"Board");assert_eq!(rows[3]["name"],"Alight");assert_eq!(rows[1]["passed"],true);assert_eq!(rows[2]["current"],true);
+ d["index"]=json!(0);assert_eq!(timeline(&d)["rides"][0]["stops"][0]["passed"],false);
+ d["index"]=json!(2);assert!(timeline(&d)["rides"][0]["stops"].as_array().unwrap().iter().all(|r|r["passed"]==true));
+ d["steps"][1]["point"]=json!({"lat":55.,"lng":-3.});assert_eq!(timeline(&d)["rides"][0],Value::Null);
+}

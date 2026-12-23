@@ -321,3 +321,20 @@ body[data-ios] #tabs button[aria-current=page]{box-shadow:none}
 .shareDialog textarea{user-select:text;-webkit-user-select:text;touch-action:auto;font-size:16px}.shareDialog button{min-height:44px}
 
 .versionRow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px;margin:0;font-size:14px}.versionRow+ .versionRow{border-top:1px solid var(--hairline)}.versionRow strong{text-align:right;overflow-wrap:anywhere}
+
+/* Compact GO is a swipeable sheet; only the expanded journey scrolls. */
+body.go-active .goCard:not(.expanded){overflow:hidden;touch-action:none}
+body.go-active .goCard.expanded{overflow-y:auto;touch-action:pan-y}
+.goCard:not(.expanded) .goNext{display:none}
+.goCard:not(.expanded) .goStats>div:nth-child(n+4){display:none}
+.goCard .goStops{list-style:none;margin:10px 0 4px;padding-left:16px;border-left:2px solid var(--ink,var(--accent))}
+.goCard .goStops li{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:10px 2px;font-size:13px}
+.goCard .goStops li:before{left:-24px;top:15px;width:8px;height:8px}
+.goCard .goStops li strong{font-weight:550;min-width:0}
+.goCard .goStops li small{flex-shrink:0;max-width:48%;text-align:right;font-variant-numeric:tabular-nums}
+.goCard .goStops li.done{opacity:.65}
+.goCard .goStops li.current strong{font-weight:800}
+.goCard:not(.expanded) .goStats>div:nth-child(-n+3){grid-column:span 2;padding:10px;border-radius:12px}
+.goCard:not(.expanded) .goStats>div:first-child strong{font-size:28px!important}
+.goCard:not(.expanded) .goHint{padding:7px 10px;margin:4px 0 6px}
+@media(max-width:899px){body.go-active .goCard:not(.expanded){height:auto;max-height:calc(100dvh - 100px)}}
