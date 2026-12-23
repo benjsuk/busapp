@@ -94,3 +94,40 @@ function setupSheet(){
   collapse(){size(false)}
  };
 }
+
+// Full-viewport iOS shells measure the sheet, including its safe-area padding.
+// Settle resize animations before resizing the map so following stays smooth.
+function setupNativeMapOverlap(){
+ const root=document.documentElement;
+ if(!root.hasAttribute('data-native-edge-to-edge'))return;
+ let timer;
+ const mobile=matchMedia('(max-width:600px)');
+ function sync(growOnly=false){
+  const body=document.body;
+  let card;
+  if(mobile.matches&&!body.classList.contains('sidebar-open')&&!body.classList.contains('picking')&&!body.classList.contains('fullscreen')){
+   card=body.classList.contains('go-active')?document.querySelector('.goCard:not(.sharedCard)'):body.classList.contains('shared-active')?document.querySelector('.sharedCard'):null;
+  }
+  const bounds=card&&!card.hidden&&card.getClientRects().length?card.getBoundingClientRect():null;
+  if(!bounds||bounds.height<=0){root.removeAttribute('data-map-sheet');root.style.removeProperty('--map-sheet-bottom');return}
+  const bottom=Math.max(0,Math.round(innerHeight-bounds.top-24))+'px';
+  if(growOnly&&root.dataset.mapSheet==='1'&&parseFloat(root.style.getPropertyValue('--map-sheet-bottom'))<parseFloat(bottom))return;
+  if(root.style.getPropertyValue('--map-sheet-bottom')!==bottom)root.style.setProperty('--map-sheet-bottom',bottom);
+  if(root.dataset.mapSheet!=='1')root.dataset.mapSheet='1';
+ }
+ const schedule=()=>{sync(true);clearTimeout(timer);timer=setTimeout(sync,100)};
+ document.addEventListener('mapsheetlayout',e=>{
+  if(root.dataset.mapSheet!=='1'||!mobile.matches||!Number.isFinite(e.detail?.top))return;
+  const bottom=Math.max(0,Math.round(innerHeight-e.detail.top-24));
+  // Grow immediately for collapse, so the revealed area is already painted.
+  // Expansion keeps the larger map until the sheet has finished covering it.
+  if(bottom<parseFloat(root.style.getPropertyValue('--map-sheet-bottom')))root.style.setProperty('--map-sheet-bottom',bottom+'px');
+  schedule();
+ });
+ const sizes=new ResizeObserver(schedule);
+ const observe=node=>{if(node.nodeType===1&&node.matches('.goCard'))sizes.observe(node)};
+ document.querySelectorAll('.goCard').forEach(observe);
+ new MutationObserver(records=>{for(const record of records){record.addedNodes.forEach(observe);record.removedNodes.forEach(node=>{if(node.nodeType===1&&node.matches('.goCard'))sizes.unobserve(node)})}schedule()}).observe(document.body,{attributes:true,attributeFilter:['class'],childList:true});
+ for(const event of ['animationend','transitionend'])document.addEventListener(event,e=>{if(e.target.matches?.('.goCard'))schedule()});
+ window.addEventListener('resize',schedule,{passive:true});mobile.addEventListener('change',schedule);schedule();
+}

@@ -15,10 +15,10 @@ const token=Buffer.from(JSON.stringify({v:1,steps})).toString('base64url');
 let delay=120,polls=0;
 const xml='<Placemark><LineString><coordinates>-4.24,57.48 -4.235,57.48 -4.23,57.48 -4.22,57.48</coordinates></LineString></Placemark>'+[a,b].map((p,i)=>'<Placemark><name>'+p.title+'</name><description>'+[start,end][i]+'</description><Point><coordinates>'+p.lng+','+p.lat+'</coordinates></Point></Placemark>').join('');
 try{
- for(const mobile of [false,true]){
+ for(const mobile of (process.env.BUSMAP_ONLY_MOBILE?[true]:[false,true])){
   const ctx=await browser.newContext({viewport:mobile?{width:402,height:874}:{width:1440,height:1000},isMobile:mobile,hasTouch:mobile,serviceWorkers:'block'});
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.addInitScript(()=>{window.busmapNativeApp={version:'1.6.9',build:'42'};Object.defineProperty(navigator,'share',{value:async data=>{window.__lastShared=data}});window.__gpsCalls=0;Object.defineProperty(navigator,'geolocation',{value:{getCurrentPosition(){window.__gpsCalls++},watchPosition(){if(!window.__allowGPS)throw Error('Shared viewer requested GPS tracking');window.__gpsCalls++;return 77},clearWatch(){}}});});
+  await page.addInitScript(native=>{if(native)window.busmapNativeEdgeToEdge=true;window.busmapNativeApp={version:'1.6.9',build:'42'};Object.defineProperty(navigator,'share',{value:async data=>{window.__lastShared=data}});window.__gpsCalls=0;Object.defineProperty(navigator,'geolocation',{value:{getCurrentPosition(){window.__gpsCalls++},watchPosition(){if(!window.__allowGPS)throw Error('Shared viewer requested GPS tracking');window.__gpsCalls++;return 77},clearWatch(){}}});},process.env.BUSMAP_NATIVE_EDGE==='1');
   await page.route('https://busapp.benjs.uk/**',async route=>{
    const url=new URL(route.request().url());
    if(url.pathname==='/api/buses'){
@@ -36,6 +36,7 @@ try{
   const card=page.getByRole('region',{name:'Shared journey tracking'});await card.waitFor({timeout:45000});
   await page.waitForFunction(()=>document.querySelector('.sharedCard .goHint')?.textContent.includes('ETA'),{timeout:20000});
   await page.waitForTimeout(1500);
+  if(mobile&&process.env.BUSMAP_NATIVE_EDGE==='1'){const map=await page.locator('#map').boundingBox(),sheet=await card.boundingBox();assert.ok(Math.abs(map.y+map.height-sheet.y-24)<=1,'Native shared journey overlaps the map by 24px')}
   const before=await card.locator('.goDetail').innerText();
   assert.ok(await card.innerText().then(t=>t.includes('not the traveller’s live phone location')));
   await card.getByRole('button',{name:'Expand shared journey',exact:true}).click();assert.ok(await card.locator('.goTimeline').isVisible());
@@ -44,11 +45,13 @@ try{
   delay=600;await page.waitForTimeout(6500);const after=await card.locator('.goDetail').innerText();assert.notEqual(before,after,'Live ETA must update without reload');
   assert.ok(polls>=2);assert.equal(await page.evaluate(()=>window.__gpsCalls),0,'An observer must not be asked for GPS');
   await card.getByRole('button',{name:'Close shared journey'}).click();assert.equal(await card.count(),0);assert.equal(new URL(page.url()).hash,'');
+  if(mobile&&process.env.BUSMAP_NATIVE_EDGE==='1'){await page.waitForFunction(()=>!document.documentElement.hasAttribute('data-map-sheet'));assert.equal(Math.round((await page.locator('#map').boundingBox()).height),874,'Closing restores the edge-to-edge map')}
   await page.goto(reshared,{waitUntil:'domcontentloaded'});await card.waitFor({timeout:20000});assert.equal(await page.evaluate(()=>window.__gpsCalls),0);await card.getByRole('button',{name:'Close shared journey'}).click();
   await page.evaluate(()=>{window.__allowGPS=true;window.__lastShared=null});
   await page.getByRole('button',{name:'List nearby buses and stops'}).click();
   await page.locator('.nearbyList h2').filter({hasText:/^Buses$/}).locator('xpath=following-sibling::div[1]').getByRole('button').first().click();
   await page.locator('#rows .call').first().waitFor({timeout:15000});
+  if(mobile&&process.env.BUSMAP_NATIVE_EDGE==='1'){await page.waitForTimeout(400);const map=await page.locator('#map').boundingBox(),sheet=await page.locator('#detail').boundingBox();assert.ok(map.y+map.height>=sheet.y+24,'Native floating bus-detail card retains map underneath: '+JSON.stringify({map,sheet,state:await page.evaluate(()=>({classes:document.body.className,measured:document.documentElement.dataset.mapSheet,bottom:document.documentElement.style.getPropertyValue('--map-sheet-bottom')}))}))}
   await page.getByRole('button',{name:'GO',exact:true}).click();
   await page.locator('#page .options .option').last().click();
   await page.locator('.goCard:not(.sharedCard)').getByRole('button',{name:'Share journey',exact:true}).click();

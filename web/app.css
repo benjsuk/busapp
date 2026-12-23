@@ -366,3 +366,11 @@ html[data-native-edge-to-edge] #systemTop span:nth-child(3){-webkit-backdrop-fil
  html[data-native-edge-to-edge] #page{padding-top:0;scroll-padding-top:calc(var(--system-top) + 100px)}
  html[data-native-edge-to-edge] #page .pagehead{top:0;padding-top:calc(var(--system-top) + 22px)}
 }
+
+/* Measured sheet geometry wins over percentage heights in full-viewport iOS. */
+@media(max-width:600px){
+ html[data-native-edge-to-edge][data-map-sheet] body:not(.picking):not(.fullscreen):not(.sidebar-open) #map{bottom:var(--map-sheet-bottom)!important}
+ html[data-native-edge-to-edge][data-map-sheet] body:not(.picking):not(.fullscreen):not(.sidebar-open) #map .gm-style-cc,
+ html[data-native-edge-to-edge][data-map-sheet] body:not(.picking):not(.fullscreen):not(.sidebar-open) #map a[href^="https://maps.google.com/maps"]{transform:translateY(-32px)}
+ html[data-native-edge-to-edge][data-map-sheet] body:not(.picking):not(.fullscreen):not(.sidebar-open) #map .leaflet-bottom{bottom:32px}
+}

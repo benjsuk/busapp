@@ -10,7 +10,7 @@ const xml='<Placemark><LineString><coordinates>'+calls.map(c=>c.point[1]+','+c.p
 const browser=await chromium.launch({headless:true});
 try{for(const mobile of [false,true]){
  const context=await browser.newContext({viewport:mobile?{width:375,height:667}:{width:1440,height:1000},isMobile:mobile,hasTouch:mobile,serviceWorkers:'block'}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(({board,ride})=>{localStorage.setItem('busmap-settings',JSON.stringify({auto:false}));localStorage.setItem('active-guide',JSON.stringify({id:'sheet',steps:[board,ride],segments:[],index:1}));Object.defineProperty(navigator,'geolocation',{value:{watchPosition(){return 1},clearWatch(){},getCurrentPosition(){}}});},{board,ride});
+ await page.addInitScript(({board,ride,native})=>{if(native)window.busmapNativeEdgeToEdge=true;localStorage.setItem('busmap-settings',JSON.stringify({auto:false}));localStorage.setItem('active-guide',JSON.stringify({id:'sheet',steps:[board,ride],segments:[],index:1}));Object.defineProperty(navigator,'geolocation',{value:{watchPosition(){return 1},clearWatch(){},getCurrentPosition(){}}});},{board,ride,native:process.env.BUSMAP_NATIVE_EDGE==='1'});
  await page.route('https://busapp.benjs.uk/**',async route=>{
   const url=new URL(route.request().url());
   if(url.pathname==='/api/buses')return route.fulfill({json:{services:[{vehicleId:'V',tripId:'sheet-bus',serviceId:'S',serviceNumber:'13A',operator:'Stagecoach',latitude:57.48,longitude:-4.22,lastSeenAtTelemetrySource:Date.now(),delaySeconds:120}]}});
@@ -20,6 +20,7 @@ try{for(const mobile of [false,true]){
  });
  await page.goto('https://busapp.benjs.uk/');
  const card=page.getByRole('region',{name:'Active journey'});await card.waitFor({timeout:30000});
+ if(mobile&&process.env.BUSMAP_NATIVE_EDGE==='1'){await page.waitForFunction(()=>document.documentElement.dataset.mapSheet==='1');const map=await page.locator('#map').boundingBox(),sheet=await card.boundingBox();assert.ok(Math.abs(map.y+map.height-sheet.y-24)<=1,'Native GO map overlaps the measured compact card by 24px')}
  assert.equal(await card.evaluate(n=>getComputedStyle(n).overflowY),'hidden');
  const action=await card.getByRole('button',{name:"I'm off",exact:true}).boundingBox(),bounds=await card.boundingBox();
  assert.ok(action.y+action.height<=bounds.y+bounds.height,'Primary action must fit in the minimised sheet');
@@ -35,6 +36,7 @@ try{for(const mobile of [false,true]){
  assert.equal(await card.locator('.goStops li').first().locator('strong').innerText(),'Boarding stop');assert.equal(await card.locator('.goStops li').last().locator('strong').innerText(),'Alighting stop');
  assert.equal(await card.locator('.goStops li.done').count()>0,true);
  assert.equal(await card.evaluate(n=>getComputedStyle(n).overflowY),'auto');
+ if(mobile&&process.env.BUSMAP_NATIVE_EDGE==='1'){await page.waitForTimeout(400);const map=await page.locator('#map').boundingBox(),sheet=await card.boundingBox();assert.ok(Math.abs(map.y+map.height-sheet.y-24)<=1,'Native GO overlap follows expanded geometry')}
  const expandedBounds=await card.boundingBox();if(mobile)await swipe(expandedBounds.x+expandedBounds.width/2,expandedBounds.y+expandedBounds.height-80);else{await page.mouse.move(expandedBounds.x+expandedBounds.width/2,expandedBounds.y+expandedBounds.height-80);await page.mouse.wheel(0,250)}
  await page.waitForTimeout(250);assert.ok(await card.evaluate(n=>n.scrollTop)>0,'Expanded content responds to scrolling gestures');
  await page.waitForFunction(()=>{const y=document.querySelector('.goCard').scrollTop;window.__sheetStill=y===window.__sheetY?(window.__sheetStill||0)+1:0;window.__sheetY=y;return window.__sheetStill>=5},null,{polling:100});

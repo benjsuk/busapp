@@ -558,7 +558,8 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   guideCard.classList.toggle('expanded',expanded);
   const grab=guideCard.querySelector('.goGrab');if(grab){grab.setAttribute('aria-expanded',String(expanded));grab.textContent=expanded?'Collapse journey':'Expand journey'}
   if(!expanded)guideCard.scrollTop=0;else guideRefresh?.();
-  const after=guideCard.getBoundingClientRect().height;
+  const bounds=guideCard.getBoundingClientRect(),after=bounds.height;
+  document.dispatchEvent(new CustomEvent('mapsheetlayout',{detail:{top:bounds.top}}));
   if(Math.abs(after-before)>1&&!matchMedia('(prefers-reduced-motion: reduce)').matches)guideMotion=guideCard.animate([{height:before+'px'},{height:after+'px'}],{duration:260,easing:'cubic-bezier(.22,.78,.2,1)'});
  }
  let guideDrag=null,guideDragFrame=0;

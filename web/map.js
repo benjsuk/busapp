@@ -527,6 +527,7 @@ window.mountMap = async (load,bearing,process) => {
    const stop=cache.stops.get(p.id);
    if(stop?.cached)refreshBoard(stop);
  },stopSelection:()=>{clearItinerary();$('#close').click()},cancelLocate,apply:()=>render(),showJourney});
+ setupNativeMapOverlap();
  if(new URLSearchParams(location.search).has('demo')){const note=element('small','demoNotice','DEMO · Simulated bus and timings');$('#panel').prepend(note);setInterval(()=>update('buses'),3000)}
  render();
  setInterval(()=>{
