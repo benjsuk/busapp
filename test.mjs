@@ -336,6 +336,34 @@ try{
  assert.equal(requestedWalk,670);assert.ok(!planningCacheKey.includes('&walk=2000'),'Nearby and planning responses must not share cache keys');
  console.log('Highland Council estimated position, direction and route preview passed');
 }finally{globalThis.fetch=savedFetch;if(savedCaches===undefined)delete globalThis.caches;else globalThis.caches=savedCaches}
+
+// Stagecoach stop coordinates come from the timetable index, not the departure
+// board, so a stop with no upcoming departures stays on the map.
+{
+ const savedFetch=globalThis.fetch,savedCaches=globalThis.caches;
+ globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
+ globalThis.fetch=async input=>{
+  const url=String(input);
+  if(url.includes('stagecoach-data/stops.json'))return Response.json({'67001234A':['Oakdene Court',57.45,-4.15]});
+  if(url.includes('stagecoach-data/manifest.json'))return Response.json({generation:'aaaaaaaaaaaaaaaaaaaa'});
+  if(url.includes('stop-event-query'))return Response.json({Stops:{Stop:[]},Events:{Event:[]}});
+  if(url.includes('/highland-data/network.json'))return Response.json([]);
+  if(url.includes('api.ember.to/v1/gtfs/realtime'))return new Response(new Uint8Array());
+  if(url.includes('/ember-data/calendar.json')||url.includes('/ember-data/trips.json')||url.includes('/ember-data/cell/'))return Response.json({});
+  if(url.includes('stagecoachbus.com')||url.includes('stagecoach-technology.net'))return Response.json({services:[]});
+  throw Error('simulated unavailable upstream');
+ };
+ try{
+  const res=await worker.fetch(new Request('https://busapp.benjs.uk/api/stops?lat=57.45&lng=-4.15'),{}, {waitUntil(){}});
+  const data=await res.json();
+  assert.ok(data.Stops.Stop.some(s=>s.StopLabel==='67001234A'&&s.Name==='Oakdene Court'),'Indexed Stagecoach stop must be returned without departures');
+  const pin=parse('stops',data).pins.find(p=>p.title==='Oakdene Court');
+  assert.ok(pin,'Indexed stop must render as a map pin');
+  assert.equal(pin.rows[0],'No departures returned for this stop');
+  console.log('Stagecoach stop locations independent of departure boards passed');
+ }finally{globalThis.fetch=savedFetch;if(savedCaches===undefined)delete globalThis.caches;else globalThis.caches=savedCaches}
+}
+
 execFileSync('python3',['checks/highland-index-fixture.py'],{stdio:'inherit'});
 execFileSync(process.execPath,['checks/failover.mjs'],{stdio:'inherit'});
 

@@ -275,6 +275,22 @@ async function stagecoachIndex(path,revision){
  const r=await fetch(stagecoachBase+path+'.json?v='+revision,{signal:AbortSignal.timeout(7000),cf:{cacheTtlByStatus:{'200-299':3600,'404':0,'500-599':0},cacheEverything:true}});
  return r.ok?await r.json():null;
 }
+// Stop locations come from the published timetable index, not the departure
+// boards, so a stop stays visible even when it has no upcoming departures.
+async function stagecoachStops(lat,lng,maxWalk){
+ const revision=await stagecoachRevision();
+ const index=await stagecoachIndex('stops',revision);
+ if(!index)throw Error('Stagecoach stop index unavailable');
+ const limit=maxWalk===670?670:maxWalk/1.25;
+ const stops=[];
+ for(const [id,[name,a,b]] of Object.entries(index)){
+  if(typeof name!=='string'||!Number.isFinite(a)||!Number.isFinite(b))continue;
+  const distance=distanceMeters(lat,lng,a,b);
+  if(distance>limit)continue;
+  stops.push({StopLabel:id,Name:name,Geocode:{Latitude:a,Longitude:b},WalkLeg:{LegPath:{TotalDistance:Math.ceil(distance*1.25)}}});
+ }
+ return {Stops:{Stop:stops}};
+}
 async function stagecoachJourney(key){
  const match=key.match(/^sc-([A-Za-z0-9_-]{1,40})~([A-Za-z0-9_-]{1,40})~([A-Za-z0-9_-]{1,40})~(\d{13})~([IOU])~([a-f0-9]{0,128})(?:~([A-Za-z0-9_-]{1,40})~(\d{13}))?$/);
  if(!match)return new Response('Invalid trip',{status:400});
@@ -488,13 +504,14 @@ export default {
   };
   const ember=emberRealtime().catch(()=>null).then(live=>stops?emberStops(lat,lng,at,live,maxWalk):emberBuses(lat,lng,live)).catch(error=>{console.warn('Ember feed',error.message);return null});
   const highland=highlandServices(lat,lng,at,stops,maxWalk).catch(error=>{console.warn('Highland Council timetable',error.message);return null});
+  const stagecoachLocations=stops?stagecoachStops(lat,lng,maxWalk).catch(error=>{console.warn('Stagecoach stop index',error.message);return null}):Promise.resolve(null);
   try{
    const response=await fetch(stops?'https://api.stagecoachbus.com/tis/v3/stop-event-query':
     'https://api.stagecoach-technology.net/vehicle-tracking/v1/vehicles?client_version=UKBUS_APP&descriptive_fields=1&lat='+lat+'&lng='+lng+'&radius=20000',
     {signal:AbortSignal.timeout(10000),redirect:'manual',...(stops?{method:'POST',headers:{accept:'application/json','content-type':'application/json','x-sc-apikey':env.SC_KEY,'x-sc-securitymethod':'API',Referer:'https://www.stagecoachbus.com/'},body:JSON.stringify(query)}:{})});
    if(!response.ok)throw Error(response.status);
    const data=await response.json();
-   const [extra,council]=await Promise.all([ember,highland]);
+   const [extra,council,locations]=await Promise.all([ember,highland,stagecoachLocations]);
    if(extra){
     if(stops){
      const existing=data.Stops?.Stop||[],known=new Set(existing.map(s=>s.StopLabel));
@@ -511,9 +528,23 @@ export default {
      if(data.ResponseMessages)delete data.ResponseMessages;
     }else data.services=[...(data.services||[]),...council.services];
    }
+   if(locations){
+    const existing=data.Stops?.Stop||[],known=new Set(existing.map(s=>s.StopLabel));
+    data.Stops={Stop:[...existing,...locations.Stops.Stop.filter(s=>!known.has(s.StopLabel))]};
+    if(data.ResponseMessages)delete data.ResponseMessages;
+   }
    const result=Response.json(data,{headers:{'Cache-Control':'public, max-age='+(at?300:stops?25:go?3:10)}});
    ctx.waitUntil(caches.default.put(key,result.clone()));
    return clientResponse(result);
-  }catch(e){const [extra,council]=await Promise.all([ember,highland]);if(extra&&council){return Response.json(stops?{...extra,Stops:{Stop:[...(extra.Stops?.Stop||[]),...council.Stops.Stop]},Events:{Event:[...(extra.Events?.Event||[]),...council.Events.Event]}}:{services:[...(extra.services||[]),...council.services]},{headers:{'Cache-Control':'no-store'}})}if(council)return Response.json(council,{headers:{'Cache-Control':'no-store'}});if(extra)return Response.json(extra,{headers:{'Cache-Control':'no-store'}});console.warn(path,e.message);return Response.json({error:'Feed unavailable',status:Number(e.message)||null},{status:502})}
+  }catch(e){
+   const [extra,council,locations]=await Promise.all([ember,highland,stagecoachLocations]);
+   const noStore={'Cache-Control':'no-store'};
+   if(extra&&council){
+    return Response.json(stops?{...extra,Stops:{Stop:[...(extra.Stops?.Stop||[]),...council.Stops.Stop,...(locations?.Stops?.Stop||[])]},Events:{Event:[...(extra.Events?.Event||[]),...council.Events.Event]}}:{services:[...(extra.services||[]),...council.services]},{headers:noStore});
+   }
+   if(council)return Response.json(stops?{...council,Stops:{Stop:[...council.Stops.Stop,...(locations?.Stops?.Stop||[])]}}:council,{headers:noStore});
+   if(extra)return Response.json(stops?{...extra,Stops:{Stop:[...(extra.Stops?.Stop||[]),...(locations?.Stops?.Stop||[])]}}:extra,{headers:noStore});
+   console.warn(path,e.message);return Response.json({error:'Feed unavailable',status:Number(e.message)||null},{status:502});
+  }
  }
 }

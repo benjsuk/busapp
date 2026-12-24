@@ -127,6 +127,12 @@ for filename in archive.namelist():
         index[(line.upper(),code)].append([key,departure,offsets,start,end,direction,txt(trip,"DestinationDisplay",dest),day_mask(trip)])
 for key,shape in shapes.items():
     write("shape/"+key,shape)
+# Coordinates must remain visible even when a stop has no upcoming service.
+stop_locations = {}
+for calls, _ in shapes.values():
+    for stop_id, name, lat, lng in calls:
+        stop_locations[stop_id] = [name, lat, lng]
+write("stops", stop_locations)
 routes = defaultdict(list)
 for (line,code),variants in index.items():
     for variant in variants:
