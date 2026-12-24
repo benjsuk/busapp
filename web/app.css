@@ -252,7 +252,7 @@ body.go-active #panel,body.go-active #tabs{display:none}body.go-active #map{bott
 .goCard .goHeading{touch-action:none;cursor:ns-resize}
 .goCard .goTitle{margin:4px 0;font-size:clamp(21px,5.8vw,27px);letter-spacing:-.55px}
 .goCard .goDetail{margin:3px 0;color:#52667a;font-size:13px;line-height:1.35}
-.goCard .goTop{gap:8px;margin-bottom:8px}
+.goCard .goTop{gap:8px}
 .goCard .goHint{margin:5px 0;font-size:12px;line-height:1.3}
 .goCard .goStats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin:9px 0;padding:0;border:0}
 .goCard .goStats>div{grid-column:span 2;background:#f0f3f8;border-radius:12px;padding:8px;min-width:0}
@@ -275,7 +275,6 @@ body[data-ios] #tabs button[aria-current=page]{box-shadow:none}
 #page h1{font-weight:800}
 .goCard{background:#fff;border:0;border-radius:26px;box-shadow:0 10px 34px #102d481a,0 2px 6px #102d4808}
 .goCard .round{background:#f2f6fb;border-radius:50%;width:42px;height:42px;padding:0;display:grid;place-items:center;min-height:0}
-.goTop{margin-bottom:10px}
 .goKicker{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--ink,var(--accent))}
 .goCard .goTitle{margin:0 0 2px;font-size:clamp(23px,6vw,30px);font-weight:800;letter-spacing:-.6px;color:#102d48}
 .goCard .goDetail{margin:0 0 6px;color:#52667a;font-size:14px;line-height:1.4}

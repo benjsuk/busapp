@@ -1,4 +1,5 @@
 const symbols={
+ santa_hat: 'M4 17Q4 15 6 15H18Q20 15 20 17V19Q20 21 18 21H6Q4 21 4 19ZM6 15L11 6Q13 3 16 4T18 8Q18 10 16 10Q14 10 14 8Q14 7 15 7L18 15',
  bus:'M5 17V6Q5 3 12 3T19 6V17Q19 19 17 19H7Q5 19 5 17ZM5 12H19M8 16H9M15 16H16M7 19V21M17 19V21',
  stop:'M12 13V22M7 22H17M6 3H18V13H6ZM9 8H15',
  location:'M12 2V5M12 19V22M2 12H5M19 12H22M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12M14 12A2 2 0 1 1 10 12A2 2 0 1 1 14 12',
@@ -7,6 +8,8 @@ const symbols={
  route:'M5 17A2 2 0 1 0 5 21A2 2 0 1 0 5 17M19 3A2 2 0 1 0 19 7A2 2 0 1 0 19 3M7 19H16A3.5 3.5 0 0 0 16 12H8A3.5 3.5 0 0 1 8 5H17'
 };
 function icon(name){
+ const now=new Date();
+ if(name==='bus' && now.getMonth()===11 && (now.getDate()===24 || now.getDate()===25))name='santa_hat';
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
  svg.innerHTML='<path d="'+symbols[name]+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';

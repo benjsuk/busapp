@@ -26,7 +26,7 @@ private struct JourneySummary: View {
                 Text(state.detail).font(.caption).lineLimit(2)
             }
             if let arrival = state.destinationArrival {
-                Text("Arriving around " + arrival + " · including walking").font(.caption).foregroundStyle(.secondary)
+                Text("Arriving around " + arrival).font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
                 if let left = state.stopsLeft { Label("\(left) stops", systemImage: "mappin.circle") }
