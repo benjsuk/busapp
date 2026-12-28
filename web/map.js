@@ -28,9 +28,9 @@ window.mountMap = async (load,bearing,process) => {
   let pointer=node.querySelector('.pointer');
   if(!Number.isFinite(angle)){pointer?.remove();return}
   if(!pointer){pointer=document.createElement('i');pointer.className='pointer';node.append(pointer)}
-  if(pointer.dataset.angle===String(angle)&&pointer.style.color===node.style.backgroundColor)return;
   const theta=angle*Math.PI/180;
-  const edge=Math.min((parseFloat(node.style.width)||node.offsetWidth)/2/Math.abs(Math.sin(theta)),(parseFloat(node.style.height)||node.offsetHeight)/2/Math.abs(Math.cos(theta)));
+  const edge=Math.min(node.offsetWidth/2/Math.abs(Math.sin(theta)),node.offsetHeight/2/Math.abs(Math.cos(theta)));
+  if(pointer.dataset.angle===String(angle)&&pointer.style.getPropertyValue('--edge')===edge+'px'&&pointer.style.color===node.style.backgroundColor)return;
   pointer.dataset.angle=String(angle);
   pointer.style.setProperty('--edge',edge+'px');
   pointer.style.transform='rotate('+angle+'deg)';
@@ -353,19 +353,42 @@ window.mountMap = async (load,bearing,process) => {
   $('#status').dataset.state=kinds.some(k=>!models[k])?'loading':kinds.some(k=>models[k]?.message?.includes('unavailable'))?'offline':'live';
   if(departure)selected=match(departure)?.id;
   const routeFocused=!!departure||!!itineraryRequest||cache.buses.has(selected);
+  const mapHost=map.getContainer(),zoom=map.getZoom();
+  const scale=Math.max(.62,Math.min(1,1-(14-zoom)*.075));
+  const zoomScale=String(Math.round(scale*100)/100);
+  if(mapHost.style.getPropertyValue('--map-bus-scale')!==zoomScale)mapHost.style.setProperty('--map-bus-scale',zoomScale);
+  const mobile=mapHost.clientWidth<=600,busLimit=mobile?50:80;
+  const busBounds=map.visibleBounds?.(0);
+  const pinned=p=>p.id===goBusId||p.id===selected||p.id===followedBus;
+  const matchesSearch=p=>!search||[p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search);
+  const showingBuses=$('#buses').getAttribute('aria-pressed')!=='false';
+  const goFocused=document.body.classList.contains('go-active')&&goBusId;
+  const buses=(models.buses?.pins||[]).filter(p=>{
+   if(goFocused&&p.id!==goBusId)return false;
+   if(p.id===goBusId)return true;
+   if(itineraryServices&&!itineraryServices.some(service=>
+    service.line===String(p.line||'').toLowerCase()&&
+    (!service.operator||service.operator===String(p.trip?.operator||'').toLowerCase())&&
+    (!service.tripId||service.tripId===p.trip?.tripId&&
+     (!service.serviceId||service.serviceId===p.trip?.serviceId)&&
+     Number(p.trip?.lastSeenAtTelemetrySource)>=service.after&&Number(p.trip?.lastSeenAtTelemetrySource)<=service.before)))return false;
+   if(pinned(p))return true;
+   return showingBuses&&(!p.stale||preferences.stale)&&(!busBounds||busBounds.contains([p.lat,p.lng]))&&matchesSearch(p);
+  });
+  if(buses.length>busLimit){
+   const lngScale=Math.cos(centre.lat*Math.PI/180);
+   const distance=p=>(p.lat-centre.lat)**2+((p.lng-centre.lng)*lngScale)**2;
+   buses.sort((a,b)=>Number(pinned(b))-Number(pinned(a))||Number(!!a.stale)-Number(!!b.stale)||
+    distance(a)-distance(b)||a.id.localeCompare(b.id));
+   buses.length=busLimit;
+  }
   let active;
   for(const k of kinds){
-   const enabled=$('#'+k).getAttribute('aria-pressed')!=='false';
-   for(const p of models[k]?.pins||[]){
-    const guiding=k==='buses'&&p.id===goBusId;
-    if(k==='stops'&&(routeFocused||!stopLimit.has(p.id)))continue;
-    if(k==='buses'&&!guiding&&itineraryServices&& !itineraryServices.some(service=>service.line===String(p.line||'').toLowerCase()&&(!service.operator||service.operator===String(p.trip?.operator||'').toLowerCase())&&(!service.tripId||service.tripId===p.trip?.tripId&&(!service.serviceId||service.serviceId===p.trip?.serviceId)&&Number(p.trip?.lastSeenAtTelemetrySource)>=service.after&&Number(p.trip?.lastSeenAtTelemetrySource)<=service.before)))continue;
-    if(k==='buses'&&document.body.classList.contains('go-active')&&goBusId&&p.id!==goBusId)continue;
-    if(k==='buses'&&p.stale&&!preferences.stale&&p.id!==selected&&!guiding)continue;
-    if(p.id!==selected&&!guiding&&(!enabled||search&&![p.line,p.title,...p.rows].join(' ').toLowerCase().includes(search)))continue;
-    const bus=k==='buses',chosen=p.id===selected;
+   const bus=k==='buses',enabled=$('#'+k).getAttribute('aria-pressed')!=='false';
+   for(const p of bus?buses:models[k]?.pins||[]){
+    const chosen=p.id===selected,guiding=bus&&p.id===goBusId;
+    if(!bus&&(routeFocused||!stopLimit.has(p.id)||!chosen&&(!enabled||!matchesSearch(p))))continue;
     if(chosen)active=p;
-    if(!chosen&&!guiding&&bounds&&!bounds.contains([p.lat,p.lng]))continue;
     visible.add(p.id);
     const snapPos=(bus&&p.id===goBusId&&goLines.length)?snapPoint(p.lat,p.lng,goLines):null;
     const q=snapPos?{...p,lat:snapPos[0],lng:snapPos[1]}:p;
@@ -383,8 +406,10 @@ window.mountMap = async (load,bearing,process) => {
     }
     moveMarker(m,q,bus);if(followedBus===p.id)map.panTo([p.lat,p.lng],{animate:false});
     const node=m.getElement();
-    node.classList.toggle('go-bus',bus&&p.id===goBusId);
-    const signature=JSON.stringify([p.id===goBusId,chosen,p.line,p.title,p.stale,p.estimated,p.trip?.positionEstimateSource,p.routeBearing??p.bearing]);
+    node.classList.toggle('go-bus', guiding);
+    node.classList.toggle('map-bus-small',bus&&zoomScale!=='1'&&!pinned(p));
+    if(bus&&!node.style.getPropertyValue('--marker-width'))node.style.setProperty('--marker-width',Math.max(48,27+p.line.length*9)+'px');
+    const signature=JSON.stringify([p.id===goBusId,chosen,p.line,p.title,p.stale,p.estimated,p.trip?.positionEstimateSource,bus&&!pinned(p)?zoomScale:null,p.routeBearing??p.bearing]);
     if(node.dataset.signature===signature)continue;
     node.dataset.signature=signature;
     m.setZIndexOffset(p.id===goBusId?9000:chosen?5000:bus?500:0);

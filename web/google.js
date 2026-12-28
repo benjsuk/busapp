@@ -39,7 +39,7 @@ async function createWebMap(){
    attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   }).addTo(map);
   map.setStyle=()=>{};
-  map.visibleBounds=()=>map.getBounds().pad(.3);
+  map.visibleBounds=(padding=.3)=>map.getBounds().pad(padding);
   map.zoomAround=(p,z)=>map.setZoomAround(p,Math.round(z),{animate:false});return {map,api:L};
  };
  let timer;
@@ -108,10 +108,10 @@ function googleLayers(native,host){
    const target=new g.Point(centre.x+(x-host.clientWidth/2)*delta,centre.y+(y-host.clientHeight/2)*delta);
    native.moveCamera({zoom,center:projection.fromPointToLatLng(target)});
   },
-  visibleBounds(){
+  visibleBounds(padding=.3){
    const bounds=native.getBounds?.();if(!bounds)return null;
    const sw=bounds.getSouthWest().toJSON(),ne=bounds.getNorthEast().toJSON();
-   const dy=(ne.lat-sw.lat)*.3,dx=(ne.lng-sw.lng)*.3;
+   const dy=(ne.lat-sw.lat)*padding,dx=(ne.lng-sw.lng)*padding;
    return {contains:([lat,lng])=>lat>=sw.lat-dy&&lat<=ne.lat+dy&&lng>=sw.lng-dx&&lng<=ne.lng+dx};
   },
   setStyle(type,dark=false){

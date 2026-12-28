@@ -106,3 +106,20 @@ body.fullscreen #panel #status{display:none}
  #tabs button,#panel button,.goCard button{min-height:44px}
 }
 #detail.dragging,#detail.dragging h2{will-change:transform}
+
+
+/* Resize the actual marker box so hit testing and overlap use the artwork. */
+#map .map-bus-small{
+ width:calc(var(--marker-width) * var(--map-bus-scale,1))!important;
+ height:calc(31px * var(--map-bus-scale,1))!important;
+ font-size:max(10px,calc(13px * var(--map-bus-scale,1)));
+ border-radius:calc(10px * var(--map-bus-scale,1));
+}
+#map .leaflet-marker-icon.map-bus-small{
+ margin-left:calc(var(--marker-width) * var(--map-bus-scale,1) * -.5)!important;
+ margin-top:calc(31px * var(--map-bus-scale,1) * -.5)!important;
+}
+#map .map-bus-small svg{
+ width:calc(14px * var(--map-bus-scale,1));
+ height:calc(14px * var(--map-bus-scale,1));
+}
