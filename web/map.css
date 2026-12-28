@@ -19,8 +19,8 @@
 .pointer:before,.pointer:after{top:calc(50% - var(--edge) - 11px)}.stale .pointer{color:#68727c!important}
 #panel{box-shadow:0 2px 5px #0c29450b,0 8px 30px #0c29451c;border:1px solid var(--ui-border,#fff9)}
 #rows{overflow-anchor:none;scrollbar-width:thin;scrollbar-color:#c5d0da transparent;scroll-padding-block:16px}
-#rows .timeline{position:relative;display:block}
-.call{position:relative;border-left:0;background:transparent;border-top:0;min-height:54px;padding:10px 12px 10px 30px;line-height:1.35;border-radius:12px}
+#rows .timeline{position:relative;display:block;border-radius:22px;overflow:clip}
+.call{position:relative;border-left:0;background:transparent;border-top:0;min-height:54px;padding:10px 12px 10px 30px;line-height:1.35;border-radius:0}
 .call:before,.call:after{content:'';position:absolute;left:14px;background:var(--ink);transform:translateX(-50%)}
 .call:before{top:0;bottom:0;width:3px}
 .call:first-of-type:before{top:50%}.call:last-of-type:before{bottom:50%}

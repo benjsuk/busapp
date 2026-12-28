@@ -18,7 +18,7 @@ body.winter-snow #snow{display:block}
 #snow i:nth-child(11){left:88%;animation-delay:-4.2s;animation-duration:5.7s}
 #snow i:nth-child(12){left:96%;width:2px;height:2px;animation-delay:-2.5s;animation-duration:5s}
 @keyframes snowFall{0%{transform:translate3d(0,-6px,0);opacity:0}15%{opacity:.28}85%{opacity:.28}100%{transform:translate3d(-9px,66px,0);opacity:0}}
-#tabs{position:fixed;z-index:1100;bottom:20px;left:18px;width:380px;padding:6px;display:flex;border-radius:var(--r-lg);background:var(--ui-surface,#fffffff5);box-shadow:0 4px 22px #102f482b;backdrop-filter:blur(16px)}
+#tabs{position:fixed;z-index:1100;bottom:20px;left:18px;width:380px;padding:6px;display:flex;gap:3px;border-radius:var(--r-lg);background:var(--ui-surface,#fffffff5);box-shadow:0 4px 22px #102f482b;backdrop-filter:blur(16px)}
 #tabs button{display:flex;flex:1;flex-direction:column;align-items:center;gap:4px;border-radius:18px;background:none;color:var(--ui-muted,#617285);font-size:12px;padding:9px 0}
 #tabs button[aria-current=page],#page button[aria-pressed=true],.later.active{color:var(--accent);background:var(--wash)}
 #tabs svg,#page svg,#pick svg,.stopActions svg{width:21px;height:21px;flex:none}
