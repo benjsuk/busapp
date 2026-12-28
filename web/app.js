@@ -18,6 +18,13 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  let presets=[],tab='Map',from=null,to=null,when='',arriveBy=false,run=0,shown=[],expanded=-1,sort='arrival',planArgs=null;
  let plannerWorker=null,plannerSequence=0,planCalculation=0;
  const plannerRequests=new Map();
+ const londonDate=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',month:'numeric',day:'numeric'});
+ function updateSeasonalSnow(){
+  const parts=Object.fromEntries(londonDate.formatToParts(new Date()).map(part=>[part.type,part.value]));
+  const month=Number(parts.month),day=Number(parts.day);
+  document.body.classList.toggle('winter-snow',(month===12&&day>=15||month===1&&day<=3)&&tab==='Map');
+ }
+ document.addEventListener('visibilitychange',updateSeasonalSnow);
  try{
   plannerWorker=new Worker('/planner-worker.js');
   plannerWorker.onmessage=({data})=>{
@@ -67,13 +74,14 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   if(sharedWatcher&&name!=='Map')stopShared();
   tab=name;run++;if(!document.body.classList.contains('go-active'))stopSelection();if(name!=='Map')cancelLocate();
   document.body.classList.remove('picking');$('#pick').hidden=true;
-  page.hidden=name==='Map';syncLayout();
+  page.hidden=name==='Map';updateSeasonalSnow();syncLayout();
   for(const b of tabs.children)b.setAttribute('aria-current',b.textContent===name?'page':'false');
   if(name==='Plan')plan();else if(name==='Saved')saved();else if(name==='Settings')settings();
  }
  for(const [name,symbol] of [['Map','map'],['Plan','route'],['Saved','heart'],['Settings','settings']])
   tabs.append(btn(name,()=>show(name),symbol));
  tabs.firstChild.setAttribute('aria-current','page');
+ updateSeasonalSnow();
  function header(title,back){
   const previous=$('#pageTitle')?.textContent,scroll=page.scrollTop;
   const top=el('header','pagehead');
@@ -583,6 +591,27 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   if(e.type==='pointerup'&&Math.abs(dy)>32&&Math.abs(dy)>Math.abs(dx))setGuideExpanded(dy<0);
  }
  guideCard.addEventListener('pointerup',finishGuideDrag);guideCard.addEventListener('pointercancel',finishGuideDrag);
+ // In the expanded sheet, hand a downward swipe back to the sheet when the
+ // scroll view is already at its top edge. Otherwise iOS keeps the gesture
+ // and rubber-bands instead of letting the card collapse.
+ let guideTopSwipe=null;
+ guideCard.addEventListener('touchstart',e=>{
+  if(!guideCard.classList.contains('expanded')||e.touches.length!==1||guideCard.scrollTop>1)return;
+  const touch=e.touches[0];guideTopSwipe={x:touch.clientX,y:touch.clientY,pull:false,dy:0,dx:0};
+ },{passive:true});
+ guideCard.addEventListener('touchmove',e=>{
+  if(!guideTopSwipe||e.touches.length!==1)return;
+  const touch=e.touches[0],dy=touch.clientY-guideTopSwipe.y,dx=touch.clientX-guideTopSwipe.x;guideTopSwipe.dy=dy;guideTopSwipe.dx=dx;
+  if(Math.abs(dy)<8||Math.abs(dy)<Math.abs(dx))return;
+  if(dy>0&&guideCard.scrollTop<=1){guideTopSwipe.pull=true;if(e.cancelable)e.preventDefault();}
+  else if(dy<0||guideCard.scrollTop>1)guideTopSwipe=null;
+ },{passive:false});
+ guideCard.addEventListener('touchend',e=>{
+  if(!guideTopSwipe)return;
+  const {dy,dx,pull}=guideTopSwipe;guideTopSwipe=null;
+  if(pull&&dy>48&&dy>Math.abs(dx)){ignoreGuideClick=performance.now()+350;setGuideExpanded(false);}
+ },{passive:true});
+ guideCard.addEventListener('touchcancel',()=>{guideTopSwipe=null},{passive:true});
  guideCard.addEventListener('click',e=>{if(e.detail&&performance.now()<ignoreGuideClick){e.preventDefault();e.stopImmediatePropagation()}},true);
  function drawGuide(){
   if(!guide)return;const step=guide.steps[guide.index];guideCard.replaceChildren();

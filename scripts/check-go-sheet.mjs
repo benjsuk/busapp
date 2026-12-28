@@ -30,6 +30,7 @@ try{for(const mobile of [false,true]){
  async function swipe(x,y){if(touch){await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});for(let d=10;d<=100;d+=10)await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-d}]});await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
  else{await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y-100,{steps:10});await page.mouse.up();}
  }
+ async function swipeDown(x,y){if(touch){await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});for(let d=10;d<=100;d+=10)await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+d}]});await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}}
  await swipe(x,y);
  await page.waitForFunction(()=>document.querySelector('.goCard').classList.contains('expanded'));
  await card.locator('.goStops li').first().waitFor();await page.waitForFunction(()=>document.querySelectorAll('.goStops li').length===20);
@@ -41,7 +42,9 @@ try{for(const mobile of [false,true]){
  await page.waitForTimeout(250);assert.ok(await card.evaluate(n=>n.scrollTop)>0,'Expanded content responds to scrolling gestures');
  await page.waitForFunction(()=>{const y=document.querySelector('.goCard').scrollTop;window.__sheetStill=y===window.__sheetY?(window.__sheetStill||0)+1:0;window.__sheetY=y;return window.__sheetStill>=5},null,{polling:100});
  await card.evaluate(n=>n.scrollTop=120);await page.waitForTimeout(1400);assert.equal(await card.evaluate(n=>n.scrollTop),120,'Live ticks preserve timeline scroll');
- await card.evaluate(n=>n.scrollTop=0);await card.getByRole('button',{name:'Collapse journey',exact:true}).click();
+ await card.evaluate(n=>n.scrollTop=0);
+ if(mobile){const topBounds=await card.boundingBox();await swipeDown(topBounds.x+topBounds.width/2,topBounds.y+topBounds.height/2);await page.waitForFunction(()=>!document.querySelector('.goCard').classList.contains('expanded'));assert.equal(await card.evaluate(n=>n.scrollTop),0,'A downward swipe at scroll-top collapses GO instead of rubber-banding');await page.waitForTimeout(400);await card.getByRole('button',{name:'Expand journey',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.goCard').classList.contains('expanded'));}
+ await card.getByRole('button',{name:'Collapse journey',exact:true}).click();
  assert.equal(await card.evaluate(n=>n.scrollTop),0);assert.equal(await card.getByRole('button',{name:'Expand journey',exact:true}).getAttribute('aria-expanded'),'false');
  await page.waitForTimeout(300);
  const primary=await card.getByRole('button',{name:"I'm off",exact:true}).boundingBox();await swipe(primary.x+primary.width/2,primary.y+primary.height/2);
