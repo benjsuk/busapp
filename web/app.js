@@ -1,4 +1,4 @@
-const preferences={auto:true,stale:true,direct:false,style:'simple',accent:'ocean'};
+const preferences={auto:true,stale:true,direct:false,style:'simple',accent:'ocean',appearance:'system'};
 function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopSelection,cancelLocate,apply,showJourney}){
  const $=s=>document.querySelector(s),page=$('#page'),tabs=$('#tabs');
  const el=(tag,cls='',text='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;return n};
@@ -49,9 +49,19 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   if(!navigator.geolocation)return reject();
   navigator.geolocation.getCurrentPosition(({coords:c})=>resolve({title:'Current location',lat:c.latitude,lng:c.longitude}),reject,{timeout:9000,maximumAge:30000});
  });
+ const systemDark=matchMedia('(prefers-color-scheme: dark)');
+ const nativeTabs=window.webkit?.messageHandlers?.busmapTabs;
+ function updateAppearance(){
+  const dark=preferences.appearance==='dark'||preferences.appearance==='system'&&systemDark.matches;
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  if(nativeTabs)nativeTabs.postMessage({kind:'appearance',value:preferences.appearance,accent:getComputedStyle(document.body).getPropertyValue('--accent').trim()});
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#101923':'#f3f6fa');
+  map.setStyle(preferences.style,dark);
+ }
+ systemDark.addEventListener('change',updateAppearance);
  function style(){
   document.body.dataset.accent=preferences.accent;
-  map.setStyle(preferences.style);
+  updateAppearance();
  }
  // Mark the native iOS shell so CSS can avoid shadow clipping at the viewport edge.
  if(window.webkit?.messageHandlers?.busmapGO||/iPad|iPhone|iPod/.test(navigator.userAgent))document.body.dataset.ios='1';
@@ -81,7 +91,6 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  for(const [name,symbol] of [['Map','map'],['Plan','route'],['Saved','heart'],['Settings','settings']])
   tabs.append(btn(name,()=>show(name),symbol));
  tabs.firstChild.setAttribute('aria-current','page');
- const nativeTabs=window.webkit?.messageHandlers?.busmapTabs;
  if(nativeTabs){
   let previousTabState='';
   const publishTabState=()=>{
@@ -299,6 +308,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    }
    page.append(box);
   }
+  options('Appearance','appearance',[['system','System'],['light','Light'],['dark','Dark']]);
   if($('#map').dataset.provider==='google')options('Map style','style',[['simple','Calm'],['detailed','Detailed'],['satellite','Satellite']]);
   else page.append(el('p','hint','OpenStreetMap is in use. More styles are available when Google Maps loads.'));
   options('Accent colour','accent',[['ocean','Ocean'],['plum','Plum'],['forest','Forest'],['trump','Trump'],['slate','Slate']]);

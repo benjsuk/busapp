@@ -45,7 +45,7 @@ New shells expose `window.busmapNativeEdgeToEdge=true` and pin WKWebView to the 
 
 Keep native bridge changes backward compatible with older installed shells. A hosted update cannot change a compiled Swift bridge, Live Activity extension or bundle metadata; those need a new iOS build. Use capability checks and a usable fallback rather than assuming a new native handler exists.
 
-The `--native-tabs` Xcode launch argument enables the experimental UIKit tab bar in the web shell. The hosted page replaces its compact web tabs only when the shell exposes the `busmapTabs` bridge. The web app still owns navigation and reports the selected tab and availability to the shell. The 72-point tab area plus the bottom safe inset matches the existing web layout reservation. Keep map attribution above this area and retain the existing GO and shared sheet layout. Test this mode on both Liquid Glass and earlier iOS versions before enabling it by default.
+The web shell enables the UIKit tab bar by default. The hosted page replaces its compact web tabs only when the shell exposes the `busmapTabs` bridge. The web app still owns navigation and reports the selected tab and availability to the shell. The 72-point tab area plus the bottom safe inset matches the existing web layout reservation. Keep map attribution above this area and retain the existing GO and shared sheet layout. Verify layout on both Liquid Glass and earlier iOS versions.
 
 ### Windows
 

@@ -114,9 +114,19 @@ function googleLayers(native,host){
    const dy=(ne.lat-sw.lat)*.3,dx=(ne.lng-sw.lng)*.3;
    return {contains:([lat,lng])=>lat>=sw.lat-dy&&lat<=ne.lat+dy&&lng>=sw.lng-dx&&lng<=ne.lng+dx};
   },
-  setStyle(type){
+  setStyle(type,dark=false){
    native.setMapTypeId(type==='satellite'?'hybrid':'roadmap');
-   native.setOptions({styles:type==='detailed'?[]:baseStyles});
+   const detail=type==='detailed'?[]:baseStyles||[];
+   const night=[
+    {elementType:'geometry',stylers:[{color:'#202d38'}]},
+    {elementType:'labels.text.fill',stylers:[{color:'#c1ccd6'}]},
+    {elementType:'labels.text.stroke',stylers:[{color:'#17212b'}]},
+    {featureType:'road',elementType:'geometry',stylers:[{color:'#465a6b'}]},
+    {featureType:'landscape.man_made',elementType:'geometry',stylers:[{color:'#293943'}]},
+    {featureType:'poi.park',elementType:'geometry',stylers:[{color:'#233c37'}]},
+    {featureType:'water',elementType:'geometry',stylers:[{color:'#102435'}]}
+   ];
+   native.setOptions({styles:dark&&type!=='satellite'?[...night,...detail]:detail});
   },getContainer:()=>host,getCenter:()=>native.getCenter().toJSON(),
   panTo(p,options){if(options?.animate===false)native.setCenter(point(p));else native.panTo(point(p))},
   setView(p,zoom){native.setZoom(zoom);native.setCenter(point(p))},

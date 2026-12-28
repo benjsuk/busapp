@@ -14,17 +14,17 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private let journeyKey = "busmap-shell-journey"
     private var loadingError = false
     private let tabBar = UITabBar()
-    private let bottomBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+    private let bottomBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
     private let blurMask = CAGradientLayer()
     private let tabNames = ["Map", "Plan", "Saved", "Settings"]
-    private let nativeTabsEnabled = ProcessInfo.processInfo.arguments.contains("--native-tabs")
 
-    override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        overrideUserInterfaceStyle = .light
-        view.backgroundColor = .white
+        view.backgroundColor = .systemBackground
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyBest
         location.distanceFilter = kCLDistanceFilterNone
@@ -39,9 +39,7 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         configuration.userContentController.add(self, name:"busmapGO")
         configuration.userContentController.addUserScript(WKUserScript(source:"window.busmapNativeShare=true;window.busmapNativeEdgeToEdge=true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         configuration.userContentController.add(self, name:"busmapLocation")
-        if nativeTabsEnabled {
-            configuration.userContentController.add(self, name: "busmapTabs")
-        }
+        configuration.userContentController.add(self, name: "busmapTabs")
         configuration.userContentController.addUserScript(WKUserScript(source:Self.locationScript,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         webView = WKWebView(frame:.zero,configuration:configuration)
         webView.navigationDelegate = self
@@ -58,7 +56,7 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             webView.topAnchor.constraint(equalTo:view.topAnchor),
             webView.bottomAnchor.constraint(equalTo:view.bottomAnchor)
         ])
-        if nativeTabsEnabled { installNativeTabs() }
+        installNativeTabs()
         NotificationCenter.default.addObserver(self,selector:#selector(foreground),name:UIApplication.didBecomeActiveNotification,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(background),name:UIApplication.willResignActiveNotification,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(foreground),name:UIScene.didActivateNotification,object:nil)
@@ -208,6 +206,23 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         guard message.frameInfo.isMainFrame, trusted(message.frameInfo.request.url),
               let body=message.body as? [String:Any],let kind=body["kind"] as? String else{return}
         if message.name == "busmapTabs" {
+            if kind == "appearance", let appearance = body["value"] as? String {
+                switch appearance {
+                case "light": overrideUserInterfaceStyle = .light
+                case "dark": overrideUserInterfaceStyle = .dark
+                case "system": overrideUserInterfaceStyle = .unspecified
+                default: return
+                }
+                if let accent = body["accent"] as? String, accent.count == 7, accent.hasPrefix("#"),
+                   let rgb = UInt32(accent.dropFirst(), radix: 16) {
+                    tabBar.tintColor = UIColor(
+                        red: CGFloat((rgb >> 16) & 255) / 255,
+                        green: CGFloat((rgb >> 8) & 255) / 255,
+                        blue: CGFloat(rgb & 255) / 255, alpha: 1)
+                }
+                setNeedsStatusBarAppearanceUpdate()
+                return
+            }
             guard kind == "state", let tab = body["tab"] as? String,
                   let index = tabNames.firstIndex(of: tab), let visible = body["visible"] as? Bool else { return }
             tabBar.selectedItem = tabBar.items?[index]
