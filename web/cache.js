@@ -1,3 +1,9 @@
+// Prefer the timestamp of the actual position over the time it was fetched.
+function busPositionIsStale(trip,now,fallback=0){
+ const stamp=Number(trip?.lastSeenAtTelemetrySource||trip?.updateTime)||fallback;
+ const maxAge=Number(trip?.telemetryMaxAgeMs);
+ return !stamp||now-stamp>=(Number.isFinite(maxAge)&&maxAge>=30000?Math.min(maxAge,120000):30000);
+}
 // Coordinates can survive a reload. Departure boards and vehicle data stay in memory.
 class MapCache {
  constructor(store,limit=3000){
@@ -15,7 +21,7 @@ class MapCache {
   const entries=this[k],bus=k==='buses';
   let coordinatesChanged=false;
   for(const p of entries.values()){
-   if(bus){const t=Number(p.trip?.lastSeenAtTelemetrySource||p.trip?.updateTime);p.stale=!t||now-t>=30000;}
+   if(bus)p.stale=busPositionIsStale(p.trip,now);
    else p.cached=true;
   }
   for(const p of pins){
@@ -24,15 +30,14 @@ class MapCache {
     const t=Number(p.trip.lastSeenAtTelemetrySource||p.trip.updateTime);
     const prev=old?.trip;
     if(t&&prev&&t<Number(prev.lastSeenAtTelemetrySource||prev.updateTime)){
-     const stamp=Number(prev.lastSeenAtTelemetrySource||prev.updateTime);
-     old.stale=!!stamp&&now-stamp>=30000;
+     old.stale=busPositionIsStale(prev,now);
      old.fetched=now;
      entries.delete(p.id);entries.set(p.id,old);
      continue;
     }
     const moving=prev&&prev.tripId===p.trip.tripId&&(old.lat!==p.lat||old.lng!==p.lng||prev.latitude!==p.trip.latitude||prev.longitude!==p.trip.longitude)?bearing(prev,p.trip):null;
     p.bearing=moving??p.bearing??old?.bearing;
-    p.stale=!!t&&now-t>=30000;
+    p.stale=busPositionIsStale(p.trip,now,now);
    }else{
     p.cached=false;
     coordinatesChanged ||= !old||old.lat!==p.lat||old.lng!==p.lng||old.title!==p.title;

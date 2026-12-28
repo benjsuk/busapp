@@ -536,6 +536,7 @@ async function citylinkJourney(origin,path){
 
 // Operator-scoped vehicle requests are shared across map positions via the edge cache.
 const busTimesBase='https://bustimes.org';
+const busTimesMaxPositionAge=120000;
 const busTimesOperators={FABD:'First Bus',FGLA:'First Bus',FLIX:'FlixBus',LOTH:'Lothian Buses'};
 // Keep existing trip IDs and shared links valid across the adapter expansion.
 const busTimesRef=(id,day)=>'fb-'+id+'-'+day;
@@ -563,12 +564,12 @@ async function busTimesServices(lat,lng,at,stops,maxWalk,go){
     const [longitude,latitude]=v.coordinates||[],seen=Date.parse(v.datetime);
     const day=String(v.date||'').replaceAll('-',''),line=v.service?.line_name;
     // Operator-scoped results may omit the redundant operator_id field.
-    if((v.operator_id&&v.operator_id!==code)||!line||!Number.isFinite(latitude+longitude+seen)||now-seen>120000||seen>now+10000||
+    if((v.operator_id&&v.operator_id!==code)||!line||!Number.isFinite(latitude+longitude+seen)||now-seen>=busTimesMaxPositionAge||seen>now+10000||
        distanceMeters(lat,lng,latitude,longitude)>20000)return [];
     const ref=Number.isSafeInteger(v.trip_id)&&/^\d{8}$/.test(day)?busTimesRef(v.trip_id,day):null;
     return [{operator:busTimesOperators[code],vehicleId:'fb-'+code+'-'+v.id,tripId:ref||'fb-vehicle-'+code+'-'+v.id,
      serviceId:'fb-'+code+'-'+line,serviceNumber:line,latitude,longitude,heading:v.heading,
-     lastSeenAtTelemetrySource:seen,finalStopName:v.destination,delaySeconds:v.delay,
+     lastSeenAtTelemetrySource:seen,telemetryMaxAgeMs:busTimesMaxPositionAge,finalStopName:v.destination,delaySeconds:v.delay,
      nextStopReference:v.progress?.next_stop,previousStopOnRoute:v.progress?.prev_stop,
      ...(ref?{kmlUrl:'/api/journey/'+ref+'.kml'}:{})}];
    });
