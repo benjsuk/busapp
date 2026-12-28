@@ -356,6 +356,8 @@ body.go-active .goCard.expanded{overflow-y:auto;overscroll-behavior-y:contain;to
 
 /* Only full-viewport native shells opt in; older installed shells keep their layout. */
 #systemTop{display:none;pointer-events:none}
+/* Native tabs occupy the same layout space as the web tabs. */
+html[data-native-tabs] #tabs{visibility:hidden}
 html[data-native-edge-to-edge]{--system-top:env(safe-area-inset-top,0px);--system-bottom:env(safe-area-inset-bottom,0px)}
 html[data-native-edge-to-edge] #systemTop{display:block;position:fixed;z-index:5000;inset:0 0 auto;height:calc(var(--system-top) + min(var(--system-top),24px));background:linear-gradient(to bottom,rgba(248,250,252,.8),rgba(248,250,252,.35) 65%,transparent);pointer-events:none}
 html[data-native-edge-to-edge] #systemTop span{position:absolute;inset:0;pointer-events:none;-webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent);mask-image:linear-gradient(to bottom,#000 40%,transparent)}

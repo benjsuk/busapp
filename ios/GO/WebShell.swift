@@ -5,7 +5,7 @@ import CoreLocation
 // The experiment reuses the deployed Rust/WASM interface. Native services are
 // exposed only to the top-level, first-party Busmap document.
 @MainActor
-final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, @preconcurrency CLLocationManagerDelegate {
+final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UITabBarDelegate, @preconcurrency CLLocationManagerDelegate {
     private let home = URL(string:"https://busapp.benjs.uk/")!
     private let location = CLLocationManager()
     private var webView:WKWebView!
@@ -13,6 +13,11 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private var lastPosition:CLLocation?
     private let journeyKey = "busmap-shell-journey"
     private var loadingError = false
+    private let tabBar = UITabBar()
+    private let bottomBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+    private let blurMask = CAGradientLayer()
+    private let tabNames = ["Map", "Plan", "Saved", "Settings"]
+    private let nativeTabsEnabled = ProcessInfo.processInfo.arguments.contains("--native-tabs")
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
 
@@ -34,6 +39,9 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         configuration.userContentController.add(self, name:"busmapGO")
         configuration.userContentController.addUserScript(WKUserScript(source:"window.busmapNativeShare=true;window.busmapNativeEdgeToEdge=true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         configuration.userContentController.add(self, name:"busmapLocation")
+        if nativeTabsEnabled {
+            configuration.userContentController.add(self, name: "busmapTabs")
+        }
         configuration.userContentController.addUserScript(WKUserScript(source:Self.locationScript,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         webView = WKWebView(frame:.zero,configuration:configuration)
         webView.navigationDelegate = self
@@ -50,6 +58,7 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             webView.topAnchor.constraint(equalTo:view.topAnchor),
             webView.bottomAnchor.constraint(equalTo:view.bottomAnchor)
         ])
+        if nativeTabsEnabled { installNativeTabs() }
         NotificationCenter.default.addObserver(self,selector:#selector(foreground),name:UIApplication.didBecomeActiveNotification,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(background),name:UIApplication.willResignActiveNotification,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(foreground),name:UIScene.didActivateNotification,object:nil)
@@ -61,6 +70,54 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             go.start(saved)
         }
         loadHome()
+    }
+
+    private func installNativeTabs() {
+        tabBar.delegate = self
+        tabBar.items = zip(tabNames, ["map", "point.topleft.down.to.point.bottomright.curvepath", "heart", "slider.horizontal.3"])
+            .enumerated().map { index, item in
+                UITabBarItem(title: item.0, image: UIImage(systemName: item.1), tag: index)
+            }
+        if #unavailable(iOS 26) {
+            let appearance = UITabBarAppearance()
+            appearance.configureWithTransparentBackground()
+            tabBar.standardAppearance = appearance
+            tabBar.scrollEdgeAppearance = appearance
+        }
+        blurMask.colors = [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor]
+        blurMask.locations = [0, 0.65, 1]
+        bottomBlur.layer.mask = blurMask
+        bottomBlur.isUserInteractionEnabled = false
+        for overlay in [bottomBlur as UIView, tabBar as UIView] {
+            overlay.isHidden = true
+            overlay.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(overlay)
+            NSLayoutConstraint.activate([
+                overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            ])
+        }
+        NSLayoutConstraint.activate([
+            tabBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -72),
+            bottomBlur.topAnchor.constraint(equalTo: tabBar.topAnchor, constant: -24)
+        ])
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        blurMask.frame = bottomBlur.bounds
+    }
+
+    func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+        guard tabNames.indices.contains(item.tag) else { return }
+        send("window.dispatchEvent(new CustomEvent('busmap-native-tab',{detail:",
+             ["tab": tabNames[item.tag]], "}))")
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        tabBar.isHidden = true
+        bottomBlur.isHidden = true
     }
 
     private func loadHome(){
@@ -150,6 +207,14 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     func userContentController(_ userContentController:WKUserContentController,didReceive message:WKScriptMessage){
         guard message.frameInfo.isMainFrame, trusted(message.frameInfo.request.url),
               let body=message.body as? [String:Any],let kind=body["kind"] as? String else{return}
+        if message.name == "busmapTabs" {
+            guard kind == "state", let tab = body["tab"] as? String,
+                  let index = tabNames.firstIndex(of: tab), let visible = body["visible"] as? Bool else { return }
+            tabBar.selectedItem = tabBar.items?[index]
+            tabBar.isHidden = !visible
+            bottomBlur.isHidden = !visible
+            return
+        }
         if message.name=="busmapLocation" {
             guard let id=body["id"] as? Int else{return}
             if kind=="clear"{locationRequests.removeValue(forKey:id);if locationRequests.isEmpty{location.stopUpdatingLocation()};return}

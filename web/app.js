@@ -81,6 +81,31 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  for(const [name,symbol] of [['Map','map'],['Plan','route'],['Saved','heart'],['Settings','settings']])
   tabs.append(btn(name,()=>show(name),symbol));
  tabs.firstChild.setAttribute('aria-current','page');
+ const nativeTabs=window.webkit?.messageHandlers?.busmapTabs;
+ if(nativeTabs){
+  let previousTabState='';
+  const publishTabState=()=>{
+   const replacement=compactLayout.matches;
+   const visible=replacement&&getComputedStyle(tabs).display!=='none'
+    &&!document.querySelector('dialog[open]')&&!document.body.classList.contains('fullscreen');
+   const state=JSON.stringify([tab,visible]);
+   document.documentElement.toggleAttribute('data-native-tabs',replacement);
+   if(state===previousTabState)return;
+   previousTabState=state;
+   nativeTabs.postMessage({kind:'state',tab,visible});
+  };
+  window.addEventListener('busmap-native-tab',event=>{
+   const name=event.detail?.tab;
+   if(['Map','Plan','Saved','Settings'].includes(name)&&tab!==name)show(name);
+  });
+  const observer=new MutationObserver(publishTabState);
+  observer.observe(tabs,{subtree:true,attributes:true,attributeFilter:['aria-current']});
+  observer.observe(document.body,{attributes:true,attributeFilter:['class']});
+  const dialogs=new MutationObserver(publishTabState);
+  dialogs.observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
+  compactLayout.addEventListener('change',publishTabState);
+  publishTabState();
+ }
  updateSeasonalSnow();
  function header(title,back){
   const previous=$('#pageTitle')?.textContent,scroll=page.scrollTop;
