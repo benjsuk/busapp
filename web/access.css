@@ -74,6 +74,7 @@ body.fullscreen #app #panel #detail #rows{align-self:stretch;max-height:none;hei
 #panel #grip:focus-visible{outline-offset:-4px}
 /* Enlarge the map's built-in keyboard help target without obscuring attribution. */
 #map button[aria-label="Keyboard shortcuts"]{min-width:24px!important;min-height:24px!important}
+body[data-ios] #map[data-provider=google] button[aria-label="Keyboard shortcuts"]{display:none!important}
 
 /* App chrome behaves like native controls; editable fields retain selection. */
 html,body{width:100%;height:100%;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
