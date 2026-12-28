@@ -59,7 +59,7 @@ pub fn model_value(kind: &str, d: &Value) -> Value {
         return json!(appearance::service_foreground(d.as_str().unwrap_or("")));
     }
     if kind == "routePalette" {
-        return json!({"walk":appearance::WALK,"stale":appearance::STALE,"local":appearance::LOCAL,"localText":appearance::DARK_TEXT,"outline":appearance::AMBER_OUTLINE});
+        return json!({"walk":appearance::WALK,"stale":appearance::STALE,"local":appearance::LOCAL,"localText":appearance::DARK_TEXT,"outline":appearance::AMBER_OUTLINE,"citylink":appearance::CITYLINK});
     }
     if kind == "segmentPreview" {
         return planner::segment_preview(d);

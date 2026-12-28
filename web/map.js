@@ -184,7 +184,7 @@ window.mountMap = async (load,bearing,process) => {
  async function draw(p,version){
   const info=element('section','timeline','');
   const planned=!!p.planned;
-  const key=p.trip?.kmlUrl?.match(/([a-f0-9-]{36}|ember-[A-Za-z0-9_-]+-\d{8}|sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9]{12}-\d{8}-\d{1,6})[.]kml/)?.[1];
+  const key=p.trip?.kmlUrl?.match(/([a-f0-9-]{36}|ember-[A-Za-z0-9_-]+-\d{8}|sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9]{12}-\d{8}-\d{1,6}|cl-\d{1,10}-\d{13})[.]kml/)?.[1];
   let j;
   if(key)try{j=await load('journey',p.trip,key)}catch{}
   if(planned&&!j?.line?.length&&p.trip?.fallbackKml){
@@ -194,7 +194,7 @@ window.mountMap = async (load,bearing,process) => {
   // A stop selection carries an exact timetable reference independently of
   // vehicle telemetry. Keep that route usable when the live KML is absent.
   if((!j?.rows?.length||!j?.line?.length)&&departure?.routeRef){
-   const fallback=departure.routeRef.match(/(sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9]{12}-\d{8}-\d{1,6}|ember-[A-Za-z0-9_-]+-\d{8})[.]kml/)?.[1];
+   const fallback=departure.routeRef.match(/(sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9]{12}-\d{8}-\d{1,6}|cl-\d{1,10}-\d{13}|ember-[A-Za-z0-9_-]+-\d{8})[.]kml/)?.[1];
    if(fallback&&fallback!==key)try{j=await load('journey',p.trip||{},fallback)}catch{}
   }
   if(version!==revision)return;
@@ -384,17 +384,17 @@ window.mountMap = async (load,bearing,process) => {
     moveMarker(m,q,bus);if(followedBus===p.id)map.panTo([p.lat,p.lng],{animate:false});
     const node=m.getElement();
     node.classList.toggle('go-bus',bus&&p.id===goBusId);
-    const signature=JSON.stringify([p.id===goBusId,chosen,p.line,p.title,p.stale,p.estimated,p.routeBearing??p.bearing]);
+    const signature=JSON.stringify([p.id===goBusId,chosen,p.line,p.title,p.stale,p.estimated,p.trip?.positionEstimateSource,p.routeBearing??p.bearing]);
     if(node.dataset.signature===signature)continue;
     node.dataset.signature=signature;
     m.setZIndexOffset(p.id===goBusId?9000:chosen?5000:bus?500:0);
     node.classList.toggle('chosen',chosen);
     node.classList.toggle('estimated',!!p.estimated);
     node.tabIndex=-1;
-    node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(p.estimated?', estimated from timetable':p.stale?', last known position':''));
+    node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(p.estimated?', '+(p.trip?.operator==='Scottish Citylink'?p.trip.positionEstimateSource:'estimated from timetable'):p.stale?', last known position':''));
     if(!node.hasAttribute('aria-pressed')||node.ariaPressed!==String(chosen))node.setAttribute('aria-pressed',String(chosen));
     if(bus){
-     node.style.background=p.stale?routePalette.stale:(p.trip?.operator==='Highland Council'?'#fff':colour(p.line));node.style.color=p.stale?'#fff':(p.trip?.operator==='Highland Council'?'#000':colourText(p.line));
+     node.style.background=p.stale?routePalette.stale:(colour(p.line,p.trip?.operator));node.style.color=p.stale?'#fff':(colourText(p.line,p.trip?.operator));
      node.classList.toggle('stale',!!p.stale);
      node.title=(p.trip?.operator?p.trip.operator+' ':'')+p.line+' '+p.title+(p.stale?' · Last known position':'');
      direction(m,p.routeBearing??p.bearing);

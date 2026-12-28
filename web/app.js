@@ -688,7 +688,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const ref=step.routeRef;
   if(!ref||guideXml.has(ref)||guideXmlLoading.has(ref)||guideXmlLoading.size>=2||Date.now()-(guideRouteFailures.get(ref)||0)<30000||new URLSearchParams(location.search).has('demo'))return;
   const key=ref.split('/').pop().replace(/\.kml$/,'');
-  if(!/^(?:[a-f0-9-]{36}|sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9-]+|ember-[A-Za-z0-9_-]+)$/.test(key))return;
+  if(!/^(?:[a-f0-9-]{36}|sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9-]+|cl-\d{1,10}-\d{13}|ember-[A-Za-z0-9_-]+)$/.test(key))return;
   guideXmlLoading.add(ref);
   fetch('/api/journey/'+key,{signal:AbortSignal.timeout(12000)}).then(r=>{if(!r.ok)throw Error();return r.text()}).then(xml=>{
    if(guideXml.size>=24){const oldest=guideXml.keys().next().value;guideXml.delete(oldest);guideTimelineModels.delete(oldest)}

@@ -398,6 +398,120 @@ async function highlandServices(lat,lng,at,stops,maxWalk=670){
  return stops?{Stops:{Stop:[...stopMap.values()]},Events:{Event:services}}:{services};
 }
 
+// Citylink's public tracker currently exposes a short rolling window. Query
+// both ends of the Inverness corridor once per snapshot, never per map tile.
+const citylinkBase='https://citylink.tmpanel.co.uk';
+const citylinkOperator='Scottish Citylink';
+const citylinkDate=(day,value)=>{
+ const m=String(value??'').match(/^(?:(\d{4})-(\d{2})-(\d{2})T)?(\d{2}):(\d{2})(?::(\d{2}))?$/);
+ if(!m||+m[4]>23||+m[5]>59)return null;
+ return emberTime(m[1]?m[1]+m[2]+m[3]:day,+m[4]*3600 + +m[5]*60 + +(m[6]||0));
+};
+async function citylinkSnapshot(origin){
+ const key=new Request(origin+'/internal-cache/citylink-inverness-v1');
+ const cached=await caches.default.match(key);
+ if(cached)return cached.json();
+ const signal=AbortSignal.timeout(5500);
+ const home=await fetch(citylinkBase+'/',{signal,redirect:'manual'});
+ if(!home.ok)throw Error('Tracker unavailable');
+ const token=(await home.text()).match(/<meta name="BgpJnMu"\s+content="([^"]+)"/)?.[1];
+ const cookies=home.headers.getSetCookie?.()??home.headers.getAll?.('Set-Cookie')??[];
+ const cookie=cookies.map(value=>value.split(';')[0]).join('; ');
+ if(!token||!cookie)throw Error('Tracker session unavailable');
+ const post=async(method,data)=>{
+  const r=await fetch(citylinkBase+'/Tracker/'+method,{method:'POST',signal,redirect:'manual',
+   headers:{rCm0d1rJ:token,Cookie:cookie,Origin:citylinkBase,Referer:citylinkBase+'/', 'X-Requested-With':'XMLHttpRequest'},
+   body:new URLSearchParams(data)});
+  if(!r.ok)throw Error('Tracker response '+r.status);
+  return r.json();
+ };
+ const ends=['Inverness Bus Station','Edinburgh Bus Station'];
+ const trips=new Map();
+ for(const from of [0,1]){
+  const list=await post('GetJourney',{FromStage:ends[from],ToStage:ends[1-from],RouteID:'0',TicketNumber:'',IsStageSelection:'true'});
+  const entries=[...String(list.JourneyList||'').matchAll(/<div\b[^>]*\bdata-jrnyid="[^"]*"[^>]*>/gi)].slice(0,12);
+  for(const [tag] of entries){
+   const fields=Object.fromEntries([...tag.matchAll(/\bdata-([a-z-]+)="([^"]*)"/g)].map(([,k,v])=>[k,v]));
+   const date=fields.startdate?.match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2}:\d{2})$/);
+   if(!date||!/^P?M9[01]$/.test(fields.routeno)||!/^\d{1,10}$/.test(fields.jrnyid)||!/^\d{1,25}$/.test(fields.journeyid))continue;
+   const day=date[3]+date[2]+date[1],start=citylinkDate(day,date[4]);
+   if(!start||start<Date.now()-7*3600000||start>Date.now()+30*3600000)continue;
+   const id='cl-'+fields.jrnyid+'-'+start;
+   trips.set(id,{id,day,start,line:fields.routeno,jrny:fields.jrnyid,live:fields.journeyid});
+  }
+ }
+ const ordered=[...trips.values()].sort((a,b)=>Number(b.live!=='0')-Number(a.live!=='0')||a.start-b.start).slice(0,12);
+ const read=async trip=>{
+  const {entity}=await post('GetJourneyStage',{JrnyID:trip.jrny,JourneyID:trip.live});
+  const source=typeof entity==='string'?JSON.parse(entity):entity;
+  const calls=[];
+  for(const s of (source?.Table1||[]).slice(0,90)){
+   const lat=Number(s.Lat),lng=Number(s.Lng);
+   let when=citylinkDate(trip.day,s.NormalDeparture);
+   if(!when||lat<49||lat>61||lng< -9||lng>2||!Number.isFinite(lat+lng)||!s.StageName)continue;
+   if(when<trip.start-12*3600000)when+=86400000;
+   if(when<trip.start-3600000||when>trip.start+9*3600000||when<(calls.at(-1)?.when||0))continue;
+   calls.push({name:String(s.StageName).slice(0,150),lat,lng,when,
+    observed:trip.live!=='0'?citylinkDate(trip.day,s.StageOutDtTime??s.StageInDtTime):null});
+  }
+  const gps=source?.Table2?.[0];
+  return calls.length>=2?{...trip,calls,gps:gps?{lat:Number(gps.Lat),lng:Number(gps.Lng),time:citylinkDate(trip.day,gps.GeoDtTime)}:null}:null;
+ };
+ const value=[];
+ for(let offset=0;offset<ordered.length;offset+=3){
+  const batch=await Promise.allSettled(ordered.slice(offset,offset+3).map(read));
+  for(const item of batch)if(item.status==='fulfilled'&&item.value)value.push(item.value);
+ }
+ if(value.length)await caches.default.put(key,Response.json(value,{headers:{'Cache-Control':'public, max-age=75'}})).catch(()=>{});
+ return value;
+}
+const citylinkStop=c=>'cl-'+c.lat.toFixed(5)+'-'+c.lng.toFixed(5);
+async function citylinkServices(origin,lat,lng,at,stops,maxWalk){
+ // Edinburgh–Inverness pilot, including the intermediate corridor.
+ if(lat<55.8||lat>57.75||lng< -4.65||lng> -2.95||at&&at>Date.now()+30*3600000)return null;
+ const trips=await citylinkSnapshot(origin),now=Date.now(),services=[],locations=new Map();
+ for(const t of trips){
+  const first=t.calls[0],last=t.calls.at(-1),route='/api/journey/'+t.id+'.kml';
+  const metadata={operator:citylinkOperator,tripId:t.id,serviceId:'cl-'+t.line,serviceNumber:t.line,
+   originStopName:first.name,finalStopName:last.name,aimedOriginStopDepartureTime:first.when,
+   aimedFinalStopArrivalTime:last.when,kmlUrl:route};
+  const anchor=t.calls.findLast(c=>c.observed&&c.observed<=now&&Math.abs(c.observed-c.when)<=90*60000);
+  const delay=anchor?anchor.observed-anchor.when:0;
+  if(stops){
+   for(const c of t.calls.slice(0,-1)){
+    const distance=distanceMeters(lat,lng,c.lat,c.lng);
+    if(distance>(maxWalk===670?670:maxWalk/1.25))continue;
+    const id=citylinkStop(c);
+    locations.set(id,{StopLabel:id,Name:c.name,Geocode:{Latitude:c.lat,Longitude:c.lng},WalkLeg:{LegPath:{TotalDistance:Math.round(distance*1.25)}}});
+    if(c.when<(at??now)-60000||c.when>(at??now)+8*3600000)continue;
+    services.push({StopLabel:id,ScheduledDepartureTime:{value:new Date(c.when).toISOString()},
+     Trip:{...metadata,TripId:t.id,Operator:citylinkOperator,Service:{ServiceId:metadata.serviceId,ServiceNumber:t.line,Description:last.name},DestinationBoard:last.name}});
+   }
+  }else if(now>=first.when+delay&&now<=last.when+delay){
+   const p=highlandPoint({calls:t.calls.map(c=>[null,c.name,c.lat,c.lng,(c.when-first.when)/1000])},now,first.when+delay);
+   const gps=t.gps,live=gps?.time&&now-gps.time>=0&&now-gps.time<=120000&&
+    Number.isFinite(gps.lat+gps.lng)&&distanceMeters(p.lat,p.lng,gps.lat,gps.lng)<30000;
+   const point=live?gps:p;
+   if(distanceMeters(lat,lng,point.lat,point.lng)>20000)continue;
+   services.push({...metadata,vehicleId:t.id,latitude:point.lat,longitude:point.lng,
+    heading:p.bearing,lastSeenAtTelemetrySource:live?gps.time:now,positionEstimate:!live,
+    positionEstimateSource:anchor?'Estimated position · live stop timings':'Estimated position · timetable',
+    nextStopName:t.calls[p.next].name,aimedNextStopArrivalTime:t.calls[p.next].when,
+    ...(anchor?{expectedNextStopArrivalTime:t.calls[p.next].when+delay}: {})});
+  }
+ }
+ return stops?{Stops:{Stop:[...locations.values()]},Events:{Event:services}}:{services};
+}
+async function citylinkJourney(origin,path){
+ const id=path.match(/^\/api\/journey\/(cl-\d{1,10}-\d{13})(?:\.kml)?$/)?.[1];
+ if(!id)return new Response('Invalid trip',{status:400});
+ const t=(await citylinkSnapshot(origin)).find(trip=>trip.id===id);
+ if(!t)return new Response('Route unavailable',{status:404});
+ const calls=t.calls.map(c=>'<Placemark><name>'+escapeXml(c.name)+'</name><description>'+c.when+
+  '</description><Point><coordinates>'+c.lng+','+c.lat+'</coordinates></Point></Placemark>').join('');
+ return new Response('<kml><Document>'+calls+'</Document></kml>',{headers:{'Content-Type':'application/vnd.google-earth.kml+xml','Cache-Control':'no-store'}});
+}
+
 // Short links store only a bounded itinerary, never device/GO state. The Rust
 // sharedJourney contract still validates and derives every displayed journey.
 async function sharedLink(req,url,env){
@@ -468,6 +582,7 @@ export default {
    return new Response(payload,{headers});
   }
   if(path.startsWith('/api/journey/sc-'))return stagecoachJourney(path.split('/').pop()).catch(()=>new Response('Route unavailable',{status:502}));
+  if(path.startsWith('/api/journey/cl-'))return citylinkJourney(url.origin,path).catch(()=>new Response('Route unavailable',{status:502}));
   if(path.startsWith('/api/journey/hc-'))return highlandJourney(path.split('/').pop().replace(/\.kml$/,'')).catch(error=>{console.warn('Highland journey',error.message);return new Response('Route unavailable',{status:502})});
   if(/^\/api\/journey\/ember-[A-Za-z0-9_-]+-\d{8}$/.test(path))return emberJourney(path.split('/').pop());
   if(/^\/api\/journey\/[a-f0-9-]{36}$/.test(path)){
@@ -503,7 +618,14 @@ export default {
    ResponseCharacteristics:{MaxLaterEvents:{value:300},StopCoordinates:true,GenerateKML:!at},RequestId:'bus-stop-query-stagecoach'
   };
   const ember=emberRealtime().catch(()=>null).then(live=>stops?emberStops(lat,lng,at,live,maxWalk):emberBuses(lat,lng,live)).catch(error=>{console.warn('Ember feed',error.message);return null});
-  const highland=highlandServices(lat,lng,at,stops,maxWalk).catch(error=>{console.warn('Highland Council timetable',error.message);return null});
+  const highland=Promise.all([
+   highlandServices(lat,lng,at,stops,maxWalk).catch(error=>{console.warn('Highland Council timetable',error.message);return null}),
+   citylinkServices(url.origin,lat,lng,at,stops,maxWalk).catch(error=>{console.warn("Citylink tracker",error.message);return null})
+  ]).then(([council,citylink])=>{
+   if(!council||!citylink)return council||citylink;
+   return stops?{Stops:{Stop:[...council.Stops.Stop,...citylink.Stops.Stop]},
+    Events:{Event:[...council.Events.Event,...citylink.Events.Event]}}:{services:[...council.services,...citylink.services]};
+  });
   const stagecoachLocations=stops?stagecoachStops(lat,lng,maxWalk).catch(error=>{console.warn('Stagecoach stop index',error.message);return null}):Promise.resolve(null);
   try{
    const response=await fetch(stops?'https://api.stagecoachbus.com/tis/v3/stop-event-query':

@@ -32,7 +32,7 @@ pub(crate) fn route_reference(
     hint: Option<(&str, i64)>,
 ) -> Option<String> {
     let code = trip["TripId"].as_str()?;
-    if code.starts_with("ember-") || trip["Operator"] == "Highland Council" {
+    if code.starts_with("ember-") || matches!(trip["Operator"].as_str(), Some("Highland Council" | "Scottish Citylink")) {
         return Some(format!("{code}.kml"));
     }
     let service = trip["Service"]["ServiceNumber"].as_str()?;

@@ -7,6 +7,7 @@ pub const STALE: &str = "#68727c";
 pub const DARK_TEXT: &str = "#172c42";
 pub const LIGHT_TEXT: &str = "#ffffff";
 pub const AMBER_OUTLINE: &str = "#805000";
+pub const CITYLINK: &str = "#87cefa";
 pub const HIGHLAND: &str = "#ffffff";
 
 pub fn service_colour(line: &str) -> &'static str {
@@ -20,10 +21,14 @@ pub fn service_colour(line: &str) -> &'static str {
     }
 }
 pub fn operator_colour(operator: &str, line: &str) -> &'static str {
-    if operator == "Highland Council" { HIGHLAND } else { service_colour(line) }
+    match operator {
+        "Highland Council" => HIGHLAND,
+        "Scottish Citylink" => CITYLINK,
+        _ => service_colour(line),
+    }
 }
 pub fn operator_foreground(operator: &str, line: &str) -> &'static str {
-    if operator == "Highland Council" { DARK_TEXT } else { service_foreground(line) }
+    if matches!(operator, "Highland Council" | "Scottish Citylink") { DARK_TEXT } else { service_foreground(line) }
 }
 
 pub fn service_foreground(line: &str) -> &'static str {

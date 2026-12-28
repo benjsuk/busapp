@@ -21,7 +21,7 @@ try{
   let data;
   if(journey&&demoMode&&lng===demoKey)return process('journey',{trip:demoVehicle(),xml:demoXml()});
   if(journey){
-   const scheduled=lng.startsWith('sc-')||lng.startsWith('hc-'),now=Date.now();
+   const scheduled=lng.startsWith('sc-')||lng.startsWith('hc-')||lng.startsWith('cl-'),now=Date.now();
    let cached=routes.get(lng);
    if(!cached||cached.expires<=now){
     routes.delete(lng);
