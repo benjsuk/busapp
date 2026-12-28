@@ -18,7 +18,7 @@
 .bus.stale{background:#68727c!important;color:#fff;filter:grayscale(1)}.bus.stale.chosen{outline-color:#344355}.pointer{position:absolute;inset:0;pointer-events:none;filter:drop-shadow(0 calc(1px * var(--bus-art-scale,1)) calc(2px * var(--bus-art-scale,1)) #102d4840)}
 .pointer:before,.pointer:after{
  content:"";position:absolute;left:50%;
- top:calc(50% - var(--edge) - 11px * var(--bus-art-scale,1));
+ top:calc(50% - (var(--edge) + 11px) * var(--bus-art-scale,1));
  width:calc(16px * var(--bus-art-scale,1));
  height:calc(13px * var(--bus-art-scale,1));
  clip-path:polygon(50% 0,100% 100%,0 100%);

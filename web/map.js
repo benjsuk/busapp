@@ -29,7 +29,10 @@ window.mountMap = async (load,bearing,process) => {
   if(!Number.isFinite(angle)){pointer?.remove();return}
   if(!pointer){pointer=document.createElement('i');pointer.className='pointer';node.append(pointer)}
   const theta=angle*Math.PI/180;
-  const edge=Math.min(node.offsetWidth/2/Math.abs(Math.sin(theta)),node.offsetHeight/2/Math.abs(Math.cos(theta)));
+  // Google can return the marker element before attaching it to the map.
+  // Anchor in full-size marker coordinates and let CSS scale both together.
+  const width=parseFloat(node.style.getPropertyValue('--marker-width'))||parseFloat(node.style.width)||48;
+  const edge=Math.min(width/2/Math.abs(Math.sin(theta)),31/2/Math.abs(Math.cos(theta)));
   if(pointer.dataset.angle===String(angle)&&pointer.style.getPropertyValue('--edge')===edge+'px'&&pointer.style.color===node.style.backgroundColor)return;
   pointer.dataset.angle=String(angle);
   pointer.style.setProperty('--edge',edge+'px');
