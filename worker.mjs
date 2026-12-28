@@ -512,6 +512,105 @@ async function citylinkJourney(origin,path){
  return new Response('<kml><Document>'+calls+'</Document></kml>',{headers:{'Content-Type':'application/vnd.google-earth.kml+xml','Cache-Control':'no-store'}});
 }
 
+// Bus Times uses National Operator Codes. Keep the Scottish pilot scoped to
+// First Aberdeen and First Greater Glasgow, and filter again after fetching.
+const firstBusBase='https://bustimes.org';
+const firstBusOperator='First Bus';
+const firstBusRef=(id,day)=>'fb-'+id+'-'+day;
+const firstBusArea=(lat,lng)=>lat>=56.97&&lat<=57.34&&lng>=-2.50&&lng<=-1.90?'FABD':
+ lat>=55.63&&lat<=56.11&&lng>=-4.68&&lng<=-3.79?'FGLA':null;
+async function firstBusJson(path,ttl,signal){
+ const response=await fetch(firstBusBase+path,{signal,redirect:'manual',cf:{cacheTtl:ttl,cacheEverything:true}});
+ if(!response.ok)throw Error('Bus Times response '+response.status);
+ return response.json();
+}
+async function firstBusServices(lat,lng,at,stops,maxWalk,go){
+ const operator=firstBusArea(lat,lng);
+ if(!operator)return null;
+ const signal=AbortSignal.timeout(4500),now=Date.now();
+ if(!stops){
+  const rows=await firstBusJson('/vehicles.json?operator='+operator,go?5:10,signal);
+  return {services:rows.flatMap(v=>{
+   const [longitude,latitude]=v.coordinates||[],seen=Date.parse(v.datetime);
+   const day=String(v.date||'').replaceAll('-',''),line=v.service?.line_name;
+   if(v.operator_id!==operator||!line||!Number.isFinite(latitude+longitude+seen)||now-seen>120000||seen>now+10000||
+      distanceMeters(lat,lng,latitude,longitude)>20000) return [];
+   const ref=Number.isSafeInteger(v.trip_id)&&/^\d{8}$/.test(day)?firstBusRef(v.trip_id,day):null;
+   return [{operator:firstBusOperator,vehicleId:'fb-'+operator+'-'+v.id,tripId:ref||'fb-vehicle-'+operator+'-'+v.id,
+    serviceId:'fb-'+operator+'-'+line,serviceNumber:line,latitude,longitude,heading:v.heading,
+    lastSeenAtTelemetrySource:seen,finalStopName:v.destination,delaySeconds:v.delay,
+    nextStopReference:v.progress?.next_stop,previousStopOnRoute:v.progress?.prev_stop,
+    ...(ref?{kmlUrl:'/api/journey/'+ref+'.kml'}:{})}];
+  })};
+ }
+ // Quantise the stop map and future board request so nearby clients can share
+ // the upstream cache. Only query departure boards nearest the requested point.
+ const centreLat=Number(lat.toFixed(2)),centreLng=Number(lng.toFixed(2));
+ const radius=maxWalk===670?670:maxWalk/1.25;
+ const dy=(radius+600)/111195,dx=(radius+600)/(111195*Math.cos(lat*Math.PI/180));
+ const box=new URLSearchParams({xmin:(centreLng-dx).toFixed(3),ymin:(centreLat-dy).toFixed(3),
+  xmax:(centreLng+dx).toFixed(3),ymax:(centreLat+dy).toFixed(3)});
+ const [catalog,data]=await Promise.all([
+  firstBusJson('/api/services/?operator='+operator,3600,signal),
+  firstBusJson('/stops.json?'+box,900,signal)
+ ]);
+ const lines=new Set((catalog.results||[]).map(s=>s.line_name));
+ const nearby=(data.features||[]).flatMap(f=>{
+  const props=f.properties||{},id=props.url?.match(/^\/stops\/([A-Za-z0-9-]{4,30})$/)?.[1];
+  const [lng2,lat2]=f.geometry?.coordinates||[],distance=distanceMeters(lat,lng,lat2,lng2);
+  if(!id||!props.services?.some(line=>lines.has(line))||!Number.isFinite(distance)||distance>radius)return [];
+  return [{distance,id,stop:{StopLabel:id,Name:props.name,Geocode:{Latitude:lat2,Longitude:lng2},
+   WalkLeg:{LegPath:{TotalDistance:Math.round(distance*1.25)}}}}];
+ }).sort((a,b)=>a.distance-b.distance);
+ const when=at?'?when='+encodeURIComponent(new Date(Math.floor(at/300000)*300000).toISOString()):'';
+ const boards=await Promise.allSettled(nearby.slice(0,maxWalk===670?5:8).map(async ({id})=>{
+  const board=await firstBusJson('/stops/'+id+'/times.json'+when,at?180:25,signal);
+  return (board.times||[]).flatMap(t=>{
+   const scheduled=Date.parse(t.aimed_departure_time),expected=Date.parse(t.expected_departure_time);
+   const line=t.service?.line_name,noc=t.service?.operators;
+   if(!Number.isSafeInteger(t.trip_id)||!line||!noc?.some(o=>o.id===operator)||!Number.isFinite(scheduled)||
+      Math.max(scheduled,expected||0)<(at??now)-60000||scheduled>(at??now)+8*3600000)return [];
+   // The provider supplies the operating date when available. The UTC stamp
+   // alone cannot distinguish a late-night continuation from a new trip.
+   const day=typeof t.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(t.date)?t.date.replaceAll('-',''):highlandLocalDay(scheduled);
+   const ref=firstBusRef(t.trip_id,day);
+   return [{StopLabel:id,ScheduledDepartureTime:{value:new Date(scheduled).toISOString()},
+    ...(Number.isFinite(expected)?{ExpectedDepartureTime:{value:new Date(expected).toISOString()}}:{}),
+    Trip:{TripId:ref,Operator:firstBusOperator,Service:{ServiceId:'fb-'+operator+'-'+line,ServiceNumber:line},
+     DestinationBoard:t.destination?.name??'',kmlUrl:'/api/journey/'+ref+'.kml'}}];
+  });
+ }));
+ return {Stops:{Stop:nearby.map(x=>x.stop)},Events:{Event:boards.flatMap(v=>v.status==='fulfilled'?v.value:[])}};
+}
+async function firstBusJourney(path){
+ const match=path.match(/^\/api\/journey\/fb-(\d{1,12})-(\d{8})(?:\.kml)?$/);
+ if(!match)return new Response('Invalid trip',{status:400});
+ const [,id,day]=match;
+ const t=await firstBusJson('/api/trips/'+id+'/',900,AbortSignal.timeout(4500));
+ if(!['FABD','FGLA'].includes(t.operator?.noc))return new Response('Journey unavailable',{status:404});
+ const points=(t.times||[]).slice(0,200);
+ const coordinate=p=>Array.isArray(p)&&Number.isFinite(p[0]+p[1])&&p[1]>=49&&p[1]<=61&&p[0]>=-9&&p[0]<=2;
+ const clock=value=>{
+  const m=String(value??'').match(/^(?:(\d) )?(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  return m?+m[2]*3600 + +m[3]*60 + +(m[1]||0)*86400:null;
+ };
+ const start=clock(t.start);
+ let previous=start??0;
+ const calls=points.flatMap(s=>{
+  const p=s.stop?.location;
+  let time=clock(s.aimed_departure_time??s.aimed_arrival_time);
+  if(!coordinate(p)||time===null)return [];
+  if(time<previous-12*3600)time+=86400;
+  previous=time;
+  return ['<Placemark><name>'+escapeXml(s.stop.name||'Stop')+'</name><description>'+emberTime(day,time)+
+   '</description><Point><coordinates>'+p.join(',')+'</coordinates></Point></Placemark>'];
+ }).join('');
+ const tracks=points.slice(1).map(s=>s.track);
+ const shape=tracks.length&&tracks.every(track=>Array.isArray(track)&&track.length>=2&&track.every(coordinate))
+  ? '<Placemark><LineString><coordinates>'+tracks.flat().map(p=>p.join(',')).join(' ')+'</coordinates></LineString></Placemark>':'';
+ return new Response('<kml><Document>'+shape+calls+'</Document></kml>',{headers:{'Content-Type':'application/vnd.google-earth.kml+xml','Cache-Control':'public,max-age=180'}});
+}
+
 // Short links store only a bounded itinerary, never device/GO state. The Rust
 // sharedJourney contract still validates and derives every displayed journey.
 async function sharedLink(req,url,env){
@@ -582,6 +681,7 @@ export default {
    return new Response(payload,{headers});
   }
   if(path.startsWith('/api/journey/sc-'))return stagecoachJourney(path.split('/').pop()).catch(()=>new Response('Route unavailable',{status:502}));
+  if(path.startsWith('/api/journey/fb-'))return firstBusJourney(path).catch(()=>new Response('Route unavailable',{status:502}));
   if(path.startsWith('/api/journey/cl-'))return citylinkJourney(url.origin,path).catch(()=>new Response('Route unavailable',{status:502}));
   if(path.startsWith('/api/journey/hc-'))return highlandJourney(path.split('/').pop().replace(/\.kml$/,'')).catch(error=>{console.warn('Highland journey',error.message);return new Response('Route unavailable',{status:502})});
   if(/^\/api\/journey\/ember-[A-Za-z0-9_-]+-\d{8}$/.test(path))return emberJourney(path.split('/').pop());
@@ -620,11 +720,14 @@ export default {
   const ember=emberRealtime().catch(()=>null).then(live=>stops?emberStops(lat,lng,at,live,maxWalk):emberBuses(lat,lng,live)).catch(error=>{console.warn('Ember feed',error.message);return null});
   const highland=Promise.all([
    highlandServices(lat,lng,at,stops,maxWalk).catch(error=>{console.warn('Highland Council timetable',error.message);return null}),
-   citylinkServices(url.origin,lat,lng,at,stops,maxWalk).catch(error=>{console.warn("Citylink tracker",error.message);return null})
-  ]).then(([council,citylink])=>{
-   if(!council||!citylink)return council||citylink;
-   return stops?{Stops:{Stop:[...council.Stops.Stop,...citylink.Stops.Stop]},
-    Events:{Event:[...council.Events.Event,...citylink.Events.Event]}}:{services:[...council.services,...citylink.services]};
+   citylinkServices(url.origin,lat,lng,at,stops,maxWalk).catch(error=>{console.warn("Citylink tracker",error.message);return null}),
+   firstBusServices(lat,lng,at,stops,maxWalk,go).catch(error=>{console.warn('First Bus feed',error.message);return null})
+  ]).then(results=>{
+   const feeds=results.filter(Boolean);
+   if(!feeds.length)return null;
+   if(!stops)return {services:feeds.flatMap(f=>f.services)};
+   const unique=new Map(feeds.flatMap(f=>f.Stops.Stop).map(s=>[s.StopLabel,s]));
+   return {Stops:{Stop:[...unique.values()]},Events:{Event:feeds.flatMap(f=>f.Events.Event)}};
   });
   const stagecoachLocations=stops?stagecoachStops(lat,lng,maxWalk).catch(error=>{console.warn('Stagecoach stop index',error.message);return null}):Promise.resolve(null);
   try{

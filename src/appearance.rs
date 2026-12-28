@@ -7,6 +7,7 @@ pub const STALE: &str = "#68727c";
 pub const DARK_TEXT: &str = "#172c42";
 pub const LIGHT_TEXT: &str = "#ffffff";
 pub const AMBER_OUTLINE: &str = "#805000";
+pub const FIRST_BUS: &str = "#7838aa";
 pub const CITYLINK: &str = "#87cefa";
 pub const HIGHLAND: &str = "#ffffff";
 
@@ -24,6 +25,7 @@ pub fn operator_colour(operator: &str, line: &str) -> &'static str {
     match operator {
         "Highland Council" => HIGHLAND,
         "Scottish Citylink" => CITYLINK,
+        "First Bus" => FIRST_BUS,
         _ => service_colour(line),
     }
 }

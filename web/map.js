@@ -184,7 +184,7 @@ window.mountMap = async (load,bearing,process) => {
  async function draw(p,version){
   const info=element('section','timeline','');
   const planned=!!p.planned;
-  const key=p.trip?.kmlUrl?.match(/([a-f0-9-]{36}|ember-[A-Za-z0-9_-]+-\d{8}|sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9]{12}-\d{8}-\d{1,6}|cl-\d{1,10}-\d{13})[.]kml/)?.[1];
+  const key=p.trip?.kmlUrl?.match(/([a-f0-9-]{36}|ember-[A-Za-z0-9_-]+-\d{8}|sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9]{12}-\d{8}-\d{1,6}|cl-\d{1,10}-\d{13}|fb-\d{1,12}-\d{8})[.]kml/)?.[1];
   let j;
   if(key)try{j=await load('journey',p.trip,key)}catch{}
   if(planned&&!j?.line?.length&&p.trip?.fallbackKml){
@@ -194,7 +194,7 @@ window.mountMap = async (load,bearing,process) => {
   // A stop selection carries an exact timetable reference independently of
   // vehicle telemetry. Keep that route usable when the live KML is absent.
   if((!j?.rows?.length||!j?.line?.length)&&departure?.routeRef){
-   const fallback=departure.routeRef.match(/(sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9]{12}-\d{8}-\d{1,6}|cl-\d{1,10}-\d{13}|ember-[A-Za-z0-9_-]+-\d{8})[.]kml/)?.[1];
+   const fallback=departure.routeRef.match(/(sc-[A-Za-z0-9_~.-]+|hc-[a-f0-9]{12}-\d{8}-\d{1,6}|cl-\d{1,10}-\d{13}|fb-\d{1,12}-\d{8}|ember-[A-Za-z0-9_-]+-\d{8})[.]kml/)?.[1];
    if(fallback&&fallback!==key)try{j=await load('journey',p.trip||{},fallback)}catch{}
   }
   if(version!==revision)return;
@@ -217,7 +217,7 @@ window.mountMap = async (load,bearing,process) => {
   p.guideRoute=j;
   const line=j.line;
   let split=0,best=Infinity,target=j.next??0,nearest=70;
-  const ink=(p.trip?.operator||departure?.operator)==='Highland Council'?'#000000':colour(p.line);
+  const ink=(p.trip?.operator||departure?.operator)==='Highland Council'?'#000000':colour(p.line,p.trip?.operator||departure?.operator);
   if(!planned&&Number.isInteger(j.progress))split=j.progress;
   else if(!planned){
    const pos=L.latLng(p.lat,p.lng);
@@ -501,7 +501,7 @@ window.mountMap = async (load,bearing,process) => {
     if(segment.sharedId&&!controller.signal.aborted)document.dispatchEvent(new CustomEvent('sharedgeometry',{detail:{id:segment.sharedId,stepIndex:segment.stepIndex,line:preview.line,xml:sharedXml}}));
     if(follow&&segment.mode==='bus')goLines.push(preview.line);
     if(follow&&segment.mode==='walk')goWalkLines.push(preview.line);
-    const ink=segment.mode==='walk'?routePalette.walk:segment.operator==='Highland Council'?'#000000':colour(segment.line);
+    const ink=segment.mode==='walk'?routePalette.walk:segment.operator==='Highland Council'?'#000000':colour(segment.line,segment.operator);
     if(preview.approach?.length>1)L.polyline(preview.approach,{color:ink,weight:4,opacity:.38,dashArray:'4 9',interactive:false}).addTo(itineraryLayer);
     if(ink===routePalette.local)L.polyline(preview.line,{color:routePalette.outline,weight:9,opacity:.95,interactive:false}).addTo(itineraryLayer);
     L.polyline(preview.line,{color:ink,weight:segment.mode==='walk'?4:6,dashArray:segment.mode==='walk'?'5 6':null,opacity:.95,interactive:false}).addTo(itineraryLayer);
