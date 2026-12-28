@@ -500,13 +500,15 @@ async function citylinkServices(origin,lat,lng,at,stops,maxWalk){
   const anchor=t.calls.findLast(c=>c.observed&&c.observed<=now&&Math.abs(c.observed-c.when)<=90*60000);
   const delay=anchor?anchor.observed-anchor.when:0;
   if(stops){
-   for(const c of t.calls.slice(0,-1)){
+   for(const c of t.calls){
     const distance=distanceMeters(lat,lng,c.lat,c.lng);
     if(distance>(maxWalk===670?670:maxWalk/1.25))continue;
     const id=citylinkStop(c);
     locations.set(id,{StopLabel:id,Name:c.name,Geocode:{Latitude:c.lat,Longitude:c.lng},WalkLeg:{LegPath:{TotalDistance:Math.round(distance*1.25)}}});
     if(c.when<(at??now)-60000||c.when>(at??now)+8*3600000)continue;
-    services.push({StopLabel:id,ScheduledDepartureTime:{value:new Date(c.when).toISOString()},
+    const time=iso(c.when);
+    services.push({StopLabel:id,ScheduledArrivalTime:{...time,...(c===first?{StopActivity:'pickUpOnly'}:c===last?{StopActivity:'setDownOnly'}:{})},
+     ...(c!==last?{ScheduledDepartureTime:time}:{}),
      Trip:{...metadata,TripId:t.id,Operator:citylinkOperator,Service:{ServiceId:metadata.serviceId,ServiceNumber:t.line,Description:last.name},DestinationBoard:last.name}});
    }
   }else if(now>=first.when+delay&&now<=last.when+delay){
@@ -549,7 +551,7 @@ function busTimesArea(lat,lng){
  return codes;
 }
 async function busTimesJson(path,ttl,signal){
- const response=await fetch(busTimesBase+path,{signal,redirect:'manual',cf:{cacheTtl:ttl,cacheEverything:true}});
+ const response=await fetch(busTimesBase+path,{signal,redirect:'manual',cf:{cacheTtlByStatus:{'200-299':ttl,'400-599':-1},cacheEverything:true}});
  if(!response.ok)throw Error('Bus Times response '+response.status);
  return response.json();
 }
@@ -598,7 +600,7 @@ async function busTimesServices(lat,lng,at,stops,maxWalk,go){
   if(!id||!Number.isFinite(distance)||distance>radius)return [];
   const operators=codes.filter(code=>props.services?.some(line=>lines.get(code)?.has(line)));
   if(!operators.length)return [];
-  return [{distance,id,operators,stop:{StopLabel:id,Name:props.name,Geocode:{Latitude:lat2,Longitude:lng2},
+  return [{distance,id,operators,lines:operators.flatMap(code=>props.services.filter(line=>lines.get(code).has(line)).map(line=>code+':'+line)),stop:{StopLabel:id,Name:props.name,BusTimesLines:props.services,Geocode:{Latitude:lat2,Longitude:lng2},
    WalkLeg:{LegPath:{TotalDistance:Math.round(distance*1.25)}}}}];
  }).sort((a,b)=>a.distance-b.distance);
  const when=at?'?when='+encodeURIComponent(new Date(Math.floor(at/300000)*300000).toISOString()):'';
@@ -606,11 +608,28 @@ async function busTimesServices(lat,lng,at,stops,maxWalk,go){
  // Reserve a slot for each operator so dense local stops cannot crowd out
  // a coach terminal. Query each stop once even if several operators call.
  const selected=new Set(codes.map(code=>nearby.find(s=>s.operators.includes(code))).filter(Boolean));
+ if(at&&maxWalk!==670){
+  for(const stop of nearby.slice(0,2))selected.add(stop);
+  const covered=new Set([...selected].flatMap(stop=>stop.lines));
+  while(selected.size<limit){
+   let best,score=0;
+   for(const stop of nearby){
+    if(selected.has(stop))continue;
+    const additional=stop.lines.filter(line=>!covered.has(line)).length;
+    const weight=additional/(1+stop.distance/670);
+    if(weight>score){score=weight;best=stop;}
+   }
+   if(!best)break;
+   selected.add(best);
+   for(const line of best.lines)covered.add(line);
+  }
+ }
  for(const stop of nearby){if(selected.size>=limit)break;selected.add(stop);}
  const boards=await Promise.allSettled([...selected].map(async ({id})=>{
-  const board=await busTimesJson('/stops/'+id+'/times.json'+when,at?180:25,signal);
+  const board=await busTimesJson('/stops/'+id+'/times.json'+when+(at?'&limit=35':''),at?180:25,signal);
   return (board.times||[]).flatMap(t=>{
-   const scheduled=Date.parse(t.aimed_departure_time),expected=Date.parse(t.expected_departure_time);
+   const scheduled=Date.parse(t.aimed_departure_time??t.aimed_arrival_time),expected=Date.parse(t.expected_departure_time??t.expected_arrival_time);
+   const arrival=Date.parse(t.aimed_arrival_time),departure=Date.parse(t.aimed_departure_time);
    const line=t.service?.line_name,operator=t.service?.operators?.find(o=>codes.includes(o.id))?.id;
    if(!Number.isSafeInteger(t.trip_id)||!line||!operator||!Number.isFinite(scheduled)||
       Math.max(scheduled,expected||0)<(at??now)-60000||scheduled>(at??now)+8*3600000)return [];
@@ -618,31 +637,105 @@ async function busTimesServices(lat,lng,at,stops,maxWalk,go){
    // alone cannot distinguish a late-night continuation from a new trip.
    const day=typeof t.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(t.date)?t.date.replaceAll('-',''):highlandLocalDay(scheduled);
    const ref=busTimesRef(t.trip_id,day);
-   return [{StopLabel:id,ScheduledDepartureTime:{value:new Date(scheduled).toISOString()},
-    ...(Number.isFinite(expected)?{ExpectedDepartureTime:{value:new Date(expected).toISOString()}}:{}),
+   return [{StopLabel:id,
+    ...(Number.isFinite(departure)?{ScheduledDepartureTime:iso(departure)}:{}),
+    ...(Number.isFinite(arrival)?{ScheduledArrivalTime:{...iso(arrival),...(!Number.isFinite(departure)?{StopActivity:'setDownOnly'}:{})}}:{}),
+    ...(Number.isFinite(expected)&&Number.isFinite(departure)?{EstimatedDepartureTime:iso(expected)}:{}),
+    ...(Number.isFinite(Date.parse(t.expected_arrival_time))?{EstimatedArrivalTime:iso(Date.parse(t.expected_arrival_time))}:{}),
     Trip:{TripId:ref,Operator:busTimesOperators[operator],Service:{ServiceId:'fb-'+operator+'-'+line,ServiceNumber:line},
      DestinationBoard:t.destination?.name??'',kmlUrl:'/api/journey/'+ref+'.kml'}}];
   });
  }));
  return {Stops:{Stop:nearby.map(x=>x.stop)},Events:{Event:boards.flatMap(v=>v.status==='fulfilled'?v.value:[])}};
 }
-async function busTimesJourney(path){
+function busTimesClock(value){
+ const m=String(value??'').match(/^(?:(\d) )?(\d{1,2}):(\d{2})(?::\d{2})?$/);
+ return m?+m[2]*3600 + +m[3]*60 + +(m[1]||0)*86400:null;
+}
+async function busTimesTrip(origin,id,signal){
+ const key=new Request(origin+'/internal-cache/bus-times-trip-v1/'+id);
+ const cached=await caches.default.match(key);
+ if(cached)return cached.json();
+ const trip=await busTimesJson('/api/trips/'+id+'/',900,signal);
+ if(Object.hasOwn(busTimesOperators,trip.operator?.noc))
+  await caches.default.put(key,Response.json(trip,{headers:{'Cache-Control':'public,max-age=900'}})).catch(()=>{});
+ return trip;
+}
+async function busTimesPlanningCalls(req,url,env){
+ if(req.method!=='GET')return new Response('Method not allowed',{status:405});
+ if(!env.DESKTOP_LIMITER)return new Response('Planning lookup unavailable',{status:503});
+ const {success}=await env.DESKTOP_LIMITER.limit({key:'planning-calls:'+(req.headers.get('CF-Connecting-IP')||'unknown')});
+ if(!success)return new Response('Too many requests',{status:429});
+ const refsParam=url.searchParams.get('trips')||'',pointsParam=url.searchParams.get('points')||'';
+ if(refsParam.length>360||pointsParam.length>320)return Response.json({error:'Invalid planning lookup'},{status:400});
+ const body={refs:refsParam.split(','),points:pointsParam.split(';').map(pair=>{
+  const [lat,lng]=pair.split(',').map(Number);
+  return {lat,lng};
+ })};
+ if(!body||!Array.isArray(body.refs)||body.refs.length>12||!Array.isArray(body.points)||body.points.length>12)
+  return Response.json({error:'Invalid planning lookup'},{status:400});
+ const refs=[...new Set(body.refs)];
+ const matches=refs.map(ref=>typeof ref==='string'&&ref.match(/^fb-(\d{1,12})-(\d{8})$/));
+ if(matches.some(m=>!m)||body.points.some(p=>!Number.isFinite(p?.lat)||!Number.isFinite(p?.lng)||p.lat<49||p.lat>61||p.lng< -9||p.lng>2))
+  return Response.json({error:'Invalid planning lookup'},{status:400});
+ const boards=body.points.map(()=>({Stops:{Stop:[]},Events:{Event:[]}}));
+ const signal=AbortSignal.timeout(4300);
+ const dayLimit=Date.now()+30*86400000;
+ const read=async ([ref,id,day])=>{
+  const midnight=emberTime(day,0);
+  if(!Number.isFinite(midnight)||midnight<Date.now()-2*86400000||midnight>dayLimit)return;
+  const trip=await busTimesTrip(url.origin,id,signal);
+  const code=trip.operator?.noc,line=trip.service?.line_name;
+  if(!Object.hasOwn(busTimesOperators,code)||!line)return;
+  let previous=busTimesClock(trip.start)??0;
+  const calls=(trip.times||[]).slice(0,200);
+  for(const call of calls){
+   const stop=call.stop,[lng,lat]=stop?.location||[];
+   if(!Number.isFinite(lat+lng)||typeof stop?.atco_code!=='string')continue;
+   let arrival=busTimesClock(call.aimed_arrival_time),departure=busTimesClock(call.aimed_departure_time);
+   if(arrival!==null&&arrival<previous-43200)arrival+=86400;
+   if(departure!==null&&departure<(arrival??previous)-43200)departure+=86400;
+   previous=departure??arrival??previous;
+   const canBoard=call.pick_up!==false&&departure!==null;
+   const canAlight=call.set_down!==false&&(arrival!==null||departure!==null);
+   if(!canBoard&&!canAlight)continue;
+   const activity=canBoard?(canAlight?'pickUpAndSetDown':'pickUpOnly'):'setDownOnly';
+   const event={StopLabel:stop.atco_code,
+    ...(canBoard?{ScheduledDepartureTime:{...iso(midnight+departure*1000),StopActivity:activity}}:{}),
+    ...(canAlight?{ScheduledArrivalTime:{...iso(midnight+(arrival??departure)*1000),StopActivity:activity}}:{}),
+    Trip:{TripId:ref,Operator:busTimesOperators[code],Service:{ServiceId:'fb-'+code+'-'+line,ServiceNumber:line},
+     DestinationBoard:trip.headsign??'',kmlUrl:'/api/journey/'+ref+'.kml'}};
+   for(const [i,p] of body.points.entries()){
+    const distance=distanceMeters(p.lat,p.lng,lat,lng)*1.25;
+    if(distance>2000)continue;
+    const board=boards[i];
+    if(!board.Stops.Stop.some(s=>s.StopLabel===stop.atco_code))
+     board.Stops.Stop.push({StopLabel:stop.atco_code,Name:stop.name,Geocode:{Latitude:lat,Longitude:lng},
+      WalkLeg:{LegPath:{TotalDistance:Math.round(distance)}}});
+    board.Events.Event.push(event);
+   }
+  }
+ };
+ for(let i=0;i<matches.length&&!signal.aborted;i+=3){
+  const results=await Promise.allSettled(matches.slice(i,i+3).map(read));
+  if(results.some(result=>result.status==='rejected'&&result.reason?.message==='Bus Times response 429'))break;
+ }
+ return Response.json({boards},{headers:{'Cache-Control':'no-store'}});
+}
+
+async function busTimesJourney(origin,path){
  const match=path.match(/^\/api\/journey\/fb-(\d{1,12})-(\d{8})(?:\.kml)?$/);
  if(!match)return new Response('Invalid trip',{status:400});
  const [,id,day]=match;
- const t=await busTimesJson('/api/trips/'+id+'/',900,AbortSignal.timeout(4500));
+ const t=await busTimesTrip(origin,id,AbortSignal.timeout(4500));
  if(!Object.hasOwn(busTimesOperators,t.operator?.noc))return new Response('Journey unavailable',{status:404});
  const points=(t.times||[]).slice(0,200);
  const coordinate=p=>Array.isArray(p)&&Number.isFinite(p[0]+p[1])&&p[1]>=49&&p[1]<=61&&p[0]>=-9&&p[0]<=2;
- const clock=value=>{
-  const m=String(value??'').match(/^(?:(\d) )?(\d{1,2}):(\d{2})(?::\d{2})?$/);
-  return m?+m[2]*3600 + +m[3]*60 + +(m[1]||0)*86400:null;
- };
- const start=clock(t.start);
+ const start=busTimesClock(t.start);
  let previous=start??0;
  const calls=points.flatMap(s=>{
   const p=s.stop?.location;
-  let time=clock(s.aimed_departure_time??s.aimed_arrival_time);
+  let time=busTimesClock(s.aimed_departure_time??s.aimed_arrival_time);
   if(!coordinate(p)||time===null)return [];
   if(time<previous-12*3600)time+=86400;
   previous=time;
@@ -708,6 +801,7 @@ export default {
   const url=new URL(req.url), path=url.pathname;
   if(path.startsWith('/api/shared-journeys'))return sharedLink(req,url,env);
   if(path.startsWith('/api/desktop/'))return desktop(req,url,env);
+  if(path==='/api/planning-calls')return busTimesPlanningCalls(req,url,env);
   if(req.method!=='GET')return new Response(null,{status:405});
   if(path==='/api/version')return Response.json({version},{headers:{'Cache-Control':'no-store'}});
   if(path==='/api/maps-sdk'){
@@ -725,7 +819,7 @@ export default {
    return new Response(payload,{headers});
   }
   if(path.startsWith('/api/journey/sc-'))return stagecoachJourney(path.split('/').pop()).catch(()=>new Response('Route unavailable',{status:502}));
-  if(path.startsWith('/api/journey/fb-'))return busTimesJourney(path).catch(()=>new Response('Route unavailable',{status:502}));
+  if(path.startsWith('/api/journey/fb-'))return busTimesJourney(url.origin,path).catch(()=>new Response('Route unavailable',{status:502}));
   if(path.startsWith('/api/journey/cl-'))return citylinkJourney(url.origin,path).catch(()=>new Response('Route unavailable',{status:502}));
   if(path.startsWith('/api/journey/hc-'))return highlandJourney(path.split('/').pop().replace(/\.kml$/,'')).catch(error=>{console.warn('Highland journey',error.message);return new Response('Route unavailable',{status:502})});
   if(/^\/api\/journey\/ember-[A-Za-z0-9_-]+-\d{8}$/.test(path))return emberJourney(path.split('/').pop());

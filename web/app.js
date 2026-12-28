@@ -511,7 +511,12 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const busAvailable=a.status==='fulfilled'&&b.status==='fulfilled';
    const value=r=>r.status==='fulfilled'?r.value:null;
    if(ticket!==run)return;
-   planArgs={from:busAvailable?value(a):null,to:busAvailable?value(b):null,hubs:busAvailable?(value(c)||[]).map(value).filter(Boolean):[],direct:preferences.direct,at,now:Date.now(),arriveBy,walking:value(w),busAvailable};
+   const fulfilledHubs=(value(c)||[]).flatMap((r,i)=>r.status==='fulfilled'?[[hubs[i],r.value]]:[]);
+   const fromBoard=value(a),toBoard=value(b);
+   if(busAvailable)await addPlanningCalls([from,to,...fulfilledHubs.map(([point])=>point)],
+    [fromBoard,toBoard,...fulfilledHubs.map(([,board])=>board)]).catch(()=>{});
+   if(ticket!==run)return;
+   planArgs={from:fromBoard,to:toBoard,hubs:fulfilledHubs.map(([,board])=>board),direct:preferences.direct,at,now:Date.now(),arriveBy,walking:value(w),busAvailable};
    const answer=await runPlan();if(ticket!==run)return;
    if(!answer?.routes.length)throw Error(busAvailable?'No matching journeys found. Try a different departure time or nearby stop.':'Bus timetable and walking route unavailable. Try again shortly.');
    plan();requestAnimationFrame(()=>{
@@ -520,6 +525,57 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    });
   }catch(e){if(ticket===run)result.textContent=e.message}
   finally{submit.disabled=false}
+ }
+ async function addPlanningCalls(places,boards){
+  const lineKey=line=>String(line??'').toUpperCase().replace(/^(?:UK)?0*/,'');
+  const targets=new Set(boards.slice(1).flatMap(board=>(board?.Stops?.Stop||[]).flatMap(stop=>(stop.BusTimesLines||[]).map(lineKey))));
+  const arrivals=new Set((boards[1]?.Events?.Event||[]).map(event=>event.Trip?.TripId));
+  const groups=new Map(),seen=new Set();
+  for(const [index,board] of boards.entries()){
+   if(index===1)continue;
+   for(const event of board?.Events?.Event||[]){
+    const ref=event.Trip?.TripId,service=event.Trip?.Service;
+    if(!/^fb-\d{1,12}-\d{8}$/.test(ref||'')||!event.ScheduledDepartureTime||seen.has(ref)||arrivals.has(ref))continue;
+    const line=lineKey(service?.ServiceNumber),operator=event.Trip.Operator;
+    if(!targets.has(line)&&(targets.size||operator!=='FlixBus'))continue;
+    seen.add(ref);
+    const key=service?.ServiceId+'|'+event.Trip.DestinationBoard;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push({ref,time:Date.parse(event.ScheduledDepartureTime.value)});
+   }
+  }
+  for(const group of groups.values())group.sort((a,b)=>a.time-b.time);
+  const refs=[];
+  for(let i=0;refs.length<12;i++){
+   const round=[...groups.values()].flatMap(group=>group[i]?[group[i]]:[]).sort((a,b)=>a.time-b.time);
+   if(!round.length)break;
+   refs.push(...round.slice(0,12-refs.length).map(v=>v.ref));
+  }
+  if(!refs.length)return;
+  const params=new URLSearchParams({trips:refs.join(','),points:places.map(p=>p.lat.toFixed(5)+','+p.lng.toFixed(5)).join(';')});
+  const r=await fetch('/api/planning-calls?'+params,{signal:AbortSignal.timeout(5500)});
+  if(!r.ok)return;
+  const {boards:extra}=await r.json();
+  for(const [index,data] of extra.entries()){
+   const board=boards[index];
+   if(!board)continue;
+   const stops=new Map((board.Stops?.Stop||[]).map(s=>[s.StopLabel,s]));
+   for(const stop of data.Stops.Stop)if(!stops.has(stop.StopLabel))stops.set(stop.StopLabel,stop);
+   const events=board.Events?.Event||[];
+   const lookup=new Map(events.map(e=>[e.StopLabel+'|'+e.Trip?.TripId,e]));
+   for(const event of data.Events.Event){
+    const old=lookup.get(event.StopLabel+'|'+event.Trip.TripId);
+    if(old){
+     const {ScheduledArrivalTime, ScheduledDepartureTime}=event;
+     // Keep predictions from the live board while applying exact call permissions.
+     if(ScheduledArrivalTime)old.ScheduledArrivalTime=ScheduledArrivalTime;
+     if(ScheduledDepartureTime)old.ScheduledDepartureTime=ScheduledDepartureTime;
+     else if(ScheduledArrivalTime?.StopActivity==='setDownOnly')delete old.ScheduledDepartureTime;
+    }else events.push(event);
+   }
+   board.Stops={Stop:[...stops.values()]};
+   board.Events={Event:events};
+  }
  }
  function results(){
   const out=$('#results');out.replaceChildren(el('h2','',when?(arriveBy?'Arrive by · ':'Leave after · ')+process('departureLabel',process('london',when)):'Upcoming journeys'));
