@@ -57,7 +57,7 @@ body.winter-snow #snow{display:block}
 #page .placeSearch{width:100%;padding:15px;font-size:16px}
 #page .option,#page .toggle{width:100%;padding:15px;line-height:1.35;border-radius:0}
 .option svg,.step svg,#page .savedRow .minor{color:var(--accent)}
-.options>.option+.option,.toggle+.toggle,.savedRow+.savedRow{border-top:1px solid #e9eef4}
+.options>.option+.option,.toggle+.toggle,.savedRow+.savedRow{border-top:1px solid var(--ui-border,#e9eef4)}
 .savedRow{display:flex;align-items:center;padding-right:8px}
 #page .savedRow .minor{flex:none;padding:6px}
 #page .savedRow .round{color:var(--ui-muted,#78899b)}
@@ -203,7 +203,7 @@ body.winter-snow #snow{display:block}
 .clusterLabel{flex:1;min-width:0;font-weight:650}
 .clusterStop{width:42px;height:38px;border-radius:12px;display:grid;place-items:center;background:#e1f6ef;color:#067877;flex:none}
 .clusterOption>svg:last-child{color:var(--ui-muted,#7a8da0)}
-@media(hover:hover){#page button:not(.primary):hover,#tabs button:not([aria-current=page]):hover{background:color-mix(in srgb,var(--wash) 60%,white)}}
+@media(hover:hover){#page button:not(.primary):hover,#tabs button:not([aria-current=page]):hover{background:color-mix(in srgb,var(--wash) 60%,var(--surface))}}
 @media(max-width:600px){#page{border:0}#tabs{border-radius:0;border:0;border-top:1px solid var(--hairline);padding-bottom:calc(7px + env(safe-area-inset-bottom));box-shadow:0 -5px 25px #172f4710}#tabs button{min-height:50px}}
 @media(prefers-reduced-motion:no-preference){
  .tripBody{transition:grid-template-rows .25s var(--spring),opacity .18s ease}
@@ -439,3 +439,5 @@ html[data-theme=dark] .choice[data-value=plum]:before{background:#e3a7ef}
 html[data-theme=dark] .choice[data-value=forest]:before{background:#72d8ba}
 html[data-theme=dark] .choice[data-value=trump]:before{background:#ffad65}
 html[data-theme=dark] .choice[data-value=slate]:before{background:#bdcde4}
+
+html[data-theme=dark] .clusterStop{background:var(--wash);color:var(--accent)}
