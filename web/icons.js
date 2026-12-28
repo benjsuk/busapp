@@ -23,10 +23,12 @@ function colour(line,operator){
  if(operator==='Highland Council')return '#ffffff';
  if(operator==='Scottish Citylink')return routePalette.citylink||'#87cefa';
  if(operator==='First Bus')return routePalette.firstBus||'#7838aa';
+ if(operator==='FlixBus')return routePalette.flixbus||'#a9e83b';
+ if(operator==='Lothian Buses')return routePalette.lothian||'#8b1828';
  if(!serviceColours.has(line))serviceColours.set(line,resolveColour(line));
  return serviceColours.get(line);
 }
-function colourText(line,operator){if(operator==='Highland Council')return '#000000';if(operator==='Scottish Citylink')return routePalette.localText;if(operator==='First Bus')return '#fff';if(!serviceText.has(line))serviceText.set(line,resolveText(line));return serviceText.get(line)}
+function colourText(line,operator){if(operator==='Highland Council')return '#000000';if(operator==='Scottish Citylink'||operator==='FlixBus')return routePalette.localText;if(operator==='First Bus'||operator==='Lothian Buses')return '#fff';if(!serviceText.has(line))serviceText.set(line,resolveText(line));return serviceText.get(line)}
 Object.assign(symbols,{
  share:'M12 16V3M7 8L12 3L17 8M5 13V21H19V13',
  list:'M4 6H5M9 6H21M4 12H5M9 12H21M4 18H5M9 18H21',

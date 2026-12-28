@@ -7,6 +7,8 @@ pub const STALE: &str = "#68727c";
 pub const DARK_TEXT: &str = "#172c42";
 pub const LIGHT_TEXT: &str = "#ffffff";
 pub const AMBER_OUTLINE: &str = "#805000";
+pub const FLIXBUS: &str = "#a9e83b";
+pub const LOTHIAN: &str = "#8b1828";
 pub const FIRST_BUS: &str = "#7838aa";
 pub const CITYLINK: &str = "#87cefa";
 pub const HIGHLAND: &str = "#ffffff";
@@ -26,11 +28,17 @@ pub fn operator_colour(operator: &str, line: &str) -> &'static str {
         "Highland Council" => HIGHLAND,
         "Scottish Citylink" => CITYLINK,
         "First Bus" => FIRST_BUS,
+        "FlixBus" => FLIXBUS,
+        "Lothian Buses" => LOTHIAN,
         _ => service_colour(line),
     }
 }
 pub fn operator_foreground(operator: &str, line: &str) -> &'static str {
-    if matches!(operator, "Highland Council" | "Scottish Citylink") { DARK_TEXT } else { service_foreground(line) }
+    match operator {
+        "Highland Council" | "Scottish Citylink" | "FlixBus" => DARK_TEXT,
+        "First Bus" | "Lothian Buses" => LIGHT_TEXT,
+        _ => service_foreground(line),
+    }
 }
 
 pub fn service_foreground(line: &str) -> &'static str {
