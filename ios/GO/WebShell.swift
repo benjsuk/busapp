@@ -14,7 +14,8 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private let journeyKey = "busmap-shell-journey"
     private var loadingError = false
     private let tabBar = UITabBar()
-    private let bottomBlur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+    private let bottomBlur = UIVisualEffectView(effect: nil)
+    private var bottomBlurStyle: UIBlurEffect.Style?
     private let blurMask = CAGradientLayer()
     private let tabNames = ["Map", "Plan", "Saved", "Settings"]
 
@@ -71,6 +72,7 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     }
 
     private func installNativeTabs() {
+        updateBottomBlur()
         tabBar.delegate = self
         tabBar.items = zip(tabNames, ["map", "point.topleft.down.to.point.bottomright.curvepath", "heart", "slider.horizontal.3"])
             .enumerated().map { index, item in
@@ -105,6 +107,24 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         blurMask.frame = bottomBlur.bounds
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            updateBottomBlur()
+            setNeedsStatusBarAppearanceUpdate()
+        }
+    }
+
+    private func updateBottomBlur() {
+        // Resolve the material from the shell's appearance so the full-width
+        // home indicator backdrop cannot inherit a light tint in Dark mode.
+        let style: UIBlurEffect.Style = traitCollection.userInterfaceStyle == .dark
+            ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight
+        guard bottomBlurStyle != style else { return }
+        bottomBlurStyle = style
+        bottomBlur.effect = UIBlurEffect(style: style)
     }
 
     func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
@@ -213,6 +233,7 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                 case "system": overrideUserInterfaceStyle = .unspecified
                 default: return
                 }
+                updateBottomBlur()
                 if let accent = body["accent"] as? String, accent.count == 7, accent.hasPrefix("#"),
                    let rgb = UInt32(accent.dropFirst(), radix: 16) {
                     tabBar.tintColor = UIColor(
