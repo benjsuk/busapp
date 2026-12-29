@@ -261,11 +261,11 @@ assert.deepEqual(parse('screenCluster',{selected:'a',items:[
 ]}),['a','b']);
 const scheduledMs=Date.parse('2026-12-20T07:20:00Z');
 const emberEarly=parse('buses',{services:[{operator:'Ember',latitude:57.48,longitude:-4.22,serviceNumber:'E7',aimedNextStopArrivalTime:scheduledMs,expectedNextStopArrivalTime:scheduledMs-1443*60000}]}).pins[0];
-assert.equal(emberEarly.rows[0],'Live prediction · 3 min early');
+assert.equal(emberEarly.rows[1],'3 min early');
 const emberLate=parse('buses',{services:[{operator:'Ember',latitude:57.48,longitude:-4.22,serviceNumber:'E7',aimedNextStopArrivalTime:scheduledMs,expectedNextStopArrivalTime:scheduledMs+1444*60000}]}).pins[0];
-assert.equal(emberLate.rows[0],'Live prediction · 4 min late');
+assert.equal(emberLate.rows[1],'4 min late');
 const midnight=parse('buses',{services:[{operator:'Ember',latitude:57.48,longitude:-4.22,serviceNumber:'E7',aimedNextStopArrivalTime:Date.parse('2026-12-20T23:58:00Z'),expectedNextStopArrivalTime:Date.parse('2026-12-21T00:02:00Z')}]}).pins[0];
-assert.equal(midnight.rows[0],'Live prediction · 4 min late');
+assert.equal(midnight.rows[1],'4 min late');
 console.log('Overlapping touch targets and Ember service-day normalization passed');
 
 // A stale Ember STOPPED_AT reference should advance once the vehicle's GPS

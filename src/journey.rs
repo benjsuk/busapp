@@ -56,6 +56,12 @@ pub fn summary(v: &Value) -> Vec<String> {
     } else {
         "Live"
     }.into()];
+    if v["positionEstimate"] != true {
+        if let Some((ms, label)) = offset(v) {
+            let value = delay(ms / 60000);
+            rows.push(if label == "At least" { format!("At least {value}") } else { value });
+        }
+    }
     for (label, name, key) in [
         ("From", "originStopName", "aimedOriginStopDepartureTime"),
         (
