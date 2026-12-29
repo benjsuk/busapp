@@ -63,12 +63,11 @@ window.mountMap = async (load,bearing,process) => {
  itineraryStatus.append(itineraryText,itineraryClose);$("#panel").append(itineraryStatus);
  function clearItinerary(){itineraryRequest?.abort();itineraryRequest=null;itineraryServices=null;itineraryLayer.clearLayers();itineraryStatus.hidden=true;}
  itineraryClose.onclick=()=>{clearItinerary();render()};
- let revision=0,routeId;
+ let revision=0,routeId,liveAgeTimer;
  function age(p){
   const stamp=Number(p.trip?.lastSeenAtTelemetrySource||p.trip?.updateTime);
-  if(!stamp)return '';
-  const minutes=Math.max(0,Math.floor((Date.now()-stamp)/60000));
-  return minutes?minutes+'m ago':'just now';
+  if(!Number.isFinite(stamp)||stamp<=0)return '';
+  return ' · '+Math.max(0,Math.floor((Date.now()-stamp)/1000))+'s ago';
  }
  const element=(tag,cls,txt)=>{const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el};
  const badge=(line,operator)=>{const el=element('span','badge',line);el.classList.toggle('council',operator==='Highland Council');el.style.background=colour(line,operator);el.style.color=colourText(line,operator);return el};
@@ -346,6 +345,7 @@ window.mountMap = async (load,bearing,process) => {
  map.on('dragend zoomend',()=>{clearTimeout(goFollowTimer);goFollowTimer=setTimeout(()=>{if(!goFocus)return;goManualUntil=0;map.panTo(goFocus,{animate:true,duration:.6});},1500);});
 
  function render(){
+  clearTimeout(liveAgeTimer);
   revision++;const visible=new Set(),bounds=map.visibleBounds?.();
   const search=$('#filters input').value.trim().toLowerCase();
   const centre=map.getCenter(),stopLimit=new Set((models.stops?.pins||[])
@@ -453,6 +453,7 @@ window.mountMap = async (load,bearing,process) => {
   if(active.line){
    heading.append(badge(active.line,active.trip?.operator||departure?.operator),element('span','heading',active.title));
    const summary=element('small','summary',active.planned?departure.time:busLocationLabel(active));
+   if(!active.planned&&busLocationLabel(active)==='Live'&&age(active))summary.append(element('span','livePositionAge',age(active)));
    summary.prepend(icon('clock'));heading.lastElementChild.append(summary);
    if(changed)rows.append(element('section','timeline loading','Loading journey…'));
    const version=revision;
@@ -472,6 +473,15 @@ window.mountMap = async (load,bearing,process) => {
    reconcile(rows,list);focus=false;
   }
   if(h.innerHTML!==heading.innerHTML)h.replaceChildren(...heading.childNodes);
+  const liveAge=h.querySelector('.livePositionAge');
+  if(liveAge){
+   const tick=()=>{
+    if(!liveAge.isConnected)return;
+    if(!document.hidden)liveAge.textContent=age(active);
+    liveAgeTimer=setTimeout(tick,1000);
+   };
+   liveAgeTimer=setTimeout(tick,1000);
+  }
  }
  async function update(k){
   if(document.hidden||document.body.classList.contains('shared-active'))return;
