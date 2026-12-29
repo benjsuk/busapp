@@ -174,7 +174,7 @@ window.mountMap = async (load,bearing,process) => {
   for(const d of departures){
    const live=match(d),row=element('button','departure','');
    const body=element('span','destination',d.destination||'Bus service');
-   const status=element('small',live&&!live.stale?'tracked':'',live?(live.stale?'Last seen · ':'Bus · ')+(age(live)||'unknown'):'Scheduled');
+   const status=element('small',live&&!live.stale?'tracked':'',live?busLocationLabel(live):'Scheduled');
    if(d.status){status.textContent=d.status+' · scheduled '+d.time.split(' ')[0];status.className='overdue'}
    if(d.operator==='Ember')status.textContent='Ember · '+status.textContent;
    status.prepend(icon(live?'bus':'route'));body.append(status);
@@ -216,7 +216,7 @@ window.mountMap = async (load,bearing,process) => {
    return;
   }
   if(info.textContent){const summary=element('small','summary',info.textContent);summary.dataset.key="route-summary";info.replaceChildren(summary)}
-  if(!planned&&j.delaySummary&&p.rows?.[0]!==j.delaySummary){p.rows??=[];p.rows[0]=j.delaySummary;const summary=document.querySelector("#detail h2 .summary");if(summary){const txt=[...summary.childNodes].find(n=>n.nodeType===3);if(txt)txt.nodeValue=j.delaySummary;}}
+  if(!planned&&j.delaySummary&&p.rows?.[0]!==j.delaySummary){p.rows??=[];p.rows[0]=j.delaySummary;}
   p.guideRoute=j;
   const line=j.line;
   let split=0,best=Infinity,target=j.next??0,nearest=70;
@@ -419,12 +419,12 @@ window.mountMap = async (load,bearing,process) => {
     node.classList.toggle('chosen',chosen);
     node.classList.toggle('estimated',!!p.estimated);
     node.tabIndex=-1;
-    node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(p.estimated?', '+(p.trip?.operator==='Scottish Citylink'?p.trip.positionEstimateSource:'estimated from timetable'):p.stale?', last known position':''));
+    node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(bus?', '+busLocationLabel(p):''));
     if(!node.hasAttribute('aria-pressed')||node.ariaPressed!==String(chosen))node.setAttribute('aria-pressed',String(chosen));
     if(bus){
      node.style.background=p.stale?routePalette.stale:(colour(p.line,p.trip?.operator));node.style.color=p.stale?'#fff':(colourText(p.line,p.trip?.operator));
      node.classList.toggle('stale',!!p.stale);
-     node.title=(p.trip?.operator?p.trip.operator+' ':'')+p.line+' '+p.title+(p.stale?' · Last known position':'');
+     node.title=(p.trip?.operator?p.trip.operator+' ':'')+p.line+' '+p.title+' · '+busLocationLabel(p);
      direction(m,p.routeBearing??p.bearing);
     }
    }
@@ -452,7 +452,7 @@ window.mountMap = async (load,bearing,process) => {
   const h=$('#detail h2'),heading=element('div','','');
   if(active.line){
    heading.append(badge(active.line,active.trip?.operator||departure?.operator),element('span','heading',active.title));
-   const summary=element('small','summary',active.planned?departure.time:active.stale?'Last known position · '+(age(active)||'offline'):[(active.rows?.[0]||'Live location').replace('At least · ','At least '),age(active)].filter(Boolean).join(' · '));
+   const summary=element('small','summary',active.planned?departure.time:busLocationLabel(active));
    summary.prepend(icon('clock'));heading.lastElementChild.append(summary);
    if(changed)rows.append(element('section','timeline loading','Loading journey…'));
    const version=revision;

@@ -1,3 +1,6 @@
+function busLocationLabel(pin){
+ return !pin||pin.stale||pin.estimated||(pin.trip||pin).positionEstimate===true?'Estimate · No Live Location':'Live';
+}
 const preferences={auto:true,stale:true,direct:false,style:'simple',accent:'ocean',appearance:'system'};
 function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopSelection,cancelLocate,apply,showJourney}){
  const $=s=>document.querySelector(s),page=$('#page'),tabs=$('#tabs');
@@ -139,7 +142,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     const box=el('div','options');
     for(const p of entries){
      const label=el('span','', (bus?p.line+' · ':'')+p.title);
-     label.append(el('small','summary',(p.distance<1000?p.distance+' m':(p.distance/1000).toFixed(1)+' km')+' from map centre'+(p.stale?' · Last known position':'')));
+     label.append(el('small','summary',(p.distance<1000?p.distance+' m':(p.distance/1000).toFixed(1)+' km')+' from map centre'+(p.line?' · '+busLocationLabel(p):'')));
      const row=btn('',()=>{show('Map');openPin(p)},bus?'bus':'stop','option');
      row.append(label);box.append(row);
     }
@@ -786,7 +789,8 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    if(vehicle){
     vehicle.disabled=!tracked;
     const stamp=Number((tracked?.trip||tracked)?.lastSeenAtTelemetrySource),age=Number.isFinite(stamp)?Math.max(0,Math.floor((Date.now()-stamp)/1000)):null;
-    const text=tracked?'Your bus · '+(age===null?'Position time unavailable':age<5?'as of just now':'as of '+age+'s ago'):'Waiting for your bus’s live position';
+    const live=tracked&&!busPositionIsStale(tracked.trip||tracked,Date.now());
+    const text=busLocationLabel(live?tracked:null)+(live&&age!==null?(age<5?' · as of just now':' · as of '+age+'s ago'):'');
     const label=vehicle.querySelector('.goVehicleStatus');if(label.textContent!==text)label.textContent=text;
     const badge=vehicle.querySelector('.badge');badge.style.background=colour(step.line,step.operator);badge.style.color=colourText(step.line,step.operator);
    }
@@ -955,7 +959,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const row=btn('',()=>{show('Map');choosePin(p)},null,'option clusterOption');
    const marker=el('span',p.line?'badge':'clusterStop',p.line||'');if(p.line){marker.classList.toggle('council',p.trip?.operator==='Highland Council');marker.style.background=colour(p.line,p.trip?.operator);marker.style.color=colourText(p.line,p.trip?.operator)}else marker.append(icon('stop'));
    const title=el('span','clusterLabel',p.title);
-   title.append(el('small','summary',p.line?(p.estimated?'Estimated position · timetable':p.stale?'Last known bus':'Live bus')+(p.trip?.operator?' · '+p.trip.operator:''):'Bus stop'));
+   title.append(el('small','summary',p.line?busLocationLabel(p)+(p.trip?.operator?' · '+p.trip.operator:''):'Bus stop'));
    row.append(marker,title,icon('arrow'));box.append(row);
   }
   page.append(box);

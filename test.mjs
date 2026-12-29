@@ -10,7 +10,8 @@ function parse(kind,data){
  const n=w.process();
  return JSON.parse(new TextDecoder().decode(new Uint8Array(w.memory.buffer,w.output(),n)));
 }
-assert.equal(parse('buses',{services:[{latitude:53,longitude:-2,serviceNumber:'42',delaySeconds:180}]}).pins[0].rows[0],'Reported · 3 min late');
+assert.equal(parse('buses',{services:[{latitude:53,longitude:-2,serviceNumber:'42',delaySeconds:180}]}).pins[0].rows[0],'Live');
+assert.equal(parse('buses',{services:[{latitude:53,longitude:-2,serviceNumber:'42',positionEstimate:true}]}).pins[0].rows[0],'Estimate · No Live Location');
 const event={Stop:{Name:'Exchange',Geocode:{Latitude:53,Longitude:-2}},DepartureTime:'2026-12-01T13:35:00Z',Trip:{Service:{ServiceNumber:'12'},DestinationBoard:'Stadium'}};
 assert.match(parse('stops',{Events:{Event:[event]}}).pins[0].rows[0],/13:35 scheduled/);
 assert.equal((await fetchLocal('/api/buses?lat=0&lng=0')).status,400);
@@ -394,7 +395,7 @@ async function renderJourneyFixture(planned,routeData,failedLive=false){
  await draw(pin,1);
  return {timeline,pin,traced,requests};
 }
-const withDelay={...route,delaySummary:'Position estimate · 2 min late'};
+const withDelay={...route,delaySummary:'Live'};
 const previewRender=await renderJourneyFixture(true,withDelay);
 assert.ok(previewRender.timeline.childElementCount>=2);
 assert.equal(previewRender.timeline.classList.contains('loading'),false);

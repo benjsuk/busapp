@@ -488,7 +488,7 @@ unsafe fn show(s: &mut State, p: &Value) {
             .join("\n")
     );
     let title = if p["stale"] == true {
-        format!("Last known position\n{title}")
+        title.replacen("\nLive", "\nEstimate · No Live Location", 1)
     } else {
         title
     };
@@ -959,8 +959,7 @@ unsafe fn receive(s: &mut State, data: Value) {
                 style_bus(msg!(s.map,"viewForAnnotation:"=>Id,annotation=>Id), &glyph);
             }
         }
-        let mut text = data["title"].as_str().unwrap_or("").lines().filter(|line|r["delaySummary"].is_null()||!line.contains("Delay not confirmed")).collect::<Vec<_>>().join("\n");
-        if let Some(delay)=r["delaySummary"].as_str(){text.push_str("\n");text.push_str(delay);}
+        let mut text = data["title"].as_str().unwrap_or("").to_owned();
         if let Some(summary) = r["summary"].as_str() {
             text.push_str("\n");
             text.push_str(summary);

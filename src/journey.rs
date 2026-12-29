@@ -51,15 +51,11 @@ pub(crate) fn offset(v: &Value) -> Option<(i64, &'static str)> {
     }
 }
 pub fn summary(v: &Value) -> Vec<String> {
-    let mut rows = vec![];
-    if v["positionEstimate"] == true {
-        rows.push(v["positionEstimateSource"].as_str().filter(|_| v["operator"] == "Scottish Citylink")
-            .unwrap_or("Estimated from published timetable").into());
-    } else if let Some((ms, label)) = offset(v) {
-        rows.push(format!("{label} · {}", delay(ms / 60000)))
+    let mut rows = vec![if v["positionEstimate"] == true {
+        "Estimate · No Live Location"
     } else {
-        rows.push("Delay not confirmed".into())
-    }
+        "Live"
+    }.into()];
     for (label, name, key) in [
         ("From", "originStopName", "aimedOriginStopDepartureTime"),
         (
