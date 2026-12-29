@@ -105,7 +105,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   };
   window.addEventListener('busmap-native-tab',event=>{
    const name=event.detail?.tab;
-   if(['Map','Plan','Saved','Settings'].includes(name)&&tab!==name)show(name);
+   if(name==='Map'||(['Plan','Saved','Settings'].includes(name)&&tab!==name))show(name);
   });
   const observer=new MutationObserver(publishTabState);
   observer.observe(tabs,{subtree:true,attributes:true,attributeFilter:['aria-current']});
