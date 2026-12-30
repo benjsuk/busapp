@@ -148,6 +148,10 @@ The binary is `windows/target/release/Busmap.exe`. `.github/workflows/windows.ym
 
 Use standard SemVer and the existing script; avoid manually repeating deployment commands or bumping each client independently.
 
+**Version hold:** Keep all marketing/package versions at **1.9.0** until the owner explicitly resumes version bumps. Deploy via `scripts/deploy-web.sh` without a bump flag. An additional App Store upload under 1.9.0 can use a new native build number for both the app and extension if Apple requires one.
+
+Busmap Supporter is iOS-only and uses StoreKit 2 verified entitlements. The default hosted shell exposes its native purchase sheet through `busmapSupporter`; browsers and older shells lack this handler. Product IDs and sandbox/review setup are in [the iOS subscription guide](docs/ios-supporter.md).
+
 ```sh
 scripts/deploy-web.sh --bump        # patch fix
 scripts/deploy-web.sh --bump-minor  # new feature

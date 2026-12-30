@@ -323,6 +323,13 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    line.append(input);box.append(line);
   }
   page.append(box,el('p','hint','Grey markers show last known positions. Times use the UK local time zone.'));
+  const supporter=window.webkit?.messageHandlers?.busmapSupporter;
+  if(supporter){
+   section('Supporter');
+   const box=el('div','options');
+   box.append(btn('Busmap Supporter',()=>supporter.postMessage({kind:'open'}),'heart','option'));
+   page.append(box);
+  }
   section('Versions');
   const native=window.busmapNativeApp;
   const appVersion=native?.version?native.version+' (build '+native.build+')':window.webkit?.messageHandlers?.busmapGO?'Available after an iOS app update':process('version',null)+' · web app';

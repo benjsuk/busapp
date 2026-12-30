@@ -1,4 +1,5 @@
 import UIKit
+import SwiftUI
 import WebKit
 import CoreLocation
 
@@ -7,6 +8,7 @@ import CoreLocation
 @MainActor
 final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UITabBarDelegate, @preconcurrency CLLocationManagerDelegate {
     private let home = URL(string:"https://busapp.benjs.uk/")!
+    private let supporterStore = SupporterStore()
     private let location = CLLocationManager()
     private var webView:WKWebView!
     private var locationRequests:[Int:Bool] = [:]
@@ -41,6 +43,7 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         configuration.userContentController.addUserScript(WKUserScript(source:"window.busmapNativeShare=true;window.busmapNativeEdgeToEdge=true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         configuration.userContentController.add(self, name:"busmapLocation")
         configuration.userContentController.add(self, name: "busmapTabs")
+        configuration.userContentController.add(self, name: "busmapSupporter")
         configuration.userContentController.addUserScript(WKUserScript(source:Self.locationScript,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         webView = WKWebView(frame:.zero,configuration:configuration)
         webView.navigationDelegate = self
@@ -201,6 +204,7 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     }
 
     @objc private func foreground(){
+        Task { await supporterStore.refreshEntitlement() }
         GOPlatform.shared.webShellOwnsProgress=true
         if !locationRequests.isEmpty{enableLocation()}
         sendProgress()
@@ -225,6 +229,13 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     func userContentController(_ userContentController:WKUserContentController,didReceive message:WKScriptMessage){
         guard message.frameInfo.isMainFrame, trusted(message.frameInfo.request.url),
               let body=message.body as? [String:Any],let kind=body["kind"] as? String else{return}
+        if message.name == "busmapSupporter" {
+            guard kind == "open", trusted(webView.url), presentedViewController == nil else { return }
+            let sheet = UIHostingController(rootView: SupporterView(store: supporterStore))
+            sheet.modalPresentationStyle = .pageSheet
+            present(sheet, animated: true)
+            return
+        }
         if message.name == "busmapTabs" {
             if kind == "appearance", let appearance = body["value"] as? String {
                 switch appearance {
