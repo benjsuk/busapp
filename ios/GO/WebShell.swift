@@ -37,7 +37,13 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true
-        let appInfo=["version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown",
+        let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
+        #if BUSMAP_INTERNAL
+        let appVersion = bundleVersion + "-internal"
+        #else
+        let appVersion = bundleVersion
+        #endif
+        let appInfo=["version":appVersion,
                      "build":Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "Unknown"]
         if let data=try? JSONSerialization.data(withJSONObject:appInfo),let json=String(data:data,encoding:.utf8){
             configuration.userContentController.addUserScript(WKUserScript(source:"window.busmapNativeApp="+json,injectionTime:.atDocumentStart,forMainFrameOnly:true))
@@ -91,7 +97,9 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             go.start(saved)
         }
         loadHome()
+        #if !BUSMAP_INTERNAL
         Task { await supporterStore.refreshEntitlement() }
+        #endif
     }
 
     private func installNativeTabs() {
@@ -224,7 +232,9 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     }
 
     @objc private func foreground(){
+        #if !BUSMAP_INTERNAL
         Task { await supporterStore.refreshEntitlement() }
+        #endif
         GOPlatform.shared.webShellOwnsProgress=true
         if !locationRequests.isEmpty{enableLocation()}
         sendProgress()

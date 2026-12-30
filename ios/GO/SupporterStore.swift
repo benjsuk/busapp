@@ -1,12 +1,17 @@
+#if !BUSMAP_INTERNAL
 import StoreKit
+#endif
 import SwiftUI
 import UIKit
 
 @MainActor
 final class SupporterStore: ObservableObject {
+    #if !BUSMAP_INTERNAL
     static let monthlyID = "uk.benjs.busapp.supporter.monthly"
     static let annualID = "uk.benjs.busapp.supporter.annual"
     private static let productIDs = [monthlyID, annualID]
+    #endif
+
     enum AppIcon: String, CaseIterable, Identifiable {
         case standard
         case red = "BusappRed"
@@ -38,13 +43,18 @@ final class SupporterStore: ObservableObject {
     private static let coloursKey = "busmap-supporter-operator-colours"
 
     @Published private(set) var colours = UserDefaults.standard.dictionary(forKey: SupporterStore.coloursKey) as? [String: String] ?? [:]
+    #if BUSMAP_INTERNAL
+    @Published private(set) var subscribed = true
+    #else
     @Published private(set) var products: [Product] = []
     @Published private(set) var subscribed = false
+    @Published private(set) var loading = true
+    #endif
     @Published private(set) var selectedIconName = UIApplication.shared.alternateIconName
     @Published private(set) var busy = false
-    @Published private(set) var loading = true
     @Published private(set) var message: String?
 
+    #if !BUSMAP_INTERNAL
     private var updates: Task<Void, Never>?
     private var entitlementRefresh = 0
 
@@ -137,6 +147,8 @@ final class SupporterStore: ObservableObject {
         }
     }
 
+    #endif
+
     func setColour(_ colour: Color, for operatorName: String) {
         guard subscribed, Self.operators.contains(where: { $0.0 == operatorName }) else { return }
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
@@ -186,6 +198,7 @@ final class SupporterStore: ObservableObject {
         message = nil
         defer { busy = false }
 
+        #if !BUSMAP_INTERNAL
         if icon.alternateName != nil {
             await refreshEntitlement()
             guard subscribed else {
@@ -193,6 +206,7 @@ final class SupporterStore: ObservableObject {
                 return
             }
         }
+        #endif
         await setIcon(icon.alternateName)
     }
 
@@ -227,7 +241,11 @@ struct SupporterView: View {
                 Section {
                     Label("Make Busmap yours", systemImage: "app.fill")
                         .foregroundStyle(.red).font(.headline)
+                    #if BUSMAP_INTERNAL
+                    Text("Internal build · Supporter features unlocked")
+                    #else
                     Text("Support Busmap and unlock alternate app icons and custom bus colours.")
+                    #endif
                 }
                 if store.subscribed {
                     Section("App icon") {
@@ -248,9 +266,15 @@ struct SupporterView: View {
                     } header: {
                         Text("Bus colours")
                     } footer: {
+                        #if BUSMAP_INTERNAL
+                        Text("Your colours apply on this iPhone.")
+                        #else
                         Text("Your colours apply on this iPhone while subscribed.")
+                        #endif
                     }
-                } else {
+                }
+                #if !BUSMAP_INTERNAL
+                if !store.subscribed {
                     Section("Subscribe") {
                         if store.loading {
                             ProgressView("Loading subscriptions…")
@@ -280,9 +304,10 @@ struct SupporterView: View {
                     Button("Restore Purchases") { Task { await store.restore() } }
                         .disabled(store.busy)
                     Link("Manage Subscriptions", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
-                    if let message = store.message {
-                        Text(message).foregroundStyle(.secondary)
-                    }
+                }
+                #endif
+                if let message = store.message {
+                    Section { Text(message).foregroundStyle(.secondary) }
                 }
                 Section {
                     Link("Privacy Policy", destination: URL(string: "https://busapp.benjs.uk/privacy.html")!)
@@ -297,7 +322,9 @@ struct SupporterView: View {
                 }
             }
         }
+        #if !BUSMAP_INTERNAL
         .task { await store.load() }
+        #endif
     }
 
     private func iconButton(_ icon: SupporterStore.AppIcon) -> some View {

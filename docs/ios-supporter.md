@@ -31,3 +31,9 @@ The native iOS shell exposes **Settings → Busmap Supporter**. An active StoreK
 3. Apple's auto-renewable subscription rules require ongoing value. The paid benefits are currently cosmetic, so approval as a recurring subscription is uncertain. Do not promise any paid benefits that are absent from the build.
 
 Apple references: [StoreKit testing](https://developer.apple.com/documentation/storekit/setting-up-storekit-testing-in-xcode), [subscription pricing](https://developer.apple.com/help/app-store-connect/manage-subscriptions/manage-pricing-for-auto-renewable-subscriptions/), [first IAP submission](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase/), and [App Review Guidelines §3.1.2](https://developer.apple.com/app-store/review/guidelines/#subscriptions).
+
+## Internal build with Supporter access pre-unlocked
+
+The **1.9.0-internal** Xcode scheme uses the **Internal** configuration for Run and Archive. It enables the icon picker and custom bus colours immediately, without product lookup, purchases, receipts or restore. The normal **Busmap** scheme archives with **Release** and uses real StoreKit entitlements.
+
+Regenerate the project with `cd ios && xcodegen generate`. To distribute this variant, select **1.9.0-internal**, archive, then choose **Distribute App → TestFlight Internal Only**. TestFlight lists this archive as **1.9.0 (127)**, and Busmap Settings displays **1.9.0-internal (build 127)**. If build 127 has already been used, raise the Internal build number for both the app and the GO Activity extension. This build is for exercising Supporter features without a purchase flow. Use the normal scheme with the sandbox to test purchases and restores.
