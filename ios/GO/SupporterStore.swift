@@ -7,7 +7,28 @@ final class SupporterStore: ObservableObject {
     static let monthlyID = "uk.benjs.busapp.supporter.monthly"
     static let annualID = "uk.benjs.busapp.supporter.annual"
     private static let productIDs = [monthlyID, annualID]
-    private static let redIcon = "BusappRed"
+    enum AppIcon: String, CaseIterable, Identifiable {
+        case standard
+        case red = "BusappRed"
+        case green = "BusappGreen"
+        case pink = "BusappPink"
+        case pride = "BusappPride"
+        case nyanBus = "BusappNyanBus"
+
+        var id: Self { self }
+        var alternateName: String? { self == .standard ? nil : rawValue }
+
+        var title: String {
+            switch self {
+            case .standard: return BusmapLocale.text("Default")
+            case .red: return BusmapLocale.text("Red")
+            case .green: return BusmapLocale.text("Green")
+            case .pink: return BusmapLocale.text("Pink")
+            case .pride: return BusmapLocale.text("Pride")
+            case .nyanBus: return "Nyan Bus"
+            }
+        }
+    }
 
     static let operators = [
         ("Stagecoach", "#ffae00"), ("Ember", "#007f78"), ("Highland Council", "#ffffff"),
@@ -19,7 +40,7 @@ final class SupporterStore: ObservableObject {
     @Published private(set) var colours = UserDefaults.standard.dictionary(forKey: SupporterStore.coloursKey) as? [String: String] ?? [:]
     @Published private(set) var products: [Product] = []
     @Published private(set) var subscribed = false
-    @Published private(set) var redSelected = UIApplication.shared.alternateIconName == SupporterStore.redIcon
+    @Published private(set) var selectedIconName = UIApplication.shared.alternateIconName
     @Published private(set) var busy = false
     @Published private(set) var loading = true
     @Published private(set) var message: String?
@@ -56,7 +77,7 @@ final class SupporterStore: ObservableObject {
         guard request == entitlementRefresh, !Task.isCancelled else { return }
         subscribed = active
         if !active, UIApplication.shared.applicationState == .active,
-           UIApplication.shared.alternateIconName == Self.redIcon {
+           UIApplication.shared.alternateIconName != nil {
             await setIcon(nil)
         }
     }
@@ -159,20 +180,20 @@ final class SupporterStore: ObservableObject {
                      blue: Double(rgb & 255) / 255)
     }
 
-    func chooseIcon(red: Bool) async {
+    func chooseIcon(_ icon: AppIcon) async {
         guard !busy else { return }
         busy = true
         message = nil
         defer { busy = false }
 
-        if red {
+        if icon.alternateName != nil {
             await refreshEntitlement()
             guard subscribed else {
                 message = BusmapLocale.text("An active Busmap Supporter subscription is required.")
                 return
             }
         }
-        await setIcon(red ? Self.redIcon : nil)
+        await setIcon(icon.alternateName)
     }
 
     private func setIcon(_ name: String?) async {
@@ -189,7 +210,7 @@ final class SupporterStore: ObservableObject {
                     else { continuation.resume() }
                 }
             }
-            redSelected = app.alternateIconName == Self.redIcon
+            selectedIconName = app.alternateIconName
         } catch {
             message = BusmapLocale.text("The app icon couldn’t be changed. Please try again.")
         }
@@ -206,12 +227,13 @@ struct SupporterView: View {
                 Section {
                     Label("Make Busmap yours", systemImage: "app.fill")
                         .foregroundStyle(.red).font(.headline)
-                    Text("Support Busmap and unlock the red app icon and custom bus colours.")
+                    Text("Support Busmap and unlock alternate app icons and custom bus colours.")
                 }
                 if store.subscribed {
                     Section("App icon") {
-                        iconButton("Default", red: false)
-                        iconButton("Red", red: true)
+                        ForEach(SupporterStore.AppIcon.allCases) { icon in
+                            iconButton(icon)
+                        }
                     }
                     Section {
                         ForEach(SupporterStore.operators.indices, id: \.self) { index in
@@ -278,13 +300,13 @@ struct SupporterView: View {
         .task { await store.load() }
     }
 
-    private func iconButton(_ title: String, red: Bool) -> some View {
-        let selected = store.redSelected == red
+    private func iconButton(_ icon: SupporterStore.AppIcon) -> some View {
+        let selected = store.selectedIconName == icon.alternateName
         return Button {
-            Task { await store.chooseIcon(red: red) }
+            Task { await store.chooseIcon(icon) }
         } label: {
             HStack {
-                Text(BusmapLocale.text(title))
+                Text(icon.title)
                 Spacer()
                 if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
             }

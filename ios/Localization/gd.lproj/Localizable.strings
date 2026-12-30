@@ -10,10 +10,13 @@
 "OK" = "Ceart gu leòr";
 "Busmap Supporter" = "Neach-taic Busmap";
 "Make Busmap yours" = "Cuir do choltas fhèin air Busmap";
-"Support Busmap and unlock the red app icon and custom bus colours." = "Thoir taic do Bhusmap agus faigh ìomhaigheag dhearg na h-aplacaid is dathan pearsanta nam busaichean.";
+"Support Busmap and unlock alternate app icons and custom bus colours." = "Thoir taic do Bhusmap agus faigh ìomhaigheagan eile airson na h-aplacaid is dathan pearsanta nam busaichean.";
 "App icon" = "Ìomhaigheag na h-aplacaid";
 "Default" = "Bunaiteach";
 "Red" = "Dearg";
+"Green" = "Uaine";
+"Pink" = "Pinc";
+"Pride" = "Pròis";
 "Bus colours" = "Dathan nam busaichean";
 "Reset bus colours" = "Ath-shuidhich dathan nam busaichean";
 "Your colours apply on this iPhone while subscribed." = "Tha na dathan agad rim faicinn air an iPhone seo fhad ’s a tha fo-sgrìobhadh agad.";
