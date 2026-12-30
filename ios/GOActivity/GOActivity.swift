@@ -13,7 +13,7 @@ private struct RouteBadge: View {
             .padding(.horizontal, 4)
             .frame(minWidth: 20, maxWidth: 46, minHeight: 20)
             .fixedSize(horizontal: true, vertical: false)
-            .background(.primary.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(Color.primary.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .accessibilityLabel("Bus route \(number)")
     }
 }
