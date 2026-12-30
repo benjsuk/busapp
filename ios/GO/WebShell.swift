@@ -1,5 +1,6 @@
 import UIKit
 import SwiftUI
+import Combine
 import WebKit
 import CoreLocation
 
@@ -9,6 +10,8 @@ import CoreLocation
 final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UITabBarDelegate, @preconcurrency CLLocationManagerDelegate {
     private let home = URL(string:"https://busapp.benjs.uk/")!
     private let supporterStore = SupporterStore()
+    private var supporterColours: AnyCancellable?
+    private var routePalette: [String: [String: String]] = [:]
     private let location = CLLocationManager()
     private var webView:WKWebView!
     private var locationRequests:[Int:Bool] = [:]
@@ -46,6 +49,17 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         configuration.userContentController.add(self, name: "busmapSupporter")
         configuration.userContentController.addUserScript(WKUserScript(source:Self.locationScript,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         webView = WKWebView(frame:.zero,configuration:configuration)
+        supporterColours = supporterStore.$subscribed.combineLatest(supporterStore.$colours)
+            .debounce(for: .milliseconds(100), scheduler: RunLoop.main)
+            .sink { [weak self] subscribed, colours in
+                guard let self else { return }
+                let palette = subscribed ? SupporterStore.routePalette(colours) : [:]
+                guard palette != self.routePalette else { return }
+                self.routePalette = palette
+                GOPlatform.shared.personalRoutePalette = palette
+                GOPlatform.shared.render()
+                self.sendRoutePalette()
+            }
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = false
@@ -72,6 +86,7 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             go.start(saved)
         }
         loadHome()
+        Task { await supporterStore.refreshEntitlement() }
     }
 
     private func installNativeTabs() {
@@ -169,7 +184,7 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         return nil
     }
 
-    func webView(_ webView:WKWebView, didFinish navigation:WKNavigation!){loadingError=false;sendProgress()}
+    func webView(_ webView:WKWebView, didFinish navigation:WKNavigation!){loadingError=false;sendProgress();sendRoutePalette()}
     func webView(_ webView:WKWebView, didFailProvisionalNavigation navigation:WKNavigation!, withError error:Error){showError(error)}
     func webView(_ webView:WKWebView, didFail navigation:WKNavigation!, withError error:Error){showError(error)}
     func webViewWebContentProcessDidTerminate(_ webView:WKWebView){loadHome()}
@@ -212,6 +227,11 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     @objc private func background(){
         GOPlatform.shared.webShellOwnsProgress=false
         location.stopUpdatingLocation()
+    }
+
+    private func sendRoutePalette() {
+        send("window.busmapPersonalRoutePalette=", routePalette,
+             ";document.dispatchEvent(new Event('busmap-route-palette'))")
     }
 
     private func sendProgress(){

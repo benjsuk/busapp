@@ -30,6 +30,39 @@ function colour(line,operator){
  return serviceColours.get(line);
 }
 function colourText(line,operator){if(operator==='Highland Council')return '#000000';if(operator==='Scottish Citylink'||operator==='FlixBus')return routePalette.localText;if(operator==='First Bus'||operator==='Lothian Buses')return '#fff';if(!serviceText.has(line))serviceText.set(line,resolveText(line));return serviceText.get(line)}
+const operatorColourKeys=new Map([
+ ['Stagecoach','stagecoach'],['Ember','ember'],['Highland Council','highland'],
+ ['Scottish Citylink','citylink'],['First Bus','first'],['FlixBus','flixbus'],['Lothian Buses','lothian']
+]);
+function operatorBrand(operator){return /^stagecoach/i.test(operator||'')?'Stagecoach':operator}
+let personalPalette={};
+function applyPersonalPalette(){
+ const palette=window.webkit?.messageHandlers?.busmapSupporter?window.busmapPersonalRoutePalette:null;
+ const root=document.documentElement.style;
+ personalPalette={};
+ for(const [name,key] of operatorColourKeys){
+  const pair=palette?.[name];
+  for(const channel of ['background','foreground']){
+   const property='--bus-'+key+'-'+channel;
+   if(typeof pair?.[channel]==='string'&&/^#[0-9a-f]{6}$/i.test(pair[channel]))root.setProperty(property,pair[channel]);
+   else root.removeProperty(property);
+  }
+  if(typeof pair?.background==='string'&&/^#[0-9a-f]{6}$/i.test(pair.background))personalPalette[name]=pair.background;
+ }
+}
+function serviceBadgePalette(line,operator){
+ const key=operatorColourKeys.get(operatorBrand(operator));
+ const background=colour(line,operator),foreground=colourText(line,operator);
+ return key?[`var(--bus-${key}-background,${background})`,`var(--bus-${key}-foreground,${foreground})`]:[background,foreground];
+}
+function styleServiceBadge(node,line,operator){
+ const [background,foreground]=serviceBadgePalette(line,operator);
+ node.style.background=background;
+ node.style.color=foreground;
+}
+function routeInk(line,operator){
+ return personalPalette[operatorBrand(operator)]||(operator==='Highland Council'?'#000000':colour(line,operator));
+}
 Object.assign(symbols,{
  share:'M12 16V3M7 8L12 3L17 8M5 13V21H19V13',
  list:'M4 6H5M9 6H21M4 12H5M9 12H21M4 18H5M9 18H21',

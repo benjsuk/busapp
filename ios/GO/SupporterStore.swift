@@ -9,6 +9,14 @@ final class SupporterStore: ObservableObject {
     private static let productIDs = [monthlyID, annualID]
     private static let redIcon = "BusappRed"
 
+    static let operators = [
+        ("Stagecoach", "#ffae00"), ("Ember", "#007f78"), ("Highland Council", "#ffffff"),
+        ("Scottish Citylink", "#87cefa"), ("First Bus", "#7838aa"), ("FlixBus", "#a9e83b"),
+        ("Lothian Buses", "#8b1828")
+    ]
+    private static let coloursKey = "busmap-supporter-operator-colours"
+
+    @Published private(set) var colours = UserDefaults.standard.dictionary(forKey: SupporterStore.coloursKey) as? [String: String] ?? [:]
     @Published private(set) var products: [Product] = []
     @Published private(set) var subscribed = false
     @Published private(set) var redSelected = UIApplication.shared.alternateIconName == SupporterStore.redIcon
@@ -78,7 +86,7 @@ final class SupporterStore: ObservableObject {
             case .success(.verified(let transaction)):
                 await refreshEntitlement()
                 await transaction.finish()
-                message = subscribed ? "Subscription active. You can now choose the red icon." : "Apple is still updating your subscription. Try Restore Purchases if it doesn’t appear."
+                message = subscribed ? "Subscription active. You can now customise your app icon and bus colours." : "Apple is still updating your subscription. Try Restore Purchases if it doesn’t appear."
             case .success(.unverified):
                 message = "Apple couldn’t verify this purchase. Try Restore Purchases."
             case .pending:
@@ -106,6 +114,49 @@ final class SupporterStore: ObservableObject {
         } catch {
             message = "Purchases couldn’t be restored. Please try again."
         }
+    }
+
+    func setColour(_ colour: Color, for operatorName: String) {
+        guard subscribed, Self.operators.contains(where: { $0.0 == operatorName }) else { return }
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard UIColor(colour).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return }
+        let byte: (CGFloat) -> Int = { Int((min(1, max(0, $0)) * 255).rounded()) }
+        let hex = String(format: "#%02x%02x%02x", byte(red), byte(green), byte(blue))
+        guard colours[operatorName] != hex else { return }
+        colours[operatorName] = hex
+        UserDefaults.standard.set(colours, forKey: Self.coloursKey)
+    }
+
+    func resetColours() {
+        guard subscribed else { return }
+        colours = [:]
+        UserDefaults.standard.removeObject(forKey: Self.coloursKey)
+    }
+
+    static func routePalette(_ colours: [String: String]) -> [String: [String: String]] {
+        var palette: [String: [String: String]] = [:]
+        for (name, _) in operators {
+            guard let hex = colours[name], let rgb = rgbValue(hex) else { continue }
+            let luminance = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255]
+                .map { component -> Double in
+                    let value = Double(component) / 255
+                    return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+                }
+            let light = luminance[0] * 0.2126 + luminance[1] * 0.7152 + luminance[2] * 0.0722
+            palette[name] = ["background": hex, "foreground": light > 0.179 ? "#000000" : "#ffffff"]
+        }
+        return palette
+    }
+
+    private static func rgbValue(_ hex: String) -> UInt32? {
+        guard hex.count == 7, hex.hasPrefix("#") else { return nil }
+        return UInt32(hex.dropFirst(), radix: 16)
+    }
+
+    func colour(for name: String, defaultHex: String) -> Color {
+        guard let rgb = Self.rgbValue(colours[name] ?? defaultHex) else { return .accentColor }
+        return Color(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255,
+                     blue: Double(rgb & 255) / 255)
     }
 
     func chooseIcon(red: Bool) async {
@@ -153,14 +204,29 @@ struct SupporterView: View {
         NavigationStack {
             List {
                 Section {
-                    Label("Red app icon", systemImage: "app.fill")
+                    Label("Make Busmap yours", systemImage: "app.fill")
                         .foregroundStyle(.red).font(.headline)
-                    Text("Support Busmap and unlock the red Home Screen icon with an active subscription.")
+                    Text("Support Busmap and unlock the red app icon and custom bus colours.")
                 }
                 if store.subscribed {
                     Section("App icon") {
                         iconButton("Default", red: false)
                         iconButton("Red", red: true)
+                    }
+                    Section {
+                        ForEach(SupporterStore.operators.indices, id: \.self) { index in
+                            let (name, defaultHex) = SupporterStore.operators[index]
+                            ColorPicker(name, selection: Binding(
+                                get: { store.colour(for: name, defaultHex: defaultHex) },
+                                set: { store.setColour($0, for: name) }
+                            ), supportsOpacity: false)
+                        }
+                        Button("Reset bus colours") { store.resetColours() }
+                            .disabled(store.colours.isEmpty)
+                    } header: {
+                        Text("Bus colours")
+                    } footer: {
+                        Text("Your colours apply on this iPhone while subscribed.")
                     }
                 } else {
                     Section("Subscribe") {

@@ -618,7 +618,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    const title=el('span','');title.append(el('strong','',r.leave+' → '+r.finish),el('small','',r.duration+' min · '+(walk?(r.fastest?'Walk · Fastest':'Walk'):(r.legs.length>1?(r.legs.length-1)+' change'+(r.legs.length>2?'s':''):'Direct'))));
    b.append(title);
    if(walk){const badge=el('span','walkBadge');badge.append(icon('walk'));b.append(badge)}
-   for(const l of r.legs){const badge=el('span','badge',l.line);badge.classList.toggle('council',l.operator==='Highland Council');badge.style.background=colour(l.line,l.operator);badge.style.color=colourText(l.line,l.operator);b.append(badge)}
+   for(const l of r.legs){const badge=el('span','badge',l.line);badge.classList.toggle('council',l.operator==='Highland Council');styleServiceBadge(badge,l.line,l.operator);b.append(badge)}
    b.append(icon('arrow'));card.append(b);
    {
     const body=el('div','tripBody');body.id='trip-body-'+i;body.inert=i!==expanded;body.setAttribute('aria-hidden',String(i!==expanded));
@@ -741,7 +741,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  guideCard.addEventListener('click',e=>{if(e.detail&&performance.now()<ignoreGuideClick){e.preventDefault();e.stopImmediatePropagation()}},true);
  function drawGuide(){
   if(!guide)return;const step=guide.steps[guide.index];guideCard.replaceChildren();
-  if(step?.line){guideCard.style.setProperty('--ink',colour(step.line,step.operator));guideCard.style.setProperty('--inkText',colourText(step.line,step.operator));}else{guideCard.style.removeProperty('--ink');guideCard.style.removeProperty('--inkText');}
+  if(step?.line){const [background,foreground]=serviceBadgePalette(step.line,step.operator);guideCard.style.setProperty('--ink',background);guideCard.style.setProperty('--inkText',foreground);}else{guideCard.style.removeProperty('--ink');guideCard.style.removeProperty('--inkText');}
   const grab=btn(guideCard.classList.contains('expanded')?'Collapse journey':'Expand journey',()=>{if(performance.now()>ignoreGuideClick)setGuideExpanded(!guideCard.classList.contains('expanded'))},'','goGrab');
   grab.setAttribute('aria-expanded',String(guideCard.classList.contains('expanded')));
   guideCard.append(grab);
@@ -825,7 +825,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
     const live=tracked&&!busPositionIsStale(tracked.trip||tracked,Date.now());
     const text=busLocationLabel(live?tracked:null)+(live&&age!==null?(age<5?' · as of just now':' · as of '+age+'s ago'):'');
     const label=vehicle.querySelector('.goVehicleStatus');if(label.textContent!==text)label.textContent=text;
-    const badge=vehicle.querySelector('.badge');badge.style.background=colour(step.line,step.operator);badge.style.color=colourText(step.line,step.operator);
+    const badge=vehicle.querySelector('.badge');styleServiceBadge(badge,step.line,step.operator);
    }
    requestGuideRoute(step);
    if(step.tripId&&!guideFetching&&Date.now()-guideFetchAt>=3000&&!new URLSearchParams(location.search).has('demo')){
@@ -990,7 +990,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const box=el('div','options clusterOptions');
   for(const p of items){
    const row=btn('',()=>{show('Map');choosePin(p)},null,'option clusterOption');
-   const marker=el('span',p.line?'badge':'clusterStop',p.line||'');if(p.line){marker.classList.toggle('council',p.trip?.operator==='Highland Council');marker.style.background=colour(p.line,p.trip?.operator);marker.style.color=colourText(p.line,p.trip?.operator)}else marker.append(icon('stop'));
+   const marker=el('span',p.line?'badge':'clusterStop',p.line||'');if(p.line){marker.classList.toggle('council',p.trip?.operator==='Highland Council');styleServiceBadge(marker,p.line,p.trip?.operator)}else marker.append(icon('stop'));
    const title=el('span','clusterLabel',p.title);
    title.append(el('small','summary',p.line?busLocationLabel(p)+(p.trip?.operator?' · '+p.trip.operator:''):'Bus stop'));
    row.append(marker,title,icon('arrow'));box.append(row);

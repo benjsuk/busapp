@@ -389,7 +389,7 @@ async function renderJourneyFixture(planned,routeData,failedLive=false){
   element:(tag,cls,text)=>Object.assign(timelineNode(),{textContent:text}),
   $:selector=>selector==='#rows .timeline'?timeline:timelineNode(),document:{querySelector:()=>null},
   L:{latLng:()=>({distanceTo:()=>0}),circleMarker:()=>({addTo:()=>dot})},markers:new Map(),motion:new WeakMap(),
-  colour:()=> '#ffae00',routePalette:{local:'#ffffff',outline:'#000000'},route:{removeLayer(){}},dots:[],
+  routeInk:()=> '#ffae00',operatorBrand:operator=>operator,personalPalette:{},routePalette:{local:'#ffffff',outline:'#000000'},route:{removeLayer(){}},dots:[],
   trace:(...args)=>{traced=args},reconcile:(parent,fresh)=>parent.replaceChildren(...fresh.children),focus:false
  });
  await draw(pin,1);

@@ -57,11 +57,11 @@ window.mountMap = async (load,bearing,process) => {
  let request=0,selected,timeout,locationDot,origin,departure,focus=true;
  models.stops={pins:[...cache.stops.values()],message:'Loading stops'};
  const route=L.layerGroup().addTo(map),patterns=new Map();
- const itineraryLayer=L.layerGroup().addTo(map);let itineraryRequest,itineraryServices=null;
+ const itineraryLayer=L.layerGroup().addTo(map),itineraryColours=[];let itineraryRequest,itineraryServices=null;
  const itineraryStatus=document.createElement("div");itineraryStatus.className="itineraryMap";itineraryStatus.hidden=true;
  const itineraryText=document.createElement("span"),itineraryClose=document.createElement("button");itineraryClose.textContent="Close";itineraryClose.type="button";
  itineraryStatus.append(itineraryText,itineraryClose);$("#panel").append(itineraryStatus);
- function clearItinerary(){itineraryRequest?.abort();itineraryRequest=null;itineraryServices=null;itineraryLayer.clearLayers();itineraryStatus.hidden=true;}
+ function clearItinerary(){itineraryRequest?.abort();itineraryRequest=null;itineraryServices=null;itineraryColours.length=0;itineraryLayer.clearLayers();itineraryStatus.hidden=true;}
  itineraryClose.onclick=()=>{clearItinerary();render()};
  let revision=0,routeId,liveAgeTimer;
  function age(p){
@@ -70,7 +70,7 @@ window.mountMap = async (load,bearing,process) => {
   return ' · '+Math.max(0,Math.floor((Date.now()-stamp)/1000))+'s ago';
  }
  const element=(tag,cls,txt)=>{const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el};
- const badge=(line,operator)=>{const el=element('span','badge',line);el.classList.toggle('council',operator==='Highland Council');el.style.background=colour(line,operator);el.style.color=colourText(line,operator);return el};
+ const badge=(line,operator)=>{const el=element('span','badge',line);el.classList.toggle('council',operator==='Highland Council');styleServiceBadge(el,line,operator);return el};
  function match(d){
   return models.buses?.pins.find(p=>!p.stale&&d.tripId&&d.serviceId&&p.trip.tripId===d.tripId&&p.trip.serviceId===d.serviceId);
  }
@@ -219,7 +219,7 @@ window.mountMap = async (load,bearing,process) => {
   p.guideRoute=j;
   const line=j.line;
   let split=0,best=Infinity,target=j.next??0,nearest=70;
-  const ink=(p.trip?.operator||departure?.operator)==='Highland Council'?'#000000':colour(p.line,p.trip?.operator||departure?.operator);
+  const operator=p.trip?.operator||departure?.operator,ink=routeInk(p.line,operator);
   if(!planned&&Number.isInteger(j.progress))split=j.progress;
   else if(!planned){
    const pos=L.latLng(p.lat,p.lng);
@@ -238,7 +238,7 @@ window.mountMap = async (load,bearing,process) => {
    if(dot.getTooltip())dot.setTooltipContent(tip);else dot.bindTooltip(tip);
    const item=element('button','call '+(past?'past ':'')+(here?'next':''),'');
    item.dataset.key="call-"+i;
-   item.style.setProperty('--ink',ink);item.style.setProperty('--ink-text',ink===routePalette.local?routePalette.outline:ink);
+   item.style.setProperty('--ink',ink);item.style.setProperty('--ink-text',personalPalette[operatorBrand(operator)]?'var(--ui-text,#172c42)':ink===routePalette.local?routePalette.outline:ink);
    const tag=here&&nearest<70?'Selected stop':i===j.next?'Next stop':i===j.due?'Due here now':past?'Passed':'';
    const text=element('span','',r.name);
    if(tag)text.prepend(element('small','',tag));
@@ -412,7 +412,7 @@ window.mountMap = async (load,bearing,process) => {
     node.classList.toggle('go-bus', guiding);
     node.classList.toggle('map-bus-small',bus&&zoomScale!=='1'&&!pinned(p));
     if(bus&&!node.style.getPropertyValue('--marker-width'))node.style.setProperty('--marker-width',Math.max(48,27+p.line.length*9)+'px');
-    const signature=JSON.stringify([p.id===goBusId,chosen,p.line,p.title,p.stale,p.estimated,p.trip?.positionEstimateSource,bus&&!pinned(p)?zoomScale:null,p.routeBearing??p.bearing]);
+    const signature=JSON.stringify([p.id===goBusId,chosen,p.line,p.title,p.stale,p.estimated,p.trip?.positionEstimateSource,p.trip?.operator,bus&&!pinned(p)?zoomScale:null,p.routeBearing??p.bearing]);
     if(node.dataset.signature===signature)continue;
     node.dataset.signature=signature;
     m.setZIndexOffset(p.id===goBusId?9000:chosen?5000:bus?500:0);
@@ -422,7 +422,8 @@ window.mountMap = async (load,bearing,process) => {
     node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(bus?', '+busLocationLabel(p):''));
     if(!node.hasAttribute('aria-pressed')||node.ariaPressed!==String(chosen))node.setAttribute('aria-pressed',String(chosen));
     if(bus){
-     node.style.background=p.stale?routePalette.stale:(colour(p.line,p.trip?.operator));node.style.color=p.stale?'#fff':(colourText(p.line,p.trip?.operator));
+     if(p.stale){node.style.background=routePalette.stale;node.style.color='#fff';}
+     else styleServiceBadge(node,p.line,p.trip?.operator);
      node.classList.toggle('stale',!!p.stale);
      node.title=(p.trip?.operator?p.trip.operator+' ':'')+p.line+' '+p.title+' · '+busLocationLabel(p);
      direction(m,p.routeBearing??p.bearing);
@@ -539,13 +540,16 @@ window.mountMap = async (load,bearing,process) => {
     if(segment.sharedId&&!controller.signal.aborted)document.dispatchEvent(new CustomEvent('sharedgeometry',{detail:{id:segment.sharedId,stepIndex:segment.stepIndex,line:preview.line,xml:sharedXml}}));
     if(follow&&segment.mode==='bus')goLines.push(preview.line);
     if(follow&&segment.mode==='walk')goWalkLines.push(preview.line);
-    const ink=segment.mode==='walk'?routePalette.walk:segment.operator==='Highland Council'?'#000000':colour(segment.line,segment.operator);
-    if(preview.approach?.length>1)L.polyline(preview.approach,{color:ink,weight:4,opacity:.38,dashArray:'4 9',interactive:false}).addTo(itineraryLayer);
-    if(ink===routePalette.local)L.polyline(preview.line,{color:routePalette.outline,weight:9,opacity:.95,interactive:false}).addTo(itineraryLayer);
-    L.polyline(preview.line,{color:ink,weight:segment.mode==='walk'?4:6,dashArray:segment.mode==='walk'?'5 6':null,opacity:.95,interactive:false}).addTo(itineraryLayer);
+    const walking=segment.mode==='walk',ink=walking?routePalette.walk:routeInk(segment.line,segment.operator);
+    const approach=preview.approach?.length>1?L.polyline(preview.approach,{color:ink,weight:4,opacity:.38,dashArray:'4 9',interactive:false}).addTo(itineraryLayer):null;
+    const outline=walking?null:L.polyline(ink===routePalette.local?preview.line:[],{color:routePalette.outline,weight:9,opacity:.95,interactive:false}).addTo(itineraryLayer);
+    const line=L.polyline(preview.line,{color:ink,weight:walking?4:6,dashArray:walking?'5 6':null,opacity:.95,interactive:false}).addTo(itineraryLayer);
+    const dots=[];
+    if(!walking)itineraryColours.push({segment,line,outline,approach,dots,points:preview.line});
     for(const stop of preview.stops){
      const key=stop.point.map(v=>v.toFixed(5)).join(',');if(stopDots.has(key))continue;stopDots.add(key);
-     L.circleMarker(stop.point,{radius:5,color:ink,fillColor:'#fff',fillOpacity:1,weight:2}).addTo(itineraryLayer).bindTooltip(element('span','',stop.name));
+     const dot=L.circleMarker(stop.point,{radius:5,color:ink,fillColor:'#fff',fillOpacity:1,weight:2}).addTo(itineraryLayer);
+     dot.bindTooltip(element('span','',stop.name));dots.push(dot);
     }
    }catch{missing++}
   }
@@ -556,6 +560,7 @@ window.mountMap = async (load,bearing,process) => {
    const credit=document.createElement('a');credit.href='https://www.openstreetmap.org/';credit.target='_blank';credit.rel='noreferrer';credit.textContent='Walking: OSRM / OSM';itineraryText.append(credit);
   }
  }
+ applyPersonalPalette();
  const appActions=setupApp({map,cache,process,storage,searchLocation:()=>lastLocation||map.getCenter(),nearby:()=>{
   const c=map.getCenter(),pos=L.latLng(c.lat,c.lng);
   return [...cache.stops.values(),...cache.buses.values()].filter(p=>!p.line||preferences.stale||!p.stale)
@@ -565,6 +570,17 @@ window.mountMap = async (load,bearing,process) => {
    const stop=cache.stops.get(p.id);
    if(stop?.cached)refreshBoard(stop);
  },stopSelection:()=>{clearItinerary();$('#close').click()},cancelLocate,apply:()=>render(),showJourney});
+ document.addEventListener('busmap-route-palette',()=>{
+  applyPersonalPalette();
+  for(const {segment,line,outline,approach,dots,points} of itineraryColours){
+   const color=routeInk(segment.line,segment.operator);
+   outline.setLatLngs(color===routePalette.local?points:[]);
+   line.setStyle({color});
+   approach?.setStyle({color,dashArray:'4 9'});
+   for(const dot of dots)dot.setStyle({color});
+  }
+  render();
+ });
  setupNativeMapOverlap();
  if(new URLSearchParams(location.search).has('demo')){const note=element('small','demoNotice','DEMO · Simulated bus and timings');$('#panel').prepend(note);setInterval(()=>update('buses'),3000)}
  render();
