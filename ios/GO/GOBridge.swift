@@ -147,7 +147,7 @@ import os
         let alertKey = index * 2 + (status["getOff"] as? Bool == true ? 1 : 0)
         if status["alert"] as? Bool == true && alertStep != alertKey {
             alertStep = alertKey
-            let content = UNMutableNotificationContent(); content.title = status["getOff"] as? Bool == true ? "Get off now" : "Your stop is next"; content.body = title; content.sound = .default
+            let content = UNMutableNotificationContent(); content.title = status["getOff"] as? Bool == true ? "Get off now" : "Your stop is next"; content.body =  status["getOff"] as? Bool == true ? "You have arrived at your stop" : "Get off the bus soon"; content.sound = .default
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "go-near-\(index)", content: content, trigger: nil))
             if UserDefaults.standard.bool(forKey: "busmap-go-voice") { speech.speak(AVSpeechUtterance(string: content.title + ". " + title)) }
         }

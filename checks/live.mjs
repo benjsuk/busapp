@@ -63,7 +63,7 @@ try {
   await page.waitForTimeout(400);
   await page.screenshot({path:artifacts+'/desktop-plan.png'});
   await page.getByRole('button',{name:'Show journey on map',exact:true}).click();
-  await page.locator('.itineraryMap').filter({hasText:'Journey · Bus and walking routes'}).waitFor({timeout:20000});
+  await page.locator('.itineraryMap').filter({hasText:'Journey'}).waitFor({timeout:20000});
   assert.equal(await page.locator('#map .map-pin.stop').count(),0,'Route focus must hide unrelated stop markers');
   await page.screenshot({path:artifacts+'/desktop-journey-map.png'});
   await page.locator('.itineraryMap').getByRole('button',{name:'Close'}).click();

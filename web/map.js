@@ -551,9 +551,9 @@ window.mountMap = async (load,bearing,process) => {
   }
   if(follow&&segments[0]?.mode==='walk'&&goWalkLines.length&&!goWalkFitted&&!goFocus){fitLines(goWalkLines);goWalkFitted=true;}
   if(controller.signal.aborted)return;
-  itineraryText.textContent=missing?'Journey · Some route segments unavailable':'Journey · Bus and walking routes';
+  itineraryText.textContent=missing?'Journey · Some route segments unavailable · ':'Journey · ';
   if(segments.some(s=>s.mode==='walk')){
-   const credit=document.createElement('a');credit.href='https://www.openstreetmap.org/';credit.target='_blank';credit.rel='noreferrer';credit.textContent=' · Walking: OSRM / OSM';itineraryText.append(credit);
+   const credit=document.createElement('a');credit.href='https://www.openstreetmap.org/';credit.target='_blank';credit.rel='noreferrer';credit.textContent='Walking: OSRM / OSM';itineraryText.append(credit);
   }
  }
  const appActions=setupApp({map,cache,process,storage,searchLocation:()=>lastLocation||map.getCenter(),nearby:()=>{

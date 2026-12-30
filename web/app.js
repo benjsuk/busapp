@@ -334,7 +334,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   for(const [label,path] of [['Support','support.html'],['Privacy policy','privacy.html']]){
    const link=el('a','choice',label);link.href='/'+path;link.target='_blank';link.rel='noopener';link.style.cssText='display:flex;align-items:center;justify-content:center;min-height:44px;text-decoration:none';links.append(link);
   }
-  page.append(links,el('p','hint','By BenJS.uk · dev@benjs.uk'));
+  page.append(links,el('p','hint','By BenJS.uk · dev@benjs.uk · Data from BODS and Stagecoach'));
  }
  const dateValue=ms=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(ms).replace(' ','T');
  function departurePicker(value,done,arrival=false){

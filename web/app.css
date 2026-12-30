@@ -43,6 +43,7 @@ body.winter-snow #snow{display:block}
 .toRow:after{top:0;bottom:50%}
 .toRow:before{border-radius:3px;border-color:#f16b43}
 #page .endpoint{width:100%;display:block;min-height:66px;overflow:hidden;padding:13px 4px 13px 0;line-height:1.4;white-space:normal}
+#page .endpoint:hover{background:none;cursor:pointer}
 .endpoint small,.tripSummary small{display:block;color:var(--ui-muted,#5b7086);font-weight:500;font-size:13px}
 .endpoint span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #from{border-bottom:1px solid #e8edf1;border-radius:0}
@@ -190,9 +191,10 @@ body.winter-snow #snow{display:block}
 #page .tripSummary{padding:17px 14px;gap:7px;min-height:76px;align-items:center}
 .tripSummary strong{font-size:clamp(16px,4vw,20px);font-variant-numeric:tabular-nums;white-space:nowrap}
 .tripSummary small{margin-top:5px}
-#page .itinerary.expanded{border-color:color-mix(in srgb,var(--accent) 35%,white);box-shadow:0 4px 16px #193b560c}
+#page .itinerary.expanded{border-color:color-mix(in srgb,var(--accent) 35%,white);box-shadow:0 4px 16px #193b560c;overflow: hidden;}
 .tripBody{display:grid;grid-template-rows:0fr;opacity:0;overflow:hidden}
 .itinerary.expanded .tripBody{grid-template-rows:1fr;opacity:1}
+.tripSummary{overflow:hidden}
 #page .tripBody .steps{min-height:0;overflow:hidden;padding:0 14px;border-top:0;animation:none}
 #page .itinerary.expanded .steps{padding:12px 14px 14px;border-top:1px solid var(--hairline)}
 #page .steps .primary{margin-bottom:12px;min-height:46px}

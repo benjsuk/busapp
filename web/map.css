@@ -76,7 +76,7 @@
 
 #panel{background:var(--ui-surface,#fffffff7);border-radius:var(--r-lg);box-shadow:0 3px 12px #17354d12,0 12px 38px #17354d22}
 #panel header b{font-weight:750;letter-spacing:-.7px}
-#panel #status{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;letter-spacing:.015em;margin:10px 0 12px}
+#panel #status{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;letter-spacing:.015em;margin:10px 4px 12px}
 #status:before{content:"";width:9px;height:9px;border-radius:50%;background:#8395a1;flex:none}
 #status[data-state=live]:before{background:#0b936c;box-shadow:0 0 0 3px #d8f1e7}
 #status[data-state=offline]:before{background:#c57a19;box-shadow:0 0 0 3px #fff1d8}

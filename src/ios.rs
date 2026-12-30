@@ -919,7 +919,7 @@ unsafe fn receive(s: &mut State, data: Value) {
         let mut title = if data["missing"].as_u64().unwrap_or_default() > 0 {
             "Journey · Some route segments unavailable".to_string()
         } else {
-            "Journey · Bus and walking routes".to_string()
+            "Journey".to_string()
         };
         if walking {
             title.push_str(
