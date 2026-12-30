@@ -403,7 +403,7 @@ async function renderJourneyFixture(planned,routeData,failedLive=false){
  let traced;const requests=[];
  const dot={getLatLng:()=>({equals:()=>true}),setRadius(){return this},setStyle(){return this},getTooltip:()=>null,bindTooltip(){}};
  const draw=runInNewContext('(async function draw(p,version){'+drawSource+')',{
-  revision:1,direction(){},load:async(kind,trip,key)=>{requests.push(key);if(failedLive&&key!=='sc-regression')throw Error('Live route unavailable');return routeData},process:(kind,data)=>{const result=parse(kind,data);return kind==='scheduledJourney'&&routeData.delaySummary?{...result,delaySummary:routeData.delaySummary}:result},origin:{lat:point[0],lng:point[1]},
+  revision:1,uiText:text=>text,direction(){},load:async(kind,trip,key)=>{requests.push(key);if(failedLive&&key!=='sc-regression')throw Error('Live route unavailable');return routeData},process:(kind,data)=>{const result=parse(kind,data);return kind==='scheduledJourney'&&routeData.delaySummary?{...result,delaySummary:routeData.delaySummary}:result},origin:{lat:point[0],lng:point[1]},
   departure:{routeRef:'sc-regression.kml',time:'16:10 scheduled',calls:[{name:'Falcon Sq',point,time:'16:10 scheduled'}]},
   element:(tag,cls,text)=>Object.assign(timelineNode(),{textContent:text}),
   $:selector=>selector==='#rows .timeline'?timeline:timelineNode(),document:{querySelector:()=>null},

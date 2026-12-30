@@ -13,6 +13,21 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');
 try{
  const wasm=WebAssembly.instantiateStreaming(fetch('/bus.wasm'));
  document.querySelector('#app').innerHTML=await (await fetch('/panel.html')).text();
+ if(window.busmapNativeLanguage==='gd'&&window.webkit?.messageHandlers?.busmapTabs){
+  try{
+   const {translate}=await import('/gaelic.js');
+   window.busmapTranslate=translate;
+   document.documentElement.lang='gd';
+   for(const node of document.querySelectorAll('#app button,.skip')){
+    if(node.childElementCount===0)node.textContent=translate(node.textContent);
+   }
+   for(const node of document.querySelectorAll('#app [aria-label],#app [title],#app [placeholder]')){
+    for(const attr of ['aria-label','title','placeholder'])if(node.hasAttribute(attr))node.setAttribute(attr,translate(node.getAttribute(attr)));
+   }
+   const status=document.querySelector('#status');
+   status.textContent=translate(status.textContent);
+  }catch(error){console.warn('Gàidhlig resources unavailable',error)}
+ }
  const {instance:{exports:w}}=await wasm;
  const routes=new Map(),computed=new WeakMap(),encoder=new TextEncoder(),decoder=new TextDecoder();let timetable;
  configureColours(line=>process("serviceColour",line),process("routePalette",null),line=>process("serviceForeground",line));
@@ -56,4 +71,4 @@ try{
   return JSON.parse(decoder.decode(new Uint8Array(w.memory.buffer,w.output(),len)));
  }
 
-}catch(error){document.body.dataset.failure=error.name+" "+(error.stack?.match(/\w+\.js:\d+:\d+/g)||[]).join(",");document.querySelector('#app').textContent='Busmap could not start. Check your connection and reload.'}
+}catch(error){document.body.dataset.failure=error.name+" "+(error.stack?.match(/\w+\.js:\d+:\d+/g)||[]).join(",");document.querySelector('#app').textContent=uiText('Busmap could not start. Check your connection and reload.')}

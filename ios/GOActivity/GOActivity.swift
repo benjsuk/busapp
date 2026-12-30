@@ -27,7 +27,7 @@ private struct RouteBadge: View {
             .foregroundStyle(colour("foreground", fallback: .primary))
             .background(colour("background", fallback: Color.primary.opacity(0.16)), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.18)))
-            .accessibilityLabel("Bus route \(number)")
+            .accessibilityLabel(BusmapLocale.text("Bus route %@", number))
     }
 }
 
@@ -37,7 +37,7 @@ private struct JourneyProgress: View {
     var body: some View {
         ProgressView(value: progress, total: 1).tint(.blue)
             .accessibilityLabel("Journey progress")
-            .accessibilityValue("\(Int(progress*100)) percent")
+            .accessibilityValue(BusmapLocale.text("%d percent", Int(progress*100)))
     }
 }
 
@@ -50,19 +50,19 @@ private struct JourneySummary: View {
             if stale {
                 Text("Open Busmap to refresh").font(.caption).foregroundStyle(.secondary)
             } else if let next = state.nextStop {
-                Text("Next · " + next).font(.subheadline).lineLimit(2)
+                Text(BusmapLocale.text("Next · %@", next)).font(.subheadline).lineLimit(2)
             } else {
                 Text(state.detail).font(.caption).lineLimit(2)
             }
             if let arrival = state.destinationArrival {
-                Text("Arriving around " + arrival).font(.caption).foregroundStyle(.secondary)
+                Text(BusmapLocale.text("Arriving around %@", arrival)).font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
-                if let left = state.stopsLeft { Label("\(left) stops", systemImage: "mappin.circle") }
-                if let leave = state.leaveInMinutes { Label(leave == 0 ? "Leave now" : "Leave in \(leave) min", systemImage: "figure.walk") }
-                else if let eta = state.etaMinutes { Label("\(eta) min" + (state.etaSource == "Scheduled" ? " sched." : ""), systemImage: "clock") }
+                if let left = state.stopsLeft { Label(BusmapLocale.text("%d stops", left), systemImage: "mappin.circle") }
+                if let leave = state.leaveInMinutes { Label(leave == 0 ? BusmapLocale.text("Leave now") : BusmapLocale.text("Leave in %d min", leave), systemImage: "figure.walk") }
+                else if let eta = state.etaMinutes { Label(BusmapLocale.text(state.etaSource == "Scheduled" ? "%d min scheduled" : "%d min", eta), systemImage: "clock") }
                 if let delay = state.delayMinutes {
-                    Text(delay == 0 ? "On time" : "\(abs(delay)) min \(delay > 0 ? "late" : "early")")
+                    Text(delay == 0 ? BusmapLocale.text("On time") : BusmapLocale.text(delay > 0 ? "%d min late" : "%d min early", abs(delay)))
                 }
             }.font(.caption.weight(.semibold)).lineLimit(1)
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -101,7 +101,7 @@ struct BusmapGOActivity: Widget {
                 }
             } compactLeading: { if let number = context.state.routeNumber { RouteBadge(number: number, palette: context.state.routeBadge) }
                 else { Image(systemName: context.state.leaveInMinutes != nil ? "figure.walk" : "bus.fill") } }
-              compactTrailing: { if let minutes = context.state.leaveInMinutes ?? context.state.etaMinutes { Text("\(minutes)m").monospacedDigit().accessibilityLabel(context.state.leaveInMinutes != nil ? "Leave in \(minutes) minutes" : "ETA \(minutes) minutes") } else { Text("GO") } }
+              compactTrailing: { if let minutes = context.state.leaveInMinutes ?? context.state.etaMinutes { Text("\(minutes)m").monospacedDigit().accessibilityLabel(context.state.leaveInMinutes != nil ? BusmapLocale.text("Leave in %d minutes", minutes) : BusmapLocale.text("ETA %d minutes", minutes)) } else { Text("GO") } }
               minimal: { if let number = context.state.routeNumber { RouteBadge(number: number, palette: context.state.routeBadge) }
                 else { Image(systemName: context.state.leaveInMinutes != nil ? "figure.walk" : "bus.fill") } }
         }

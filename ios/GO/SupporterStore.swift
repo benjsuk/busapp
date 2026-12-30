@@ -86,18 +86,18 @@ final class SupporterStore: ObservableObject {
             case .success(.verified(let transaction)):
                 await refreshEntitlement()
                 await transaction.finish()
-                message = subscribed ? "Subscription active. You can now customise your app icon and bus colours." : "Apple is still updating your subscription. Try Restore Purchases if it doesn’t appear."
+                message = subscribed ? BusmapLocale.text("Subscription active. You can now customise your app icon and bus colours.") : BusmapLocale.text("Apple is still updating your subscription. Try Restore Purchases if it doesn’t appear.")
             case .success(.unverified):
-                message = "Apple couldn’t verify this purchase. Try Restore Purchases."
+                message = BusmapLocale.text("Apple couldn’t verify this purchase. Try Restore Purchases.")
             case .pending:
-                message = "Your purchase is awaiting approval."
+                message = BusmapLocale.text("Your purchase is awaiting approval.")
             case .userCancelled:
                 break
             @unknown default:
-                message = "Apple hasn’t completed this purchase."
+                message = BusmapLocale.text("Apple hasn’t completed this purchase.")
             }
         } catch {
-            message = "The purchase couldn’t be completed. Please try again."
+            message = BusmapLocale.text("The purchase couldn’t be completed. Please try again.")
         }
     }
 
@@ -110,9 +110,9 @@ final class SupporterStore: ObservableObject {
         do {
             try await AppStore.sync()
             await refreshEntitlement()
-            message = subscribed ? "Subscription restored." : "No active Busmap Supporter subscription was found for this Apple Account."
+            message = subscribed ? BusmapLocale.text("Subscription restored.") : BusmapLocale.text("No active Busmap Supporter subscription was found for this Apple Account.")
         } catch {
-            message = "Purchases couldn’t be restored. Please try again."
+            message = BusmapLocale.text("Purchases couldn’t be restored. Please try again.")
         }
     }
 
@@ -168,7 +168,7 @@ final class SupporterStore: ObservableObject {
         if red {
             await refreshEntitlement()
             guard subscribed else {
-                message = "An active Busmap Supporter subscription is required."
+                message = BusmapLocale.text("An active Busmap Supporter subscription is required.")
                 return
             }
         }
@@ -179,7 +179,7 @@ final class SupporterStore: ObservableObject {
         let app = UIApplication.shared
         guard app.alternateIconName != name else { return }
         guard app.supportsAlternateIcons else {
-            message = "This device doesn’t support changing the app icon."
+            message = BusmapLocale.text("This device doesn’t support changing the app icon.")
             return
         }
         do {
@@ -191,7 +191,7 @@ final class SupporterStore: ObservableObject {
             }
             redSelected = app.alternateIconName == Self.redIcon
         } catch {
-            message = "The app icon couldn’t be changed. Please try again."
+            message = BusmapLocale.text("The app icon couldn’t be changed. Please try again.")
         }
     }
 }
@@ -242,9 +242,9 @@ struct SupporterView: View {
                                     Task { await store.purchase(product) }
                                 } label: {
                                     HStack {
-                                        Text(monthly ? "Monthly" : "Annual")
+                                        Text(BusmapLocale.text(monthly ? "Monthly" : "Annual"))
                                         Spacer()
-                                        Text(verbatim: product.displayPrice + (monthly ? " / month" : " / year"))
+                                        Text(verbatim: product.displayPrice + BusmapLocale.text(monthly ? " / month" : " / year"))
                                     }
                                 }
                                 .disabled(store.busy)
@@ -284,7 +284,7 @@ struct SupporterView: View {
             Task { await store.chooseIcon(red: red) }
         } label: {
             HStack {
-                Text(title)
+                Text(BusmapLocale.text(title))
                 Spacer()
                 if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
             }

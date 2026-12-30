@@ -42,6 +42,11 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         if let data=try? JSONSerialization.data(withJSONObject:appInfo),let json=String(data:data,encoding:.utf8){
             configuration.userContentController.addUserScript(WKUserScript(source:"window.busmapNativeApp="+json,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         }
+        if BusmapLocale.usesGaelic {
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: "if(location.origin==='https://busapp.benjs.uk')window.busmapNativeLanguage='gd'",
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         configuration.userContentController.add(self, name:"busmapGO")
         configuration.userContentController.addUserScript(WKUserScript(source:"window.busmapNativeShare=true;window.busmapNativeEdgeToEdge=true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         configuration.userContentController.add(self, name:"busmapLocation")
@@ -94,7 +99,7 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         tabBar.delegate = self
         tabBar.items = zip(tabNames, ["map", "point.topleft.down.to.point.bottomright.curvepath", "heart", "slider.horizontal.3"])
             .enumerated().map { index, item in
-                UITabBarItem(title: item.0, image: UIImage(systemName: item.1), tag: index)
+                UITabBarItem(title: BusmapLocale.text(item.0), image: UIImage(systemName: item.1), tag: index)
             }
         if #unavailable(iOS 26) {
             let appearance = UITabBarAppearance()
@@ -192,29 +197,29 @@ final class WebShell: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     private func showError(_ error:Error){
         if (error as NSError).code == NSURLErrorCancelled || loadingError{return}
         loadingError=true
-        let alert=UIAlertController(title:"Busmap couldn’t load",message:"Check your internet connection and try again.",preferredStyle:.alert)
-        alert.addAction(UIAlertAction(title:"Retry",style:.default){[weak self] _ in self?.loadHome()})
+        let alert=UIAlertController(title:BusmapLocale.text("Busmap couldn’t load"),message:BusmapLocale.text("Check your internet connection and try again."),preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:BusmapLocale.text("Retry"),style:.default){[weak self] _ in self?.loadHome()})
         present(alert,animated:true)
     }
 
     func webView(_ webView:WKWebView,runJavaScriptAlertPanelWithMessage message:String,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping ()->Void){
         let alert=UIAlertController(title:"Busmap",message:message,preferredStyle:.alert)
-        alert.addAction(UIAlertAction(title:"OK",style:.default){_ in completionHandler()})
+        alert.addAction(UIAlertAction(title:BusmapLocale.text("OK"),style:.default){_ in completionHandler()})
         present(alert,animated:true)
     }
 
     func webView(_ webView:WKWebView,runJavaScriptConfirmPanelWithMessage message:String,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping (Bool)->Void){
         let alert=UIAlertController(title:"Busmap",message:message,preferredStyle:.alert)
-        alert.addAction(UIAlertAction(title:"Cancel",style:.cancel){_ in completionHandler(false)})
-        alert.addAction(UIAlertAction(title:"Confirm",style:.default){_ in completionHandler(true)})
+        alert.addAction(UIAlertAction(title:BusmapLocale.text("Cancel"),style:.cancel){_ in completionHandler(false)})
+        alert.addAction(UIAlertAction(title:BusmapLocale.text("Confirm"),style:.default){_ in completionHandler(true)})
         present(alert,animated:true)
     }
 
     func webView(_ webView:WKWebView,runJavaScriptTextInputPanelWithPrompt prompt:String,defaultText:String?,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping (String?)->Void){
         let alert=UIAlertController(title:"Busmap",message:prompt,preferredStyle:.alert)
         alert.addTextField{$0.text=defaultText}
-        alert.addAction(UIAlertAction(title:"Cancel",style:.cancel){_ in completionHandler(nil)})
-        alert.addAction(UIAlertAction(title:"OK",style:.default){_ in completionHandler(alert.textFields?.first?.text)})
+        alert.addAction(UIAlertAction(title:BusmapLocale.text("Cancel"),style:.cancel){_ in completionHandler(nil)})
+        alert.addAction(UIAlertAction(title:BusmapLocale.text("OK"),style:.default){_ in completionHandler(alert.textFields?.first?.text)})
         present(alert,animated:true)
     }
 

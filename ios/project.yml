@@ -14,6 +14,7 @@ targets:
         buildPhase: resources
       - entry.S
       - GO
+      - Localization
       - PrivacyInfo.xcprivacy
     dependencies:
       - sdk: UIKit.framework
@@ -68,6 +69,7 @@ targets:
       - path: GOActivity
         excludes: [Info.plist, PrivacyInfo.xcprivacy]
       - GO/GOAttributes.swift
+      - Localization
       - GOActivity/PrivacyInfo.xcprivacy
     settings:
       base:

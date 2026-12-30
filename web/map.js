@@ -50,7 +50,7 @@ window.mountMap = async (load,bearing,process) => {
  const kinds=['stops','buses'],models={},seq={stops:0,buses:0},pending={},inFlight={};
  for(const [id,name] of [['buses','bus'],['stops','stop']])$('#'+id).prepend(icon(name));
  $('#locate').replaceChildren(icon('location'));$('#close').replaceChildren(icon('close'));
- const back=document.createElement('button');back.id='back';back.append(icon('back'));back.setAttribute('aria-label','Back to departures');$('#grip').after(back);
+ const back=document.createElement('button');back.id='back';back.append(icon('back'));back.setAttribute('aria-label',uiText('Back to departures'));$('#grip').after(back);
  const sheet=setupSheet();
  $('#nearby').prepend(icon('list'));
  let lastLocation;
@@ -59,7 +59,7 @@ window.mountMap = async (load,bearing,process) => {
  const route=L.layerGroup().addTo(map),patterns=new Map();
  const itineraryLayer=L.layerGroup().addTo(map),itineraryColours=[];let itineraryRequest,itineraryServices=null;
  const itineraryStatus=document.createElement("div");itineraryStatus.className="itineraryMap";itineraryStatus.hidden=true;
- const itineraryText=document.createElement("span"),itineraryClose=document.createElement("button");itineraryClose.textContent="Close";itineraryClose.type="button";
+ const itineraryText=document.createElement("span"),itineraryClose=document.createElement("button");itineraryClose.textContent=uiText("Close");itineraryClose.type="button";
  itineraryStatus.append(itineraryText,itineraryClose);$("#panel").append(itineraryStatus);
  function clearItinerary(){itineraryRequest?.abort();itineraryRequest=null;itineraryServices=null;itineraryColours.length=0;itineraryLayer.clearLayers();itineraryStatus.hidden=true;}
  itineraryClose.onclick=()=>{clearItinerary();render()};
@@ -69,7 +69,7 @@ window.mountMap = async (load,bearing,process) => {
   if(!Number.isFinite(stamp)||stamp<=0)return '';
   return ' · '+Math.max(0,Math.floor((Date.now()-stamp)/1000))+'s ago';
  }
- const element=(tag,cls,txt)=>{const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el};
+ const element=(tag,cls,txt)=>{const el=document.createElement(tag);el.className=cls;el.textContent=uiText(txt);return el};
  const badge=(line,operator)=>{const el=element('span','badge',line);el.classList.toggle('council',operator==='Highland Council');styleServiceBadge(el,line,operator);return el};
  function match(d){
   return models.buses?.pins.find(p=>!p.stale&&d.tripId&&d.serviceId&&p.trip.tripId===d.tripId&&p.trip.serviceId===d.serviceId);
@@ -174,7 +174,7 @@ window.mountMap = async (load,bearing,process) => {
    const live=match(d),row=element('button','departure','');
    const body=element('span','destination',d.destination||'Bus service');
    const status=element('small',live&&!live.stale?'tracked':'',live?busLocationLabel(live):'Scheduled');
-   if(d.status){status.textContent=d.status+' · scheduled '+d.time.split(' ')[0];status.className='overdue'}
+   if(d.status){status.textContent=uiText(d.status+' · scheduled '+d.time.split(' ')[0]);status.className='overdue'}
    if(d.operator==='Ember')status.textContent='Ember · '+status.textContent;
    status.prepend(icon(live?'bus':'route'));body.append(status);
    row.append(badge(d.line||'–',d.operator),body,element('strong',d.status?'overdue':d.time.includes('scheduled')?'scheduled':'confirmed',d.status?(d.status==='At stop'?'Here':d.status==='Due'?'Due':'Late'):d.time.split(' ')[0]),icon('arrow'));
@@ -205,13 +205,13 @@ window.mountMap = async (load,bearing,process) => {
   const atOrigin=r=>origin?L.latLng(origin.lat,origin.lng).distanceTo(r.point):Infinity;
   if(planned){
    j=process('scheduledJourney',{calls:departure.calls,origin:[origin.lat,origin.lng],route:j,scheduled:departure.scheduled});
-   info.textContent=j.summary;
+   info.textContent=uiText(j.summary);
   }
   const timeline=$('#rows .timeline');
   if(!timeline)return;
   if(!j?.rows?.length){
    timeline.classList.remove('loading');
-   if(!timeline.childElementCount)timeline.textContent='Full route unavailable';
+   if(!timeline.childElementCount)timeline.textContent=uiText('Full route unavailable');
    return;
   }
   if(info.textContent){const summary=element('small','summary',info.textContent);summary.dataset.key="route-summary";info.replaceChildren(summary)}
@@ -248,7 +248,7 @@ window.mountMap = async (load,bearing,process) => {
    const parts=time.split(' · ');
    const clockText=compact?(parts[0]||''):(parts[1]?.replace('est. ','~')||parts[0]||''),statusText=compact?parts[1]:parts[2];
    const clock=element('span','when',clockText);
-   if(clockText.startsWith('~'))clock.setAttribute('aria-label','Estimated arrival '+clockText.slice(1));
+   if(clockText.startsWith('~'))clock.setAttribute('aria-label',uiText('Estimated arrival '+clockText.slice(1)));
    if(statusText)clock.append(element('small','',statusText));
    item.append(text,clock);item.title=r.time;
    item.onclick=()=>{sheet.collapse();map.panTo(r.point)};info.append(item);
@@ -351,7 +351,7 @@ window.mountMap = async (load,bearing,process) => {
   const centre=map.getCenter(),stopLimit=new Set((models.stops?.pins||[])
    .filter(p=>(!bounds||bounds.contains([p.lat,p.lng]))&&(!search||[p.title,...p.rows].join(' ').toLowerCase().includes(search)))
    .sort((a,b)=>Number(b.id===selected)-Number(a.id===selected)||L.latLng(centre.lat,centre.lng).distanceTo([a.lat,a.lng])-L.latLng(centre.lat,centre.lng).distanceTo([b.lat,b.lng])||a.id.localeCompare(b.id)).slice(0,140).map(p=>p.id));
-  const status=kinds.map(k=>models[k]?.message||'Loading '+k).join('  ·  ');
+  const status=kinds.map(k=>uiText(models[k]?.message||'Loading '+k)).join('  ·  ');
   if($('#status').textContent!==status)$('#status').textContent=status;
   $('#status').dataset.state=kinds.some(k=>!models[k])?'loading':kinds.some(k=>models[k]?.message?.includes('unavailable'))?'offline':'live';
   if(departure)selected=match(departure)?.id;
@@ -419,7 +419,7 @@ window.mountMap = async (load,bearing,process) => {
     node.classList.toggle('chosen',chosen);
     node.classList.toggle('estimated',!!p.estimated);
     node.tabIndex=-1;
-    node.setAttribute('aria-label',(bus?'Bus '+p.line+' to ':'Stop ')+p.title+(bus?', '+busLocationLabel(p):''));
+    node.setAttribute('aria-label',uiText((bus?'Bus '+p.line+' to ':'Stop ')+p.title+(bus?', '+busLocationLabel(p):'')));
     if(!node.hasAttribute('aria-pressed')||node.ariaPressed!==String(chosen))node.setAttribute('aria-pressed',String(chosen));
     if(bus){
      if(p.stale){node.style.background=routePalette.stale;node.style.color='#fff';}
@@ -449,7 +449,7 @@ window.mountMap = async (load,bearing,process) => {
   }
   if(!active)return;
   if(changed){appActions(active);sheet.open()}
-  rows.ariaLabel=active.line?'Journey stops':'Departures';
+  rows.ariaLabel=uiText(active.line?'Journey stops':'Departures');
   const h=$('#detail h2'),heading=element('div','','');
   if(active.line){
    heading.append(badge(active.line,active.trip?.operator||departure?.operator),element('span','heading',active.title));
@@ -464,7 +464,7 @@ window.mountMap = async (load,bearing,process) => {
     const timeline=$('#rows .timeline');
     if(timeline?.classList.contains('loading')){
      timeline.classList.remove('loading');
-     timeline.textContent='Journey unavailable · checking again shortly';
+     timeline.textContent=uiText('Journey unavailable · checking again shortly');
     }
    });
   }else{
@@ -478,7 +478,7 @@ window.mountMap = async (load,bearing,process) => {
   if(liveAge){
    const tick=()=>{
     if(!liveAge.isConnected)return;
-    if(!document.hidden)liveAge.textContent=age(active);
+    if(!document.hidden)liveAge.textContent=uiText(age(active));
     liveAgeTimer=setTimeout(tick,1000);
    };
    liveAgeTimer=setTimeout(tick,1000);
@@ -508,7 +508,7 @@ window.mountMap = async (load,bearing,process) => {
   itineraryServices=segments.filter(s=>s.mode==='bus').map(s=>({line:String(s.line||'').toLowerCase(),operator:String(s.operator||'').toLowerCase(),tripId:s.sharedId?s.tripId:null,serviceId:s.serviceId,after:s.after,before:s.before}));
   if(follow){goLines=[];goWalkLines=[];goWalkFitted=false;}
   const controller=new AbortController();itineraryRequest=controller;
-  itineraryStatus.hidden=false;itineraryText.textContent='Loading journey…';render();
+  itineraryStatus.hidden=false;itineraryText.textContent=uiText('Loading journey…');render();
   if(!follow){
    const endpoints=segments.flatMap(s=>[[s.from.lat,s.from.lng],[s.to.lat,s.to.lng]]);
    if(endpoints.length){
@@ -555,9 +555,9 @@ window.mountMap = async (load,bearing,process) => {
   }
   if(follow&&segments[0]?.mode==='walk'&&goWalkLines.length&&!goWalkFitted&&!goFocus){fitLines(goWalkLines);goWalkFitted=true;}
   if(controller.signal.aborted)return;
-  itineraryText.textContent=missing?'Journey · Some route segments unavailable · ':'Journey · ';
+  itineraryText.textContent=uiText(missing?'Journey · Some route segments unavailable · ':'Journey · ');
   if(segments.some(s=>s.mode==='walk')){
-   const credit=document.createElement('a');credit.href='https://www.openstreetmap.org/';credit.target='_blank';credit.rel='noreferrer';credit.textContent='Walking: OSRM / OSM';itineraryText.append(credit);
+   const credit=document.createElement('a');credit.href='https://www.openstreetmap.org/';credit.target='_blank';credit.rel='noreferrer';credit.textContent=uiText('Walking: OSRM / OSM');itineraryText.append(credit);
   }
  }
  applyPersonalPalette();
@@ -615,7 +615,7 @@ window.mountMap = async (load,bearing,process) => {
   function done(){if(request===id)button.removeAttribute('aria-busy')}
   function unavailable(){
    done();
-   if(!automatic&&id===request)$('#status').textContent='Location unavailable · Drag the map to your area';
+   if(!automatic&&id===request)$('#status').textContent=uiText('Location unavailable · Drag the map to your area');
   }
   if(!navigator.geolocation)return unavailable();
   button.setAttribute('aria-busy','true');

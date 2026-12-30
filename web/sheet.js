@@ -21,7 +21,7 @@ function setupSheet(){
   detail.setAttribute('role',full?'dialog':'region');
   if(full)detail.setAttribute('aria-modal','true');else detail.removeAttribute('aria-modal');
   grip.setAttribute('aria-expanded',String(full));
-  grip.setAttribute('aria-label',full?'Collapse details':'Expand details to full screen');
+  grip.setAttribute('aria-label',uiText(full?'Collapse details':'Expand details to full screen'));
   grip.title=grip.ariaLabel;
   if(animate){
    detail.scrollTop=0;

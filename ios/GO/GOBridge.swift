@@ -67,8 +67,8 @@ import os
             let seconds = ms / 1000 - Date().timeIntervalSince1970 - (step["mode"] as? String == "ride" ? 60 : 0)
             guard seconds > 1 else { continue }
             let content = UNMutableNotificationContent()
-            content.title = "Busmap GO · Scheduled reminder"
-            content.body = "\(step["title"] as? String ?? "Journey step") · Check live conditions in Busmap"
+            content.title = BusmapLocale.text("Busmap GO · Scheduled reminder")
+            content.body = BusmapLocale.text("%@ · Check live conditions in Busmap", BusmapLocale.guidance(step["title"] as? String ?? "Journey step"))
             content.sound = .default
             center.add(UNNotificationRequest(identifier: "go-\(i)", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)))
         }
@@ -149,15 +149,18 @@ import os
         if status["alert"] as? Bool == true && alertStep != alertKey {
             alertStep = alertKey
             let content = UNMutableNotificationContent(); content.title = status["getOff"] as? Bool == true ? "Get off now" : "Your stop is next"; content.body =  status["getOff"] as? Bool == true ? "You have arrived at your stop" : "Get off the bus soon"; content.sound = .default
+            content.title = BusmapLocale.text(content.title)
+            content.body = BusmapLocale.text(content.body)
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "go-near-\(index)", content: content, trigger: nil))
-            if UserDefaults.standard.bool(forKey: "busmap-go-voice") { speech.speak(AVSpeechUtterance(string: content.title + ". " + title)) }
+            if UserDefaults.standard.bool(forKey: "busmap-go-voice") { speech.speak(AVSpeechUtterance(string: content.title + ". " + BusmapLocale.guidance(title))) }
         }
         if #available(iOS 16.2, *) {
-            let operatorName = step["operator"] as? String ?? ""
-            let brand = operatorName.lowercased().hasPrefix("stagecoach") ? "Stagecoach" : operatorName
+            let operatorName = (step["operator"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            // Stagecoach live trips may omit the operator, including GO started from a marker.
+            let brand = operatorName.isEmpty || operatorName.lowercased().hasPrefix("stagecoach") ? "Stagecoach" : operatorName
             let routeBadge = personalRoutePalette[brand] ?? (status["routeBadge"] as? [String: String])
             let routeNumber = (step["line"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let content = ActivityContent(state: GOAttributes.ContentState(title: title, detail: detail, source: status["source"] as? String ?? "Schedule", step: index + 1, total: steps.count, nextStop: status["nextStop"] as? String, stopsLeft: status["stopsLeft"] as? Int, etaMinutes: status["etaMinutes"] as? Int, leaveInMinutes: status["leaveInMinutes"] as? Int, etaSource: status["etaSource"] as? String, delayMinutes: status["delayMinutes"] as? Int, journeyProgress: status["journeyProgress"] as? Double, destinationArrival: status["destinationArrival"] as? String, routeNumber: routeNumber?.isEmpty == false ? routeNumber : nil, routeBadge: routeBadge), staleDate: Date().addingTimeInterval(90))
+            let content = ActivityContent(state: GOAttributes.ContentState(title: BusmapLocale.guidance(title), detail: BusmapLocale.usesGaelic ? BusmapLocale.guidance(status["hint"] as? String ?? "Open Busmap for guidance") : detail, source: status["source"] as? String ?? "Schedule", step: index + 1, total: steps.count, nextStop: status["nextStop"] as? String, stopsLeft: status["stopsLeft"] as? Int, etaMinutes: status["etaMinutes"] as? Int, leaveInMinutes: status["leaveInMinutes"] as? Int, etaSource: status["etaSource"] as? String, delayMinutes: status["delayMinutes"] as? Int, journeyProgress: status["journeyProgress"] as? Double, destinationArrival: status["destinationArrival"] as? String, routeNumber: routeNumber?.isEmpty == false ? routeNumber : nil, routeBadge: routeBadge), staleDate: Date().addingTimeInterval(90))
             publish(content)
 
         }
@@ -171,6 +174,7 @@ import os
             let previous=lastActivityState as? GOAttributes.ContentState
             let elapsed=Date().timeIntervalSince(lastActivityWrite)
             let important=previous?.step != content.state.step || previous?.title != content.state.title || previous?.nextStop != content.state.nextStop
+                || previous?.routeBadge != content.state.routeBadge
             // Coalesce fluctuating GPS distance while keeping new stops and
             // get-off instructions immediate, and renew the stale deadline.
             guard important || (previous != content.state && elapsed >= 3) || elapsed >= 60 else {return}
