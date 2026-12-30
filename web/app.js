@@ -651,9 +651,34 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  function sendNativeGO(kind,body={}){
   if(nativeGO)try{nativeGO.postMessage({kind,...body})}catch{}
  }
- let ignoreGuideClick=0,guideMotion;
+ let ignoreGuideClick=0,guideMotion,guideMinimized=false;
  const guideCard=el('section','goCard');guideCard.hidden=true;guideCard.setAttribute('aria-label','Active journey');document.body.append(guideCard);
- function stopGuide(notify=true){guideMotion?.cancel();if(notify&&guide)sendNativeGO("end",{id:guide.id});document.body.classList.remove('go-active');document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));stopSelection();document.dispatchEvent(new CustomEvent('followbus',{detail:null}));if(window.speechSynthesis)speechSynthesis.cancel();guide=null;guideRefresh=null;guideFetchController?.abort();guideFetchController=null;guideFetching=false;guideBuses=[];guideTracked=null;guidePosition=null;guideFetchAt=0;guideAutoSince=0;guideLastAlert='';guideRideIndex=-1;guideRideTotal=0;guideCard.hidden=true;guideCard.classList.remove('expanded');if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{};if(notify&&pendingSharedLink){pendingSharedLink=false;setTimeout(openSharedLink,0)}}
+ const guidePill=btn('Resume GO',()=>setGuideMinimized(false),'route','goPill');
+ guidePill.hidden=true;document.body.append(guidePill);
+ function saveGuide(){
+  try{storage?.setItem('active-guide',JSON.stringify({...guide,voice:guideVoice,minimized:guideMinimized}))}catch{}
+ }
+ function setGuideMinimized(minimized,{initial=false}={}){
+  if(!guide||(!initial&&guideMinimized===minimized))return;
+  guideMinimized=minimized;
+  guideMotion?.cancel();
+  guideCard.hidden=minimized;
+  guidePill.hidden=!minimized;
+  document.body.classList.toggle('go-active',!minimized);
+  if(minimized){
+   document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));
+   stopSelection();
+   if(!initial)guidePill.focus({preventScroll:true});
+  }else{
+   stopSelection();
+   if(!initial)show('Map');
+   if(guide.steps[guide.index])showJourney(guide.segments,true);
+   guideRefresh?.();
+   if(!initial)guideCard.querySelector('.goGrab')?.focus({preventScroll:true});
+  }
+  if(guide.steps[guide.index])saveGuide();
+ }
+ function stopGuide(notify=true){guideMotion?.cancel();if(notify&&guide)sendNativeGO("end",{id:guide.id});document.body.classList.remove('go-active');document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));stopSelection();document.dispatchEvent(new CustomEvent('followbus',{detail:null}));if(window.speechSynthesis)speechSynthesis.cancel();guide=null;guideRefresh=null;guideFetchController?.abort();guideFetchController=null;guideFetching=false;guideBuses=[];guideTracked=null;guidePosition=null;guideFetchAt=0;guideAutoSince=0;guideLastAlert='';guideRideIndex=-1;guideRideTotal=0;guideMinimized=false;guidePill.hidden=true;guideCard.hidden=true;guideCard.classList.remove('expanded');if(guideWatch!==undefined)navigator.geolocation?.clearWatch(guideWatch);guideWatch=undefined;clearInterval(guideTimer);wakeLock?.release();wakeLock=null;try{storage?.removeItem('active-guide')}catch{};if(notify&&pendingSharedLink){pendingSharedLink=false;setTimeout(openSharedLink,0)}}
  function setGuideExpanded(expanded){
   if(guideCard.classList.contains('expanded')===expanded)return;
   guideMotion?.cancel();const before=guideCard.getBoundingClientRect().height;
@@ -713,9 +738,10 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const grab=btn(guideCard.classList.contains('expanded')?'Collapse journey':'Expand journey',()=>{if(performance.now()>ignoreGuideClick)setGuideExpanded(!guideCard.classList.contains('expanded'))},'','goGrab');
   grab.setAttribute('aria-expanded',String(guideCard.classList.contains('expanded')));
   guideCard.append(grab);
+  guidePill.lastChild.textContent=step?'Resume GO':'Journey complete';
   if(!step){sendNativeGO('end',{id:guide.id});try{storage?.removeItem('active-guide')}catch{};const done=el('div','goDone'),badge=el('span','goDoneBadge');badge.append(icon('check'));done.append(badge,el('strong','goDoneTitle','You made it!'),el('p','goDoneText','That’s the whole journey. See you next time.'));guideCard.append(done,btn('Finish journey',()=>stopGuide(),'check','goFinish'));return}
   const end=btn('',()=>{if(confirm('End this active journey?'))stopGuide()},'close','round');end.setAttribute('aria-label','End journey');
-  const top=el('div','goTop'),tools=el('div','goTop');const share=btn('',()=>shareSteps(guide.steps),'share','round');share.ariaLabel='Share journey';tools.append(share,end);top.append(el('small','goKicker','Step '+(guide.index+1)+' of '+guide.steps.length+(step.line?' · Line '+step.line:'')),tools);guideCard.append(top);
+  const top=el('div','goTop'),tools=el('div','goTop');const share=btn('',()=>shareSteps(guide.steps),'share','round');share.ariaLabel='Share journey';const minimize=btn('',()=>setGuideMinimized(true),'minus','round');minimize.ariaLabel='Minimise GO';minimize.title='Minimise GO';tools.append(share,minimize,end);top.append(el('small','goKicker','Step '+(guide.index+1)+' of '+guide.steps.length+(step.line?' · Line '+step.line:'')),tools);guideCard.append(top);
   const title=el('strong','goTitle',step.title);title.setAttribute('aria-live','polite');const heading=el('div','goHeading');heading.append(title,el('p','goDetail',step.detail));guideCard.append(heading);
   if(step.tripId){
    const vehicle=btn('',()=>{if(!guideTracked)return;show('Map');map.panTo([guideTracked.lat,guideTracked.lng]);},null,'goVehicle');
@@ -732,7 +758,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   const timeline=el('ol','goTimeline');guide.steps.forEach((s,i)=>{const item=el('li',i===guide.index?'current':i<guide.index?'done':'');item.dataset.guideStep=i;item.append(el('strong','',s.title),el('small','',s.detail||s.point?.title||''));if(s.mode==='ride'){const stops=el('ol','goStops');stops.ariaLabel='Stops on '+(s.line||'this bus');stops.append(el('li','hint','Loading stops…'));item.append(stops)}item.setAttribute('aria-current',i===guide.index?'step':'false');timeline.append(item)});guideCard.append(timeline);
   const actions=el('div','goActions');if(guide.index)actions.append(btn('Back',()=>{guide.index--;guide.hint='';drawGuide()},'back'));
   actions.append(btn(step.action,()=>{guide.index++;guide.hint='';drawGuide()},'check','primary'),btn('Map',()=>{show('Map');const p=step.point;if(p?.lat&&p?.lng)map.panTo([p.lat,p.lng])},'map'));guideCard.insertBefore(actions,onward);
-  try{storage?.setItem('active-guide',JSON.stringify({...guide,voice:guideVoice}))}catch{}
+  saveGuide();
   sendNativeGO('sync',{id:guide.id,steps:guide.steps,index:guide.index,voice:guideVoice,restore:restoringGuide});
   restoringGuide=false;
  }
@@ -755,7 +781,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
   }).catch(()=>{if(guideRouteFailures.size>=24)guideRouteFailures.delete(guideRouteFailures.keys().next().value);guideRouteFailures.set(ref,Date.now())}).finally(()=>{guideXmlLoading.delete(ref);guideRefresh?.()});
  }
  function refreshGuideTimeline(buses){
-  if(document.hidden||!guideCard.classList.contains('expanded'))return;
+  if(document.hidden||guideMinimized||!guideCard.classList.contains('expanded'))return;
   const routes={};
   for(const step of guide.steps){
    if(step.mode!=='ride')continue;
@@ -778,7 +804,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    stops.forEach((stop,i)=>{const item=list.children[i];item.classList.toggle('done',stop.passed);item.classList.toggle('current',stop.current);const current=stop.current?'step':'false';if(item.getAttribute('aria-current')!==current)item.setAttribute('aria-current',current);setText(item.querySelector('small'),stop.time||'Time unavailable')});
   }
  }
- function startGuide(steps,segments,index=0,id=null,voice=false){pendingSharedLink=false;if(location.hash.startsWith('#journey='))history.replaceState(null,'',location.pathname+location.search);stopShared();stopGuide(!id);if(id)guideVoice=voice;restoringGuide=!!id;guide={id:id||crypto.randomUUID(),steps,index,hint:'',segments};show('Map');cancelLocate();showJourney(segments,true);guideCard.hidden=false;document.body.classList.add('go-active');drawGuide();
+ function startGuide(steps,segments,index=0,id=null,voice=false,minimized=false){pendingSharedLink=false;if(location.hash.startsWith('#journey='))history.replaceState(null,'',location.pathname+location.search);stopShared();stopGuide(!id);if(id)guideVoice=voice;restoringGuide=!!id;guide={id:id||crypto.randomUUID(),steps,index,hint:'',segments};show('Map');cancelLocate();setGuideMinimized(minimized,{initial:true});drawGuide();
 
   navigator.wakeLock?.request('screen').then(lock=>wakeLock=lock).catch(()=>{});
   const refresh=()=>{if(!guide)return;const step=guide.steps[guide.index];if(!step)return;
@@ -808,7 +834,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
    }
    if(guideRideIndex!==guide.index){guideRideIndex=guide.index;guideRideTotal=0;}
    const status=process('guideStatus',{step,steps:guide.steps,index:guide.index,rideTotal:guideRideTotal,buses,xml:guideXml.get(step.routeRef),position:guidePosition,now:Date.now()});guide.hint=status.hint;
-   if(tracked){const trip=tracked.trip||tracked;document.dispatchEvent(new CustomEvent('gofocus',{detail:{id:tracked.id,lat:Number(trip.latitude),lng:Number(trip.longitude),riding:step.mode==='ride',waiting:status.waitingAtStop===true,pin:tracked}}));}else document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));
+   if(!guideMinimized&&tracked){const trip=tracked.trip||tracked;document.dispatchEvent(new CustomEvent('gofocus',{detail:{id:tracked.id,lat:Number(trip.latitude),lng:Number(trip.longitude),riding:step.mode==='ride',waiting:status.waitingAtStop===true,pin:tracked}}));}else if(!guideMinimized)document.dispatchEvent(new CustomEvent('gofocus',{detail:null}));
    const hint=guideCard.querySelector('.goHint');if(hint&&hint.textContent!==status.hint)hint.textContent=status.hint;
    const title=guideCard.querySelector('.goTitle');if(title&&title.textContent!==(status.headline||step.title))title.textContent=status.headline||step.title;
    const detail=guideCard.querySelector('.goDetail');if(detail){const text=status.connectionRisk?'Connection at risk · check your next bus':typeof status.destinationArrival==='string'?'Arriving around '+status.destinationArrival:step.detail;if(detail.textContent!==text)detail.textContent=text;}
@@ -934,7 +960,7 @@ function setupApp({map,cache,process,storage,searchLocation,nearby,openPin,stopS
  window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#journey='))openSharedLink();else stopShared(false)});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sharedWatcher){sharedWatcher.lastPoll=0;sharedWatcher.refresh()}});
 
- if(location.hash.startsWith('#journey='))setTimeout(openSharedLink,0);else try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps,saved.segments,saved.index,saved.id||crypto.randomUUID(),!!saved.voice),0);else sendNativeGO('ready',{empty:true})}catch{}
+ if(location.hash.startsWith('#journey='))setTimeout(openSharedLink,0);else try{const saved=JSON.parse(storage?.getItem('active-guide')||'null');if(saved?.steps?.length&&Array.isArray(saved.segments)&&saved.index<saved.steps.length)setTimeout(()=>startGuide(saved.steps,saved.segments,saved.index,saved.id||crypto.randomUUID(),!!saved.voice,!!saved.minimized),0);else sendNativeGO('ready',{empty:true})}catch{}
  const selectActions=p=>{
   actions.hidden=false;actions.replaceChildren();if(p.line){
    actions.append(btn('Follow',()=>{show('Map');map.panTo([p.lat,p.lng]);document.dispatchEvent(new CustomEvent('followbus',{detail:p.id}))},'location'),btn('GO',()=>{

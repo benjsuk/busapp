@@ -10,7 +10,7 @@ const xml='<Placemark><LineString><coordinates>'+calls.map(c=>c.point[1]+','+c.p
 const browser=await chromium.launch({headless:true});
 try{for(const mobile of [false,true]){
  const context=await browser.newContext({viewport:mobile?{width:375,height:667}:{width:1440,height:1000},isMobile:mobile,hasTouch:mobile,serviceWorkers:'block'}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(({board,ride,native})=>{if(native)window.busmapNativeEdgeToEdge=true;localStorage.setItem('busmap-settings',JSON.stringify({auto:false}));localStorage.setItem('active-guide',JSON.stringify({id:'sheet',steps:[board,ride],segments:[],index:1}));Object.defineProperty(navigator,'geolocation',{value:{watchPosition(){return 1},clearWatch(){},getCurrentPosition(){}}});},{board,ride,native:process.env.BUSMAP_NATIVE_EDGE==='1'});
+ await page.addInitScript(({board,ride,segments,native})=>{if(native)window.busmapNativeEdgeToEdge=true;localStorage.setItem('busmap-settings',JSON.stringify({auto:false}));localStorage.setItem('active-guide',JSON.stringify({id:'sheet',steps:[board,ride],segments,index:1}));Object.defineProperty(navigator,'geolocation',{value:{watchPosition(){return 1},clearWatch(){},getCurrentPosition(){}}});},{board,ride,segments:[{mode:"bus",from:a,to:b,key:"sc-sheet",line:"13A",operator:"Stagecoach"}],native:process.env.BUSMAP_NATIVE_EDGE==='1'});
  await page.route('https://busapp.benjs.uk/**',async route=>{
   const url=new URL(route.request().url());
   if(url.pathname==='/api/buses')return route.fulfill({json:{services:[{vehicleId:'V',tripId:'sheet-bus',serviceId:'S',serviceNumber:'13A',operator:'Stagecoach',latitude:57.48,longitude:-4.22,lastSeenAtTelemetrySource:Date.now(),delaySeconds:120}]}});
@@ -51,5 +51,20 @@ try{for(const mobile of [false,true]){
  await page.waitForFunction(()=>document.querySelector('.goCard').classList.contains('expanded'));await page.waitForTimeout(400);assert.equal((await card.locator('.goKicker').innerText()).toLowerCase(),'step 2 of 2 · line 13a','Swiping over an action must not activate it');
  await card.getByRole('button',{name:'Collapse journey',exact:true}).click();
  await card.getByRole('button',{name:'Expand journey',exact:true}).click();assert.equal(await card.getByRole('button',{name:'Collapse journey',exact:true}).getAttribute('aria-expanded'),'true');
+ const pill=page.getByRole('button',{name:'Resume GO'});
+ await page.locator('.go-bus').waitFor();
+ await page.waitForFunction(()=>document.querySelector('.itineraryMap')?.textContent.startsWith('Journey ·'));
+ await card.getByRole('button',{name:'Minimise GO'}).click();
+ await pill.waitFor();await card.waitFor({state:'hidden'});
+ assert.equal(await page.locator('.go-bus').count(),0);
+ assert.equal(await page.locator('.itineraryMap').evaluate(node=>node.hidden),true);
+ await page.locator('#tabs').getByRole('button',{name:'Plan'}).click();
+ await page.locator('#tabs').getByRole('button',{name:'Map'}).click();
+ await page.waitForTimeout(1100);
+ assert.equal(await page.locator('.go-bus').count(),0,'A live tick must not restore GO focus');
+ await pill.click();await card.waitFor();
+ await page.locator('.go-bus').waitFor();
+ await page.waitForFunction(()=>document.querySelector('.itineraryMap')?.textContent.startsWith('Journey ·'));
+ await pill.waitFor({state:'hidden'});
  assert.deepEqual(errors,[]);console.log((mobile?'Mobile touch':'Desktop')+': whole-card swipe, compact controls, scroll locking, all 20 stops and stable updates passed');await context.close();
 }}finally{await browser.close()}
