@@ -57,7 +57,7 @@ function serviceBadgePalette(line,operator){
 }
 function styleServiceBadge(node,line,operator){
  const [background,foreground]=serviceBadgePalette(line,operator);
- node.style.background=background;
+ node.style.backgroundColor=background;
  node.style.color=foreground;
 }
 function routeInk(line,operator){
