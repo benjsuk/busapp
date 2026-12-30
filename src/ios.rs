@@ -1621,7 +1621,24 @@ unsafe fn sync_go(value:&Value){
 #[no_mangle]
 pub unsafe extern "C" fn busapp_go_evaluate(input:*const c_char)->*const c_char {
  thread_local!{static OUTPUT:RefCell<CString>=RefCell::new(CString::new("{}").unwrap());}
- let result=if input.is_null(){json!({})}else{serde_json::from_str::<Value>(&std::ffi::CStr::from_ptr(input).to_string_lossy()).map(|v|crate::guide::status(&v)).unwrap_or(json!({}))};
+ let result = if input.is_null() {
+     json!({})
+ } else {
+     serde_json::from_str::<Value>(&std::ffi::CStr::from_ptr(input).to_string_lossy())
+         .map(|input| {
+             let mut status = crate::guide::status(&input);
+             let step = &input["step"];
+             if let Some(line) = step["line"].as_str().map(str::trim).filter(|line| !line.is_empty()) {
+                 let operator = step["operator"].as_str().unwrap_or_default();
+                 status["routeBadge"] = json!({
+                     "background": crate::appearance::operator_colour(operator, line),
+                     "foreground": crate::appearance::operator_foreground(operator, line),
+                 });
+             }
+             status
+         })
+         .unwrap_or_else(|_| json!({}))
+ };
  OUTPUT.with(|out|{*out.borrow_mut()=CString::new(result.to_string()).unwrap();out.borrow().as_ptr()})
 }
 

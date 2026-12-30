@@ -4,6 +4,17 @@ import SwiftUI
 
 private struct RouteBadge: View {
     let number: String
+    let palette: [String: String]?
+
+    private func colour(_ key: String, fallback: Color) -> Color {
+        guard let hex = palette?[key], hex.count == 7, hex.hasPrefix("#"),
+              let rgb = UInt32(hex.dropFirst(), radix: 16) else { return fallback }
+        return Color(
+            red: Double((rgb >> 16) & 255) / 255,
+            green: Double((rgb >> 8) & 255) / 255,
+            blue: Double(rgb & 255) / 255
+        )
+    }
 
     var body: some View {
         Text(number)
@@ -13,7 +24,9 @@ private struct RouteBadge: View {
             .padding(.horizontal, 4)
             .frame(minWidth: 20, maxWidth: 46, minHeight: 20)
             .fixedSize(horizontal: true, vertical: false)
-            .background(Color.primary.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .foregroundStyle(colour("foreground", fallback: .primary))
+            .background(colour("background", fallback: Color.primary.opacity(0.16)), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.18)))
             .accessibilityLabel("Bus route \(number)")
     }
 }
@@ -63,7 +76,7 @@ struct BusmapGOActivity: Widget {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("Busmap GO", systemImage: "location.fill").font(.caption.bold()).foregroundStyle(.blue)
-                    if let number = context.state.routeNumber { RouteBadge(number: number) }
+                    if let number = context.state.routeNumber { RouteBadge(number: number, palette: context.state.routeBadge) }
                     Spacer()
                     Text("\(context.state.step)/\(context.state.total)").font(.caption.monospacedDigit())
                 }
@@ -76,7 +89,7 @@ struct BusmapGOActivity: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
                         Label("GO", systemImage: "location.fill").font(.caption.bold())
-                        if let number = context.state.routeNumber { RouteBadge(number: number) }
+                        if let number = context.state.routeNumber { RouteBadge(number: number, palette: context.state.routeBadge) }
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) { Text("\(context.state.step)/\(context.state.total)").font(.caption.monospacedDigit()) }
@@ -86,10 +99,10 @@ struct BusmapGOActivity: Widget {
                         JourneyProgress(state: context.state)
                     }
                 }
-            } compactLeading: { if let number = context.state.routeNumber { RouteBadge(number: number) }
+            } compactLeading: { if let number = context.state.routeNumber { RouteBadge(number: number, palette: context.state.routeBadge) }
                 else { Image(systemName: context.state.leaveInMinutes != nil ? "figure.walk" : "bus.fill") } }
               compactTrailing: { if let minutes = context.state.leaveInMinutes ?? context.state.etaMinutes { Text("\(minutes)m").monospacedDigit().accessibilityLabel(context.state.leaveInMinutes != nil ? "Leave in \(minutes) minutes" : "ETA \(minutes) minutes") } else { Text("GO") } }
-              minimal: { if let number = context.state.routeNumber { RouteBadge(number: number) }
+              minimal: { if let number = context.state.routeNumber { RouteBadge(number: number, palette: context.state.routeBadge) }
                 else { Image(systemName: context.state.leaveInMinutes != nil ? "figure.walk" : "bus.fill") } }
         }
     }
