@@ -300,6 +300,25 @@ assert.equal(parse('serviceColour','E8'),parse('serviceColour','E9'));
 assert.notEqual(parse('serviceColour','3'),parse('serviceColour','E8'));
 console.log('Route stop clipping and standardised route colours passed');
 
+// Stagecoach live vehicle records have no operator field, unlike the other feeds.
+const paletteStyle=new Map();
+const paletteWindow={webkit:{messageHandlers:{busmapSupporter:{}}},
+ busmapPersonalRoutePalette:{Stagecoach:{background:'#11aaff',foreground:'#000000'}}};
+const paletteFixture=runInNewContext(readFileSync('web/icons.js','utf8')+
+ `;configureColours(line=>parse('serviceColour',line),parse('routePalette',null),line=>parse('serviceForeground',line));
+ applyPersonalPalette();
+ const marker={style:{}};
+ styleServiceBadge(marker,'M96',undefined);
+ ({marker:marker.style.backgroundColor,ink:routeInk('M96',undefined),ember:routeInk('E8','Ember')});`,{
+ window:paletteWindow,parse,document:{documentElement:{style:{
+  setProperty:(key,value)=>paletteStyle.set(key,value),removeProperty:key=>paletteStyle.delete(key)
+ }}}
+});
+assert.equal(paletteFixture.marker,'var(--bus-stagecoach-background,#c92b38)');
+assert.equal(paletteStyle.get('--bus-stagecoach-background'),'#11aaff');
+assert.equal(paletteFixture.ink,'#11aaff');
+assert.equal(paletteFixture.ember,'#007f78');
+
 // Highland Council's public timetable is rendered as a clearly marked
 // between-stop estimate with a direction bearing and a selectable full route.
 const savedFetch=globalThis.fetch,savedCaches=globalThis.caches;

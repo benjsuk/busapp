@@ -34,7 +34,11 @@ const operatorColourKeys=new Map([
  ['Stagecoach','stagecoach'],['Ember','ember'],['Highland Council','highland'],
  ['Scottish Citylink','citylink'],['First Bus','first'],['FlixBus','flixbus'],['Lothian Buses','lothian']
 ]);
-function operatorBrand(operator){return /^stagecoach/i.test(operator||'')?'Stagecoach':operator}
+function operatorBrand(operator){
+ const name=operator?.trim()||'';
+ // The Stagecoach live feed omits its operator field. Other integrated feeds supply theirs.
+ return !name||/^stagecoach/i.test(name)?'Stagecoach':name;
+}
 let personalPalette={};
 function applyPersonalPalette(){
  const palette=window.webkit?.messageHandlers?.busmapSupporter?window.busmapPersonalRoutePalette:null;
