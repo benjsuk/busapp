@@ -2,6 +2,22 @@ import ActivityKit
 import WidgetKit
 import SwiftUI
 
+private struct RouteBadge: View {
+    let number: String
+
+    var body: some View {
+        Text(number)
+            .font(.caption2.weight(.bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 20, maxWidth: 46, minHeight: 20)
+            .fixedSize(horizontal: true, vertical: false)
+            .background(.primary.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .accessibilityLabel("Bus route \(number)")
+    }
+}
+
 private struct JourneyProgress: View {
     let state: GOAttributes.ContentState
     private var progress: Double { min(1, max(0, state.journeyProgress ?? Double(max(0,state.step-1))/Double(max(1,state.total)))) }
@@ -47,6 +63,7 @@ struct BusmapGOActivity: Widget {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("Busmap GO", systemImage: "location.fill").font(.caption.bold()).foregroundStyle(.blue)
+                    if let number = context.state.routeNumber { RouteBadge(number: number) }
                     Spacer()
                     Text("\(context.state.step)/\(context.state.total)").font(.caption.monospacedDigit())
                 }
@@ -56,7 +73,12 @@ struct BusmapGOActivity: Widget {
                 .activityBackgroundTint(.white).activitySystemActionForegroundColor(.black)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Label("GO",systemImage:"location.fill").font(.caption.bold()) }
+                DynamicIslandExpandedRegion(.leading) {
+                    HStack(spacing: 6) {
+                        Label("GO", systemImage: "location.fill").font(.caption.bold())
+                        if let number = context.state.routeNumber { RouteBadge(number: number) }
+                    }
+                }
                 DynamicIslandExpandedRegion(.trailing) { Text("\(context.state.step)/\(context.state.total)").font(.caption.monospacedDigit()) }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -64,9 +86,11 @@ struct BusmapGOActivity: Widget {
                         JourneyProgress(state: context.state)
                     }
                 }
-            } compactLeading: { Image(systemName: context.state.leaveInMinutes != nil ? "figure.walk" : "bus.fill") }
+            } compactLeading: { if let number = context.state.routeNumber { RouteBadge(number: number) }
+                else { Image(systemName: context.state.leaveInMinutes != nil ? "figure.walk" : "bus.fill") } }
               compactTrailing: { if let minutes = context.state.leaveInMinutes ?? context.state.etaMinutes { Text("\(minutes)m").monospacedDigit().accessibilityLabel(context.state.leaveInMinutes != nil ? "Leave in \(minutes) minutes" : "ETA \(minutes) minutes") } else { Text("GO") } }
-              minimal: { Image(systemName: context.state.leaveInMinutes != nil ? "figure.walk" : "bus.fill") }
+              minimal: { if let number = context.state.routeNumber { RouteBadge(number: number) }
+                else { Image(systemName: context.state.leaveInMinutes != nil ? "figure.walk" : "bus.fill") } }
         }
     }
 }

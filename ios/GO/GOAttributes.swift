@@ -15,6 +15,7 @@ struct GOAttributes: ActivityAttributes {
         var delayMinutes: Int? = nil
         var journeyProgress: Double? = nil
         var destinationArrival: String? = nil
+        var routeNumber: String? = nil
     }
     var journey: String
 }
